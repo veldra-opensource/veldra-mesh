@@ -119,17 +119,19 @@ Chaque chantier est une issue avec l'étiquette [`feuille de route`](https://git
 
 **Priorité actuelle : la solidité.** Les nouvelles fonctions sont gelées le temps de renforcer la sécurité et la fiabilité. Chantiers en cours :
 
-- [Version macOS](https://github.com/Veldra-opensource/veldra-mesh/issues/39) : Mac Apple Silicon et Intel, compilée et signée sur GitHub comme les autres
-
-Prévu :
-
 - [Réputation des partageurs](https://github.com/Veldra-opensource/veldra-mesh/issues/29) : anti-spam collectif calculé chez soi, sans serveur central
 - [API Torznab locale](https://github.com/Veldra-opensource/veldra-mesh/issues/61) : Prowlarr, Sonarr et Radarr peuvent utiliser Veldra Mesh comme indexeur
 - [Ajouter ses propres trackers](https://github.com/Veldra-opensource/veldra-mesh/issues/62) à un torrent déjà partagé, à la main et sans quitter le logiciel
 - [Intégrations par les plugins](https://github.com/Veldra-opensource/veldra-mesh/issues/63) : documentation et API pour que chacun relie Veldra Mesh à d'autres logiciels
 
+Prévu :
+
+- [Notes et avis signés par fiche](https://github.com/Veldra-opensource/veldra-mesh/issues/16), avec un salon de discussion par fiche
+
 Déjà fait :
 
+- [Version macOS](https://github.com/Veldra-opensource/veldra-mesh/issues/39) : .dmg Apple Silicon et Intel, compilés et signés sur GitHub, mises à jour comprises (depuis la 0.3.3)
+- [Messages privés des anciennes versions plus perdus](https://github.com/Veldra-opensource/veldra-mesh/issues/70) : un message refusé reste chez l'expéditeur, qui réessaie au lieu de le croire livré
 - [Corrections après le test de la 0.3.2 sous Windows](https://github.com/Veldra-opensource/veldra-mesh/issues/64) : version et licence dans À propos, libellés écrasés, instruction de pare-feu propre à chaque système, diagnostic de téléchargement, chiffres du maillage, une seule fenêtre au lancement
 - [Réseau social sur Iroh](https://github.com/Veldra-opensource/veldra-mesh/issues/4) : voir et joindre les pairs derrière un CGNAT (4G/5G), sans serveur externe obligatoire
 - [Ce qu'un observateur peut voir](https://github.com/Veldra-opensource/veldra-mesh/issues/20) : rendez-vous DHT et drapeau « privé » expliqués plus haut
@@ -152,7 +154,7 @@ Déjà fait :
 - [Mot de réseau facultatif](https://github.com/Veldra-opensource/veldra-mesh/issues/33) : un rendez-vous DHT (et relais Iroh) que seuls ceux qui connaissent le mot peuvent calculer
 - [Alerte quand un torrent contient un programme](https://github.com/Veldra-opensource/veldra-mesh/issues/25) (Windows, Linux, macOS, Android) alors que la fiche annonce un film, une série ou un album : alerte rouge, pause automatique, et « Vérifier les fichiers » avant de télécharger
 
-Les idées à l'étude (version NAS, avis par fiche…) sont dans la colonne **Idées** du tableau. Votre avis compte, commentez les issues.
+Les idées à l'étude (version NAS, planning de vitesse…) sont dans la colonne **Idées** du tableau. Votre avis compte, commentez les issues.
 
 ## État du projet
 
@@ -203,6 +205,7 @@ L'interface s'ouvre aussi dans un navigateur, avec un faux service en mémoire :
 Merci à celles et ceux qui ont participé au code :
 
 - **Geoffrey Vogel** ([@GeoffreyVogel1](https://github.com/GeoffreyVogel1)) : mot de réseau facultatif pour le rendez-vous DHT (#33).
+- **aritmp** ([@aritmp](https://github.com/aritmp)) : messages privés des anciennes versions qui ne se perdent plus (#70), fiches datées dans le futur refusées (#36), actions GitHub épinglées par empreinte (#35).
 
 ## Licence
 
