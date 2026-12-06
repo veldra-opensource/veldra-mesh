@@ -119,17 +119,19 @@ Each piece of work is an issue labelled [`feuille de route`](https://github.com/
 
 **Current priority: robustness.** New features are on hold while security and reliability are strengthened. In progress:
 
-- [macOS version](https://github.com/Veldra-opensource/veldra-mesh/issues/39): Apple Silicon and Intel Macs, built and signed on GitHub like the others
-
-Planned:
-
 - [Sharer reputation](https://github.com/Veldra-opensource/veldra-mesh/issues/29): collective anti-spam computed locally, with no central server
 - [Local Torznab API](https://github.com/Veldra-opensource/veldra-mesh/issues/61): Prowlarr, Sonarr and Radarr can use Veldra Mesh as an indexer
 - [Add your own trackers](https://github.com/Veldra-opensource/veldra-mesh/issues/62) to a torrent you already share, by hand, without leaving the app
 - [Integrations through plugins](https://github.com/Veldra-opensource/veldra-mesh/issues/63): documentation and API so anyone can connect Veldra Mesh to other software
 
+Planned:
+
+- [Signed ratings and reviews per listing](https://github.com/Veldra-opensource/veldra-mesh/issues/16), with a chat room for each listing
+
 Already done:
 
+- [macOS version](https://github.com/Veldra-opensource/veldra-mesh/issues/39): Apple Silicon and Intel .dmg, built and signed on GitHub, updates included (since 0.3.3)
+- [Private messages from older versions no longer lost](https://github.com/Veldra-opensource/veldra-mesh/issues/70): a refused message stays with the sender, who retries instead of thinking it was delivered
 - [Fixes after testing 0.3.2 on Windows](https://github.com/Veldra-opensource/veldra-mesh/issues/64): version and licence in About, squashed labels, firewall instructions for each system, download diagnosis, mesh counts, a single window on launch
 - [Social layer on Iroh](https://github.com/Veldra-opensource/veldra-mesh/issues/4): see and reach peers behind CGNAT (4G/5G), with no mandatory external server
 - [What an observer can see](https://github.com/Veldra-opensource/veldra-mesh/issues/20): DHT rendezvous and the private flag explained above
@@ -152,7 +154,7 @@ Already done:
 - [Optional network word](https://github.com/Veldra-opensource/veldra-mesh/issues/33): a DHT rendezvous (and Iroh relay rendezvous) that only those who know the word can compute
 - [Warning when a torrent contains a program](https://github.com/Veldra-opensource/veldra-mesh/issues/25) (Windows, Linux, macOS, Android) while the listing claims a movie, a series or an album: red warning, automatic pause, and "Check the files" before downloading
 
-Ideas under consideration (NAS build, per-listing reviews…) are in the board's **Idées** column. Your opinion matters, comment on the issues.
+Ideas under consideration (NAS build, speed schedule…) are in the board's **Idées** column. Your opinion matters, comment on the issues.
 
 ## Project status
 
@@ -203,6 +205,7 @@ The UI also opens in a browser with an in-memory fake service: `cd app/ui && pyt
 Thanks to everyone who contributed code:
 
 - **Geoffrey Vogel** ([@GeoffreyVogel1](https://github.com/GeoffreyVogel1)): optional network word for the DHT rendezvous (#33).
+- **aritmp** ([@aritmp](https://github.com/aritmp)): private messages from older versions no longer lost (#70), listings dated in the future refused (#36), GitHub Actions pinned to commit SHAs (#35).
 
 ## License
 
