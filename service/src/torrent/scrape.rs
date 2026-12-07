@@ -5,7 +5,9 @@
 //! Faite seulement quand l'utilisateur clique sur « Vérifier » dans la
 //! liste des trackers d'un torrent : jamais en tâche de fond. Elle respecte
 //! le VPN (aucune demande s'il est coupé) et ne part que vers le tracker
-//! lui-même, qui reçoit déjà les annonces du moteur pour ce torrent.
+//! lui-même, qui reçoit déjà les annonces du moteur pour ce torrent. Seules
+//! les adresses publiques sont interrogées (une fiche reçue ne peut pas faire
+//! appeler le réseau local), et l'UDP est lié à la carte du VPN.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
@@ -13,12 +15,15 @@ use std::time::Duration;
 use serde::Serialize;
 use tokio::net::UdpSocket;
 
+use veldra_core::network::is_public_ip;
+
 use crate::bencode::{self, Value};
 
 const TIMEOUT: Duration = Duration::from_secs(8);
 const UDP_PROTOCOL: u64 = 0x0417_2710_1980;
 /// Réponse HTTP lue au plus.
 const MAX_BYTES: usize = 256 * 1024;
+const LOCAL: &str = "Tracker sur une adresse locale : pas vérifié.";
 
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct TrackerState {
@@ -75,11 +80,13 @@ async fn http(announce: &url::Url, hash: &[u8; 20]) -> Result<(u32, u32), String
         _ => format!("info_hash={encoded}"),
     };
     url.set_query(Some(&query));
-    let client = crate::vpn::client()
-        .timeout(TIMEOUT)
-        .redirect(reqwest::redirect::Policy::limited(3))
-        .build()
-        .map_err(|e| e.to_string())?;
+    // L'adresse peut venir d'une fiche reçue : seulement des adresses
+    // publiques, vérifiées après la résolution DNS et à chaque redirection
+    // (pas de demande vers le réseau local de l'utilisateur).
+    if !crate::safe_http::url_allowed(&url) {
+        return Err(LOCAL.into());
+    }
+    let client = crate::safe_http::client(TIMEOUT).map_err(|e| e.to_string())?;
     let mut response = client
         .get(url.as_str())
         .send()
@@ -148,10 +155,10 @@ async fn udp(announce: &url::Url, hash: &[u8; 20]) -> Result<(u32, u32), String>
         .map_err(|_| "Nom du tracker introuvable.".to_owned())?
         .find(SocketAddr::is_ipv4)
         .ok_or_else(|| "Le tracker n'a pas d'adresse IPv4.".to_owned())?;
-    let local = crate::vpn::bind_ip().unwrap_or(Ipv4Addr::UNSPECIFIED);
-    let socket = UdpSocket::bind((local, 0))
-        .await
-        .map_err(|e| e.to_string())?;
+    if !is_public_ip(address.ip()) {
+        return Err(LOCAL.into());
+    }
+    let socket = udp_socket().map_err(|e| e.to_string())?;
     socket.connect(address).await.map_err(|e| e.to_string())?;
 
     let tid = transaction_id();
@@ -170,6 +177,22 @@ async fn udp(announce: &url::Url, hash: &[u8; 20]) -> Result<(u32, u32), String>
     ask.extend_from_slice(hash);
     let reply = exchange(&socket, &ask).await?;
     parse_udp_scrape(&reply, tid)
+}
+
+/// Socket UDP qui part de l'adresse du VPN et, sous Linux et macOS, lié à
+/// sa carte : rien ne peut sortir par la connexion normale, même avec un VPN
+/// qui ne prend pas toute la route (comme le moteur torrent).
+fn udp_socket() -> std::io::Result<UdpSocket> {
+    let local = crate::vpn::bind_ip().unwrap_or(Ipv4Addr::UNSPECIFIED);
+    let socket = socket2::Socket::new(
+        socket2::Domain::IPV4,
+        socket2::Type::DGRAM,
+        Some(socket2::Protocol::UDP),
+    )?;
+    crate::vpn::bind_socket(socket2::SockRef::from(&socket), false)?;
+    socket.bind(&SocketAddr::from((local, 0)).into())?;
+    socket.set_nonblocking(true)?;
+    UdpSocket::from_std(socket.into())
 }
 
 /// Envoie et attend la réponse, deux essais (l'UDP peut se perdre).
@@ -275,5 +298,48 @@ mod tests {
         assert!(parse_udp_scrape(&refused, 5)
             .unwrap_err()
             .contains("torrent inconnu"));
+    }
+
+    #[test]
+    fn trackers_locaux_jamais_interroges() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        // Un vrai serveur local : il ne doit recevoir aucune demande.
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let port = server.server_addr().to_ip().unwrap().port();
+        let hash = [7u8; 20];
+        for url in [
+            format!("http://127.0.0.1:{port}/announce"),
+            format!("http://localhost:{port}/announce"),
+            "http://192.168.1.1/announce".to_owned(),
+            "udp://127.0.0.1:6969/announce".to_owned(),
+            "udp://10.0.0.1:6969/announce".to_owned(),
+        ] {
+            let result = rt.block_on(scrape(&url, &hash));
+            assert!(result.is_err(), "{url}");
+        }
+        assert!(server
+            .recv_timeout(std::time::Duration::from_millis(50))
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn socket_udp_utilisable() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let socket = udp_socket().unwrap();
+            let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            socket.connect(peer.local_addr().unwrap()).await.unwrap();
+            socket.send(b"ok").await.unwrap();
+            let mut buf = [0u8; 4];
+            let (n, _) = peer.recv_from(&mut buf).await.unwrap();
+            assert_eq!(&buf[..n], b"ok");
+        });
     }
 }
