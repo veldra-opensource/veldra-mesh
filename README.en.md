@@ -123,16 +123,14 @@ Each piece of work is an issue labelled [`feuille de route`](https://github.com/
 
 **Current priority: robustness.** New features are on hold while security and reliability are strengthened. In progress:
 
-- [Version 0.3.7](https://github.com/Veldra-opensource/veldra-mesh/issues/125): rescan the whole database, Wiki under Community, "My listings / Others" filter, "Check" sources button, notification badge next to search, and a batch of fixes; released as soon as the last fixes are merged
 - ["Service busy" when opening a listing](https://github.com/Veldra-opensource/veldra-mesh/issues/123): investigating what still blocks on a very large database
-- [Torznab on the relay server](https://github.com/Veldra-opensource/veldra-mesh/issues/106): connect your own Prowlarr or Jackett to the relay, with the details you need in Settings › Server
-- [Finer folder sharing](https://github.com/Veldra-opensource/veldra-mesh/issues/124): scan subfolders, pick by type or item by item, and existing .torrent files matched to their files automatically
 - [Sharer reputation](https://github.com/Veldra-opensource/veldra-mesh/issues/29): collective anti-spam computed locally, with no central server
 - [Integrations through plugins](https://github.com/Veldra-opensource/veldra-mesh/issues/63): documentation and API so anyone can connect Veldra Mesh to other software
 - [Signed Windows installers](https://github.com/Veldra-opensource/veldra-mesh/issues/19): Authenticode signing on GitHub, key kept in an HSM, for fewer SmartScreen warnings; the workflow is ready and waits for the certificate ([docs/SIGNATURE-WINDOWS.md](docs/SIGNATURE-WINDOWS.md), in French)
 
 Already done:
 
+- [Version 0.3.7](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.7): rescan the whole database, Wiki under Community, "My listings / Others" filter, "Check" sources button, Torznab on the relay server to connect your own Prowlarr ([#106](https://github.com/Veldra-opensource/veldra-mesh/issues/106)), share a folder item by item ([#124](https://github.com/Veldra-opensource/veldra-mesh/issues/124)), new messages shown without scrolling, and a batch of fixes
 - [Ratings, reviews and a chat room per listing](https://github.com/Veldra-opensource/veldra-mesh/issues/16): 1 to 5 stars and a signed review per torrent (quality, version, subtitles), passed from Veldra to Veldra with the average shown on catalogue cards, and a small discussion for each listing
 - [Version 0.3.6](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.6): the service stays responsive even under heavy load (no more “service busy” or “too many open files” crash), catalogue thumbnails load on their own, and GitHub is checked for a new version every 10 minutes (“Check for updates” card)
 - [Add your own trackers](https://github.com/Veldra-opensource/veldra-mesh/issues/62) to a torrent you share or download, by hand: they stay on your PC, the published torrent and listing do not change, and “Check” shows what each tracker knows

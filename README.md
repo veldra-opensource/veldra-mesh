@@ -123,16 +123,14 @@ Chaque chantier est une issue avec l'étiquette [`feuille de route`](https://git
 
 **Priorité actuelle : la solidité.** Les nouvelles fonctions sont gelées le temps de renforcer la sécurité et la fiabilité. Chantiers en cours :
 
-- [Version 0.3.7](https://github.com/Veldra-opensource/veldra-mesh/issues/125) : rescanner toute la base, Wiki dans Communauté, filtre « Mes fiches / Les autres », bouton « Vérifier » les sources, pastille des notifications près de la recherche, et une série de correctifs ; publiée dès les dernières corrections fusionnées
 - [« Service occupé » à l'ouverture d'une fiche](https://github.com/Veldra-opensource/veldra-mesh/issues/123) : enquête sur ce qui bloque encore sur une très grosse base
-- [Torznab du relais serveur](https://github.com/Veldra-opensource/veldra-mesh/issues/106) : brancher son propre Prowlarr ou Jackett sur le relais, avec les informations utiles dans Réglages › Serveur
-- [Partage de dossier plus fin](https://github.com/Veldra-opensource/veldra-mesh/issues/124) : scan des sous-dossiers, choix par type ou élément par élément, et .torrent déjà présents reliés tout seuls à leurs fichiers
 - [Réputation des partageurs](https://github.com/Veldra-opensource/veldra-mesh/issues/29) : anti-spam collectif calculé chez soi, sans serveur central
 - [Intégrations par les plugins](https://github.com/Veldra-opensource/veldra-mesh/issues/63) : documentation et API pour que chacun relie Veldra Mesh à d'autres logiciels
 - [Signature des installateurs Windows](https://github.com/Veldra-opensource/veldra-mesh/issues/19) : signature Authenticode sur GitHub, clé gardée dans un HSM, pour moins d'alertes SmartScreen ; le workflow est prêt, en attente du certificat ([docs/SIGNATURE-WINDOWS.md](docs/SIGNATURE-WINDOWS.md))
 
 Déjà fait :
 
+- [Version 0.3.7](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.7) : rescanner toute la base, Wiki dans Communauté, filtre « Mes fiches / Les autres », bouton « Vérifier » les sources, Torznab du relais serveur pour brancher son propre Prowlarr ([#106](https://github.com/Veldra-opensource/veldra-mesh/issues/106)), partage d'un dossier élément par élément ([#124](https://github.com/Veldra-opensource/veldra-mesh/issues/124)), nouveaux messages affichés sans défiler, et une série de correctifs
 - [Notes, avis et salon par fiche](https://github.com/Veldra-opensource/veldra-mesh/issues/16) : 1 à 5 étoiles et un avis signé par torrent (qualité, version, sous-titres), échangés de Veldra en Veldra avec la moyenne sur les cartes du catalogue, et une petite discussion propre à chaque fiche
 - [Version 0.3.6](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.6) : le service reste réactif même très chargé (plus de « service occupé » ni de plantage « trop de fichiers ouverts »), vignettes du catalogue chargées à part, et nouvelle version cherchée sur GitHub toutes les 10 minutes (carte « Rechercher une mise à jour »)
 - [Ajouter ses propres trackers](https://github.com/Veldra-opensource/veldra-mesh/issues/62) à un torrent en partage ou en téléchargement, à la main : ils restent sur votre PC, le torrent publié et la fiche ne changent pas, et « Vérifier » montre ce que chaque tracker connaît
