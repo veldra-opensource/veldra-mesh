@@ -169,23 +169,42 @@ fn read_or_migrate() -> Saved {
         Kind::Ssh => Type::Linux,
         Kind::Direct => Type::Nas,
     };
-    // Secrets de l'ancien serveur : rangés sous le nom de la connexion.
+    // Secrets de l'ancien serveur : recopiés sous le nom de la connexion.
+    // L'ancien fichier et ses secrets restent tant que la connexion existe,
+    // pour qu'une version précédente de l'application marche encore.
     for what in [PASSWORD, KEY, PASSPHRASE, TOKEN] {
-        let old_name = format!("serveur:{what}");
-        if let Ok(Some(value)) = Keychain.get(&old_name) {
-            if Keychain.set(&secret(&old.id, what), &value).is_ok() {
-                let _ = Keychain.delete(&old_name);
-            }
+        if let Ok(Some(value)) = Keychain.get(&old_secret(what)) {
+            let _ = Keychain.set(&secret(&old.id, what), &value);
         }
     }
     let saved = Saved {
         active: Some(old.id.clone()),
         connections: vec![old],
     };
-    if write(&saved).is_ok() {
-        let _ = std::fs::remove_file(old_path);
-    }
+    let _ = write(&saved);
     saved
+}
+
+fn old_secret(what: &str) -> String {
+    format!("serveur:{what}")
+}
+
+/// Supprimée, la connexion reprise de l'ancien `serveur.json` emporte aussi
+/// ce fichier et ses secrets.
+fn forget_old(config: &Config) {
+    let old_path = veldra_core::paths::data_dir().join(OLD_FILE);
+    let Some(old) = std::fs::read(&old_path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<Config>(&raw).ok())
+    else {
+        return;
+    };
+    if (old.kind, old.host.as_str(), old.port) == (config.kind, config.host.as_str(), config.port) {
+        let _ = std::fs::remove_file(old_path);
+        for what in [PASSWORD, KEY, PASSPHRASE, TOKEN] {
+            let _ = Keychain.delete(&old_secret(what));
+        }
+    }
 }
 
 fn write(saved: &Saved) -> Result<(), String> {
@@ -373,11 +392,11 @@ pub fn save(mut config: Config, secrets: NewSecrets) -> Result<Config, String> {
 pub fn delete(id: &str) -> Result<(), String> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut saved = read_or_migrate();
-    let before = saved.connections.len();
-    saved.connections.retain(|c| c.id != id);
-    if saved.connections.len() == before {
+    let Some(gone) = saved.connections.iter().find(|c| c.id == id).cloned() else {
         return Err("Connexion inconnue.".into());
-    }
+    };
+    saved.connections.retain(|c| c.id != id);
+    forget_old(&gone);
     if saved.active.as_deref() == Some(id) {
         saved.active = None;
     }
