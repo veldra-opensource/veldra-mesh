@@ -214,3 +214,6 @@
 .badge--muted { color: var(--color-text-muted); background-color: var(--color-surface-raised); }
 .badge--warning { color: var(--color-warning); background-color: color-mix(in srgb, var(--color-warning) 14%, transparent); }
 .muted { color: var(--color-text-muted); }
+.switch--sm input { width: 30px; height: 16px; }
+.switch--sm input::after { top: 2px; left: 2px; width: 12px; height: 12px; }
+.switch--sm input:checked::after { transform: translateX(14px); }
