@@ -24,6 +24,14 @@ use veldra_core::{fsutil, local_api, paths};
 
 mod interface {
     include!(concat!(env!("OUT_DIR"), "/interface.rs"));
+
+    /// Contenu d'un fichier de l'interface (`js/app.js`…).
+    pub fn file(name: &str) -> Option<&'static [u8]> {
+        FILES
+            .iter()
+            .find(|(n, _, _)| *n == name)
+            .map(|(_, at, len)| &BLOB[*at..*at + *len])
+    }
 }
 
 pub const DEFAULT_PORT: u16 = 47_821;
@@ -407,7 +415,7 @@ fn content_type(path: &str) -> &'static str {
 fn static_file(request: Request, path: &str) {
     let rel = path.trim_start_matches('/');
     let rel = if rel.is_empty() { "index.html" } else { rel };
-    let Some((_, data)) = interface::FILES.iter().find(|(name, _)| *name == rel) else {
+    let Some(data) = interface::file(rel) else {
         return error(request, 404, "Fichier introuvable.");
     };
     if rel == "index.html" {
@@ -448,11 +456,11 @@ mod tests {
 
     #[test]
     fn interface_embarquee() {
-        assert!(interface::FILES.iter().any(|(n, _)| *n == "index.html"));
-        assert!(interface::FILES.iter().any(|(n, _)| *n == "js/app.js"));
+        assert!(interface::file("index.html").is_some_and(|f| f.starts_with(b"<!")));
+        assert!(interface::file("js/app.js").is_some());
         assert!(!interface::FILES
             .iter()
-            .any(|(n, _)| n.starts_with("vendor/")));
+            .any(|(n, _, _)| n.starts_with("vendor/")));
     }
 
     #[test]

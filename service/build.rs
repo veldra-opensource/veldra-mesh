@@ -36,32 +36,28 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn main() {
     let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/ui");
-    println!("cargo:rerun-if-changed={}", ui.display());
-    let mut files = Vec::new();
+    println!("cargo:rerun-if-changed=../app/ui");
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    // Un seul fichier (tout le contenu à la suite) et une table nom → place :
+    // aucun chemin de cette machine n'entre dans la compilation, pour que le
+    // service reste reproductible d'un dossier à l'autre.
+    let mut blob = Vec::new();
+    let mut code = String::from("pub static FILES: &[(&str, usize, usize)] = &[\n");
     if let Ok(root) = ui.canonicalize() {
+        let mut files = Vec::new();
         walk(&root, &root, &mut files);
-        let mut code = String::from("pub static FILES: &[(&str, &[u8])] = &[\n");
         for f in &files {
             let rel = f
                 .strip_prefix(&root)
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            let _ = writeln!(
-                code,
-                "    ({rel:?}, include_bytes!({:?})),",
-                f.display().to_string()
-            );
-            println!("cargo:rerun-if-changed={}", f.display());
+            let data = std::fs::read(f).unwrap();
+            let _ = writeln!(code, "    ({rel:?}, {}, {}),", blob.len(), data.len());
+            blob.extend_from_slice(&data);
         }
-        code.push_str("];\n");
-        write(&code);
-    } else {
-        write("pub static FILES: &[(&str, &[u8])] = &[];\n");
     }
-}
-
-fn write(code: &str) {
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("interface.rs");
-    std::fs::write(out, code).unwrap();
+    code.push_str("];\npub static BLOB: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/interface.bin\"));\n");
+    std::fs::write(out.join("interface.bin"), &blob).unwrap();
+    std::fs::write(out.join("interface.rs"), code).unwrap();
 }
