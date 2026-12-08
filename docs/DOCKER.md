@@ -225,6 +225,16 @@ remplace pas tout seul, et « Démarrer », « Arrêter », « Mettre à jour »
   nouveau serveur ou après une réinstallation. Entre le PC et le serveur, la
   clé voyage chiffrée par une clé tirée du jeton de connexion directe (ou
   dans SSH) ; le jeton lui-même n'est jamais copié.
+- **Installation en un clic** : Réglages › Serveur › Docker ou NAS
+  (Synology, QNAP, Unraid, Portainer, TrueNAS SCALE). L'application écrit le
+  fichier d'installation (docker-compose.yml, ou modèle XML pour Unraid) avec
+  un jeton de connexion directe déjà dedans (`VELDRA_JETON`), préparé et
+  gardé dans le trousseau du PC. Une fois le conteneur lancé, elle balaye le
+  réseau local (port 47820 des réseaux /24 du PC) et ne retient qu'un
+  conteneur qui répond signé avec ce jeton : « Serveur trouvé », un clic
+  pour s'y connecter. Le jeton est masqué à l'écran ; le fichier enregistré
+  n'est lisible que par ce compte. Un autre conteneur Veldra du réseau
+  apparaît à part, à relier avec son propre jeton.
 - **Alertes** : l'application relit l'état du serveur toutes les 5 minutes
   (10 minutes en SSH) et prévient dans ses notifications, et celles du
   système fenêtre fermée : serveur muet depuis 15 minutes (puis de retour),
@@ -293,6 +303,11 @@ relays other Veldra peers while your PCs are off.
 - Server key: Settings › Server › Server key saves the relay's identity to a
   `.veldra-serveur` file encrypted with the account password, to put back on
   a new server or after a reinstall. The app also keeps a fresh copy.
+- One-click install: Settings › Server › Docker or NAS (Synology, QNAP,
+  Unraid, Portainer, TrueNAS SCALE) writes the install file with a direct
+  connection token already inside (`VELDRA_JETON`); once the container runs,
+  the app finds it on the local network (port 47820, signed answer with
+  that token) and connects in one click.
 - Alerts (Settings › Server › Alerts): server silent for 15 minutes (then
   back), less than 10 GB free, server update installed, failed or rolled
   back, shown in the app's and the system's notifications.

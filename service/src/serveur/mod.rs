@@ -21,6 +21,7 @@ mod cle;
 mod direct;
 mod distant;
 mod ssh;
+mod trouver;
 
 use serde::{Deserialize, Serialize};
 use veldra_core::keychain::Keychain;

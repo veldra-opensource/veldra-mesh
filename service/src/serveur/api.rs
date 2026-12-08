@@ -166,6 +166,20 @@ pub fn route(cx: &Context<'_>, request: &mut Request, path: &[&str]) -> Reply {
             distant::set_config(&config).map_err(remote)?;
             Ok(json!({ "saved": true }))
         }
+        (Method::Get, ["jeton-prepare"]) => {
+            let token = super::trouver::prepared_token().map_err(|e| (500, e))?;
+            Ok(json!({ "token": token }))
+        }
+        (Method::Post, ["trouver"]) => {
+            let found = super::trouver::find().map_err(|e| (500, e))?;
+            Ok(json!({ "found": found }))
+        }
+        (Method::Post, ["adopter"]) => {
+            let value: serde_json::Value = body(request)?;
+            let host = value["host"].as_str().unwrap_or_default();
+            let config = super::trouver::adopt(host).map_err(remote)?;
+            Ok(json!({ "configured": true, "host": config.host, "port": config.port }))
+        }
         (Method::Get, ["alertes"]) => {
             serde_json::to_value(super::alertes::prefs()).map_err(|e| (500, e.to_string()))
         }

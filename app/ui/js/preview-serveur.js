@@ -107,6 +107,15 @@ export const serveurCommands = {
         }
         return torznab;
     },
+    serveur_prepared_token: () => ({ token: '9f2c41d8b7e05a63c1f4e8d29a7b5c3e0d6f1a84b2c97e5d3f0a1b6c8e4d2f7a' }),
+    serveur_find: () => ({ found: [{ host: '192.168.1.20', port: 47820, ready: true, platform: 'linux-aarch64', version: '1.4.0' }] }),
+    serveur_adopt: ({ host }) => {
+        server = { configured: true, kind: 'direct', host, port: 47820, username: '', auth: 'password', fingerprint: '' };
+        installed = true;
+        active = true;
+        return { configured: true, host, port: 47820 };
+    },
+    serveur_save_text: ({ name }) => `C:\\Users\\moi\\Documents\\${name}`,
     serveur_alerts: () => ({ hors_ligne: true, disque: true, maj: true }),
     serveur_alerts_save: () => ({ saved: true }),
     serveur_key_info: () => (installed ? { copie: true, fingerprint: '7F3A·C2D9·41BE·08F6', created_at: Math.floor(Date.now() / 1000) - 3 * 3600, host: 'nas' } : { copie: false }),

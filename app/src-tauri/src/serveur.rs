@@ -84,6 +84,50 @@ pub async fn serveur_torznab(action: String) -> CommandResult<Value> {
     remote("POST", "torznab", Some(json!({ "action": action }))).await
 }
 
+/// Jeton préparé pour le fichier d'installation d'un conteneur.
+#[tauri::command]
+pub async fn serveur_prepared_token() -> CommandResult<Value> {
+    remote("GET", "jeton-prepare", None).await
+}
+
+/// Cherche les conteneurs Veldra Mesh du réseau local.
+#[tauri::command]
+pub async fn serveur_find() -> CommandResult<Value> {
+    remote("POST", "trouver", None).await
+}
+
+/// Enregistre un conteneur trouvé (avec le jeton préparé).
+#[tauri::command]
+pub async fn serveur_adopt(host: String) -> CommandResult<Value> {
+    remote("POST", "adopter", Some(json!({ "host": host }))).await
+}
+
+/// Enregistre un fichier d'installation (docker-compose.yml, modèle
+/// Unraid…) là où l'utilisateur le choisit. Rien si la fenêtre est fermée.
+#[tauri::command]
+pub async fn serveur_save_text(
+    name: String,
+    content: String,
+    app: tauri::AppHandle,
+) -> CommandResult<Option<String>> {
+    blocking(move || {
+        let Some(target) = app
+            .dialog()
+            .file()
+            .set_file_name(&name)
+            .blocking_save_file()
+            .and_then(|p| p.into_path().ok())
+        else {
+            return Ok(None);
+        };
+        // Le fichier porte le jeton du conteneur : lisible par ce compte seul.
+        fsutil::write_private(&target, content.as_bytes())
+            .map_err(|_| "Impossible d'écrire le fichier.".to_owned())?;
+        Ok(Some(target.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
 /// Alertes du serveur (hors ligne, disque presque plein, mises à jour).
 #[tauri::command]
 pub async fn serveur_alerts() -> CommandResult<Value> {
