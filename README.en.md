@@ -125,7 +125,7 @@ Each piece of work is an issue labelled [`feuille de route`](https://github.com/
 
 **Current priority: robustness.** New features are on hold while security and reliability are strengthened. In progress:
 
-- Docker and NAS server, next steps: server key backup, alerts (server offline, disk almost full), one-click install (QNAP, Synology, Unraid, Portainer, TrueNAS) and a server web page with the same account as the app
+- Docker and NAS server, next steps: alerts (server offline, disk almost full), one-click install (QNAP, Synology, Unraid, Portainer, TrueNAS) and a server web page with the same account as the app
 - [Signed Windows installers](https://github.com/Veldra-opensource/veldra-mesh/issues/19): Authenticode signing on GitHub, key kept in an HSM, for fewer SmartScreen warnings; the workflow is ready and waits for the certificate ([docs/SIGNATURE-WINDOWS.md](docs/SIGNATURE-WINDOWS.md), in French)
 
 Already done:
