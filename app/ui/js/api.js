@@ -94,6 +94,11 @@ export const api = {
     seedboxForget: () => call('seedbox_forget'),
     seedboxStatus: () => call('seedbox_status'),
     seedboxSend: (magnet) => call('seedbox_send', { magnet }),
+    destination: () => call('destination_get'),
+    destinationSave: (config) => call('destination_save', config),
+    clientTest: () => call('client_test'),
+    clientSend: (magnet) => call('client_send', { magnet }),
+    openMagnet: (magnet) => call('open_magnet', { magnet }),
 
     torrents: () => call('torrents_list'),
     torrentsHealth: () => call('torrents_health'),

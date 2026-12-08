@@ -14,8 +14,18 @@ const KIND_LABEL = { qbittorrent: 'qBittorrent', transmission: 'Transmission', d
 
 /** Réglage connu, pour le bouton « Envoyer à la seedbox » des fiches. */
 let config = { configured: false };
-const reload = () => api.seedbox().then((c) => { config = c; }).catch(() => {});
+const reload = () => api.seedbox().then((c) => { config = c; changed(); }).catch(() => {});
+const changed = () => document.dispatchEvent(new CustomEvent('seedbox:changed'));
 reload();
+let dialogOpener = null;
+
+/** Réglage connu de la seedbox (sans mot de passe). */
+export const seedboxConfig = () => config;
+
+/** Ouvre la fenêtre de réglage de la seedbox (depuis Réglages › Où télécharger). */
+export function openSeedboxDialog() {
+    dialogOpener?.();
+}
 
 export function initSeedbox(view) {
     const pane = view.querySelector('[data-shares-pane="seedbox"]');
@@ -31,6 +41,7 @@ export function initSeedbox(view) {
     const form = dialog.querySelector('[data-form="seedbox"]');
     bindDialog(dialog);
 
+    dialogOpener = openDialog;
     let visible = false;
     let timer = null;
     let last = null;
@@ -106,6 +117,7 @@ export function initSeedbox(view) {
     }
 
     function show() {
+        changed();
         empty.hidden = config.configured;
         body.hidden = !config.configured;
         if (!config.configured) {
@@ -183,7 +195,7 @@ function isLocal(url) {
 }
 
 /** Envoie un magnet à la seedbox ; `title` sert au message de réussite. */
-async function sendMagnet(magnet, title) {
+export async function sendMagnet(magnet, title) {
     if (!magnet) {
         toast(t('seedbox.magnetFirst'), 'error');
         return false;
@@ -196,18 +208,4 @@ async function sendMagnet(magnet, title) {
         toast(errorMessage(err), 'error');
         return false;
     }
-}
-
-/** Bouton « Envoyer à la seedbox » d'une fiche du catalogue (absent sans seedbox). */
-export function seedboxButton(fiche) {
-    if (!config.configured || !fiche.magnet) return null;
-    const button = el('button', {
-        class: 'btn btn--ghost btn--block', type: 'button',
-        onclick: async () => {
-            setLoading(button, true);
-            await sendMagnet(fiche.magnet, fiche.title);
-            setLoading(button, false);
-        },
-    }, icon('cloud', 'icon--sm'), t('seedbox.sendFiche'));
-    return button;
 }
