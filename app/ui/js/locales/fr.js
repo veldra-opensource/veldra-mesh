@@ -1038,6 +1038,8 @@ export const fr = {
     'fchat.placeholder': 'Écrire à propos de cette fiche… (Entrée pour envoyer)',
     'fchat.hiddenCount': 'Personnes bloquées : {n}',
     'fchat.unhide': 'Débloquer',
+    'chat.on': 'Chat activé',
+    'chat.off': 'Chat désactivé',
     'chat.toggle': 'Activer ou désactiver le chat',
     'chat.offTitle': 'Chat temporairement désactivé',
     'chat.offText': 'Vous avez désactivé le chat : plus de pastille ni de notification. Les messages du salon continuent d\'arriver en arrière-plan, vous les retrouverez en le réactivant.',

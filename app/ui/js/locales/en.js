@@ -1270,6 +1270,8 @@ export const en = {
     'fchat.placeholder': 'Write about this listing… (Enter to send)',
     'fchat.hiddenCount': 'Blocked people: {n}',
     'fchat.unhide': 'Unblock',
+    'chat.on': 'Chat on',
+    'chat.off': 'Chat off',
     'chat.toggle': 'Turn the chat on or off',
     'chat.offTitle': 'Chat temporarily turned off',
     'chat.offText': 'You turned the chat off: no more badge or notifications. Room messages keep arriving in the background, and you will find them all when you turn it back on.',

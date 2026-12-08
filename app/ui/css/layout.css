@@ -133,11 +133,6 @@
 .update-banner { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-6); border-bottom: 1px solid var(--color-border); color: var(--color-text); background: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface)); }
 .update-banner span { flex: 1; }
 
-/* Entrée « Chat » avec son interrupteur (js/chat.js) */
-.sidebar__item { position: relative; }
-.sidebar__item .sidebar__link { padding-inline-end: 52px; }
-.sidebar__switch { position: absolute; inset-inline-end: var(--space-3); top: 50%; translate: 0 -50%; }
-.sidebar__item[data-off] .sidebar__link { opacity: 0.5; }
-.sidebar__item[data-off] .sidebar__badge { display: none; }
-.shell[data-sidebar="collapsed"] .sidebar__switch { display: none; }
-.shell[data-sidebar="collapsed"] .sidebar__item .sidebar__link { padding: 0; }
+/* Chat coupé (js/chat.js) : entrée grisée, sans pastille */
+.sidebar__link[data-off] { opacity: 0.5; }
+.sidebar__link[data-off] .sidebar__badge { display: none; }

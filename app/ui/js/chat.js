@@ -67,6 +67,7 @@ export function initChat({ onWriteTo }) {
     function applyOff() {
         const off = isOff();
         toggle.checked = !off;
+        setText('[data-chat-toggle-label]', t(off ? 'chat.off' : 'chat.on'), view);
         item.toggleAttribute('data-off', off);
         view.toggleAttribute('data-off', off);
         offCard.hidden = !off;
