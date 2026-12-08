@@ -2,8 +2,19 @@
  * Faux service de l'aperçu : Réglages › Serveur (relais en mémoire).
  */
 const GB = 1024 ** 3;
-let server = { configured: false, job: null };
-let installed = false;
+const NOW = Math.floor(Date.now() / 1000);
+/** Connexions enregistrées de l'aperçu : un VPS, un Docker maison, un NAS. */
+let connections = [
+    { id: 'c1', name: 'VPS OVH', type: 'linux', kind: 'ssh', host: '51.38.120.4', port: 22, username: 'debian', auth: 'key', has_secret: true, last_ok: NOW - 2 * 3600, installed: true },
+    { id: 'c2', name: 'Docker du salon', type: 'docker', kind: 'direct', host: '192.168.1.30', port: 47820, username: '', auth: 'password', has_secret: true, last_ok: NOW - 3 * 86400, installed: true },
+    { id: 'c3', name: 'NAS Synology', type: 'nas', kind: 'direct', host: '192.168.1.20', port: 47820, username: '', auth: 'password', has_secret: true, last_ok: null, installed: true },
+];
+let activeId = 'c1';
+let nextId = 4;
+const activeConn = () => connections.find((c) => c.id === activeId) ?? null;
+let server = activeConn();
+const listJson = () => ({ connections: connections.map((c) => ({ ...c })), active: activeId, job });
+let installed = true;
 let active = true;
 let job = null;
 let relayConfig = {
@@ -15,13 +26,14 @@ let torznab = {
     lan: false, lan_open: false, lan_port: 47818, lan_urls: [], lan_error: null,
 };
 const tzUrls = () => ['http://100.87.41.12:47818/torznab', 'http://172.17.0.1:47818/torznab'];
-const docker = () => server.kind === 'direct';
+const docker = () => server?.kind === 'direct';
 const test = () => (docker()
     ? { system: 'Docker', machine: 'linux-aarch64', user: '', fingerprint: '', installed: true }
     : {
         system: 'Debian GNU/Linux 12 (bookworm)', machine: 'Linux x86_64', user: server.username,
         fingerprint: 'SHA256:3pW8m0bVq0dS6g9Jx1n4oX2kq3m7Yt9b0uFQ0sJ8r2c', installed,
     });
+
 
 function runJob(kind, steps, done) {
     job = { kind, running: true, ok: false, steps: [], sent: 0, total: 0, error: null };
@@ -47,25 +59,38 @@ function runJob(kind, steps, done) {
 }
 
 export const serveurCommands = {
-    serveur_get: () => ({ ...server, installed, has_secret: server.configured, job }),
+    serveur_get: () => listJson(),
     serveur_save: ({ config }) => {
         if (!config.host) throw 'Adresse du serveur invalide.';
-        server = { configured: true, kind: config.kind || 'ssh', host: config.host, port: config.port, username: config.username ?? '', auth: config.auth ?? 'password', fingerprint: '' };
-        if (docker()) {
-            installed = true;
-            active = true;
-            relayConfig = { ...relayConfig, shares: relayConfig.shares ?? [] };
-        }
-        return { ...server, installed, has_secret: true, job };
+        const fields = {
+            name: config.name || config.host, type: config.type, kind: config.kind || 'ssh', host: config.host, port: config.port,
+            username: config.username ?? '', auth: config.auth ?? 'password', has_secret: true,
+        };
+        const old = connections.find((c) => c.id === config.id);
+        if (old) Object.assign(old, fields);
+        else connections.push({ id: `c${nextId++}`, last_ok: null, installed: fields.kind === 'direct', ...fields });
+        return listJson();
     },
-    serveur_forget: () => { server = { configured: false }; return { configured: false, job }; },
-    serveur_test: () => { server.fingerprint = test().fingerprint; return test(); },
+    serveur_delete: ({ id }) => {
+        connections = connections.filter((c) => c.id !== id);
+        if (activeId === id) activeId = null;
+        server = activeConn();
+        return listJson();
+    },
+    serveur_connect: ({ id }) => {
+        activeId = id;
+        server = activeConn();
+        installed = Boolean(server?.installed);
+        server.last_ok = Math.floor(Date.now() / 1000);
+        return test();
+    },
+    serveur_disconnect: () => { activeId = null; server = null; return listJson(); },
     serveur_trust: () => test(),
     serveur_install: () => runJob('installation', [
         'Serveur linux-x86_64 joint.', 'Envoi du service Veldra Mesh…', 'Installation en mode utilisateur',
         'Version 3614893a1b2c vérifiée sur ce serveur', 'Fichiers installés dans ~/.local/share/veldra-relais',
         'Service veldra-relais démarré', 'Relais installé et démarré.',
-    ], () => { installed = true; active = true; }),
+    ], () => { installed = true; active = true; if (server) server.installed = true; }),
     serveur_uninstall: () => runJob('desinstallation', ['Relais désinstallé'], () => { installed = false; }),
     serveur_job: () => ({ job }),
     serveur_state: () => {

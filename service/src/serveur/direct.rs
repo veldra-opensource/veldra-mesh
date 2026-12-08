@@ -38,7 +38,7 @@ pub fn call(
     route: &str,
     body: Option<&[u8]>,
 ) -> Result<Value, String> {
-    call_with(rt, config, &super::token()?, method, route, body)
+    call_with(rt, config, &super::token(config)?, method, route, body)
 }
 
 fn call_with(
@@ -127,6 +127,10 @@ mod tests {
 
     fn config(host: &str) -> Config {
         Config {
+            id: "c1".into(),
+            name: String::new(),
+            kind_choice: Default::default(),
+            last_ok: None,
             kind: Kind::Direct,
             host: host.into(),
             port: direct::DEFAULT_PORT,
