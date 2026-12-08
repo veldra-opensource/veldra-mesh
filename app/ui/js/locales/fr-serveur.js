@@ -112,7 +112,7 @@ export const frServeur = {
     'srv.veille.seed': "Continuer à partager entre deux séances",
     'srv.veille.seedHelp': "Activé : quand quelqu'un télécharge un de vos fichiers, le disque se réveille pour le lire. Désactivé : le partage est mis en pause pendant le repos et reprend à chaque séance.",
     'srv.veille.factMemory': "Le relais reste en ligne : DHT, recherches et Maillage tournent en mémoire.",
-    'srv.veille.factBatch': "Les fiches reçues, les messages relayés et le journal attendent en mémoire la prochaine séance.",
+    'srv.veille.factBatch': "Les fiches à recevoir, le courrier à relayer, les sources et les mises à jour attendent la prochaine séance.",
     'srv.veille.factSeedOn': "Partage actif : un téléchargement de vos fichiers réveille le disque, c'est inévitable.",
     'srv.veille.factSeedOff': "Partage en pause pendant le repos : aucun pair ne réveille le disque.",
     'srv.veille.factCache': "Les fiches servies aux autres sont lues dans la mémoire du NAS ; s'il en manque, le disque peut se réveiller brièvement.",

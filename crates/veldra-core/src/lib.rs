@@ -34,6 +34,7 @@ pub mod settings;
 pub mod sources;
 pub mod speed_schedule;
 pub mod vault;
+pub mod veille;
 pub mod wish;
 pub mod work;
 

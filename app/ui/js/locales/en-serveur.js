@@ -112,7 +112,7 @@ export const enServeur = {
     'srv.veille.seed': "Keep sharing between sessions",
     'srv.veille.seedHelp': "On: when someone downloads one of your files, the disk wakes up to read it. Off: sharing pauses during rest and resumes at each session.",
     'srv.veille.factMemory': "The relay stays online: DHT, searches and the Mesh run in memory.",
-    'srv.veille.factBatch': "Received listings, relayed messages and the log wait in memory for the next session.",
+    'srv.veille.factBatch': "Listings to receive, mail to relay, sources and updates wait for the next session.",
     'srv.veille.factSeedOn': "Sharing on: a download of your files wakes the disk, there is no way around it.",
     'srv.veille.factSeedOff': "Sharing paused during rest: no peer wakes the disk.",
     'srv.veille.factCache': "Listings served to others are read from the NAS memory; if it runs short, the disk may wake briefly.",
