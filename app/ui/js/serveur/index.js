@@ -12,6 +12,7 @@ import { connectionForm } from './connexion.js';
 import { relayConfigForm } from './config.js';
 import { relayPanel } from './relais.js';
 import { relayTorznab } from './torznab.js';
+import { relayUpdates } from './maj.js';
 
 const PAGE = 's-serveur';
 const REFRESH_MS = 30_000;
@@ -34,6 +35,7 @@ export function initServeur() {
         onForgotten: () => { config = { configured: false }; draw(null); },
     });
     const relay = relayPanel({ onChanged: () => refresh() });
+    const updates = relayUpdates({ onChanged: () => refresh() });
     const settings = relayConfigForm({ onApplied: () => setTimeout(refresh, 4000) });
     const torznab = relayTorznab();
     const journalText = el('pre', { class: 'srv-journal' });
@@ -46,7 +48,7 @@ export function initServeur() {
         el('div', { class: 'section__head' },
             el('h2', { class: 'section__title', text: t('srv.title') }),
             el('p', { class: 'section__text', text: t('srv.text') })),
-        connection.form, systemBox, relay.root, settings.form, journal, torznab.root);
+        connection.form, systemBox, relay.root, updates.root, settings.form, journal, torznab.root);
 
     trust.addEventListener('click', async () => {
         setLoading(trust, true);
@@ -95,6 +97,7 @@ export function initServeur() {
         journal.hidden = !state?.installed;
         if (known) relay.show(state ? { ...state, user: config.username } : null, error);
         if (state?.installed) settings.fill(state);
+        updates.show(known && state?.installed ? state : null);
         torznab.show(known ? state : null, config);
     }
 

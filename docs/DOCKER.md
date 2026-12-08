@@ -197,6 +197,26 @@ remplace pas tout seul, et « Démarrer », « Arrêter », « Mettre à jour »
   d'un fichier partagé réveille forcément le disque : décochez « Continuer à
   partager entre deux séances » pour mettre les torrents en pause pendant
   le repos. Activez aussi la mise en veille des disques dans le NAS.
+- **Mises à jour du serveur** : le serveur a ses propres versions
+  (étiquettes `serveur-vX.Y.Z`, workflow « Serveur »), publiées sans sortir
+  de version de l'application. Il les trouve sur GitHub (et prend aussi les
+  versions de l'application si elles sont plus récentes), vérifie la
+  signature et l'empreinte, les installe dans `/donnees/bin`
+  (`VELDRA_INSTALL_DIR`) puis redémarre. Par défaut la nuit, entre 3 h et
+  5 h (heure du conteneur : réglez `TZ`, par exemple `TZ: Europe/Paris`) ;
+  Réglages › Serveur › Réglages du relais › Mises à jour du serveur pour
+  « dès qu'elle sort » ou l'installation à la main. Le lanceur prend la plus
+  récente des deux versions (celle de `/donnees/bin` ou celle de l'image) ;
+  une version qui s'arrête en erreur trois fois de suite dans la minute est
+  mise de côté et la précédente reprend. « Revenir à la version précédente »
+  fait la même chose à la main. Changer d'image (`docker compose pull`)
+  marche toujours.
+- **Petit NAS** : Réglages › Serveur › Ressources du serveur. Profil « Petit
+  NAS » : 512 Mo de mémoire, 1 cœur, 3 torrents actifs, 60 connexions ;
+  « Personnalisé » pour choisir. Au-delà de la mémoire permise, un seul
+  téléchargement reste actif jusqu'à ce qu'elle redescende. Pour une limite
+  stricte, ajoutez aussi `mem_limit: 768m` (et `cpus: "1"`) dans
+  docker-compose.yml.
 - **Santé** : le conteneur se déclare `healthy` quand le service répond
   (`veldrad status`).
 - **Compiler l'image soi-même** : `docker build -t veldra-mesh .` à la racine
@@ -247,6 +267,13 @@ relays other Veldra peers while your PCs are off.
   loopback and `fc00::/7` addresses, and the app refuses to contact any
   other address. The token never travels: every request is signed with it
   (HMAC-SHA256), timestamped and single-use, and responses are signed too.
-- Updates: pull the new image (`docker compose pull && docker compose up -d`,
-  or Container Manager / Container Station). The container does not replace
-  itself.
+- Updates: the server has its own versions (`serveur-vX.Y.Z` tags), released
+  without a new app version. It installs them by itself (at night between
+  3 and 5 am by default, or as soon as they are out), after checking their
+  signature, into `/donnees/bin`; the launcher runs the newer of that and the
+  image's binary, and goes back to the previous one if a new version fails
+  to start three times. Settings › Server › Server updates. Pulling a new
+  image still works.
+- Small NAS: Settings › Server › Server resources (Small NAS profile: 512 MB,
+  1 core, 3 active torrents, 60 connections). For a hard memory cap, also
+  set `mem_limit` in docker compose.

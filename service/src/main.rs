@@ -52,6 +52,7 @@ mod relais_vus;
 mod release_name;
 mod rendezvous;
 mod rescan;
+mod ressources;
 mod safe_http;
 mod sante;
 mod scan;
@@ -171,10 +172,14 @@ fn run() -> std::io::Result<()> {
     }
 
     startup::step("moteur torrent");
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_name("veldra-torrent")
-        .build()?;
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder.enable_all().thread_name("veldra-torrent");
+    // Serveur en mode petit NAS : moins de fils (Réglages › Serveur).
+    if let Some(n) = ressources::worker_threads(&settings) {
+        builder.worker_threads(n);
+    }
+    let runtime = builder.build()?;
+    ressources::start();
     let rt = runtime.handle().clone();
     let mut seeded = shares::saved_torrents();
     seeded.extend(boutique::saved_torrents(&boutique::dir()));

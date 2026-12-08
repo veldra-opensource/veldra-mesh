@@ -27,6 +27,7 @@ pub mod profile;
 pub mod proposal;
 pub mod pseudo;
 pub mod registry;
+pub mod relais_reglages;
 pub mod release;
 pub mod review;
 pub mod seal;

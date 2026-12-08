@@ -182,6 +182,9 @@ pub fn action(action: &str) -> Result<(), String> {
         "arreter" => "arreter",
         "redemarrer" => "redemarrer",
         "seance" => "seance",
+        "maj-verifier" => "maj verifier",
+        "maj-installer" => "maj installer",
+        "maj-precedente" => "maj precedente",
         _ => return Err("Action inconnue.".into()),
     };
     let (_, out) = once(&relay(args), None)?;

@@ -11,6 +11,7 @@
 #   veldra-relais journal [lignes]      fin du journal
 #   veldra-relais torznab [action]      Torznab du relais : etat, cle, lan-oui, lan-non
 #   veldra-relais demarrer|arreter|redemarrer|seance
+#   veldra-relais maj verifier|installer|precedente
 #   veldra-relais desinstaller [--donnees]
 #
 # En root : utilisateur système « veldra-relais », service système.
@@ -212,6 +213,12 @@ case "$commande" in
         esac
         ;;
     seance) veldrad relais-seance ;;
+    maj)
+        case "${1:-}" in
+            verifier | installer | precedente) veldrad relais-maj "$1" ;;
+            *) echec "action de mise à jour inconnue" ;;
+        esac
+        ;;
     demarrer) ctl start "$UNIT"; echo OK ;;
     arreter) ctl stop "$UNIT"; echo OK ;;
     redemarrer) ctl restart "$UNIT"; echo OK ;;

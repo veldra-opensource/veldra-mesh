@@ -317,6 +317,11 @@ fn route(method: &Method, url: &str, body: &[u8]) -> Routed {
                 }
                 "seance" if crate::veille::run_now() => Ok((json!({ "done": true }), false)),
                 "seance" => Err((409, "La veille des disques n'est pas activée.".into())),
+                "maj-verifier" | "maj-installer" | "maj-precedente" => {
+                    crate::relais::maj_call(&ask.action[4..])
+                        .map(|v| (v, false))
+                        .map_err(|e| (409, e))
+                }
                 _ => Err((
                     400,
                     "Un conteneur se démarre et s'arrête depuis le NAS (Docker).".into(),

@@ -125,10 +125,12 @@ Each piece of work is an issue labelled [`feuille de route`](https://github.com/
 
 **Current priority: robustness.** New features are on hold while security and reliability are strengthened. In progress:
 
+- Docker and NAS server, next steps: server key backup, alerts (server offline, disk almost full), one-click install (QNAP, Synology, Unraid, Portainer, TrueNAS) and a server web page with the same account as the app
 - [Signed Windows installers](https://github.com/Veldra-opensource/veldra-mesh/issues/19): Authenticode signing on GitHub, key kept in an HSM, for fewer SmartScreen warnings; the workflow is ready and waits for the certificate ([docs/SIGNATURE-WINDOWS.md](docs/SIGNATURE-WINDOWS.md), in French)
 
 Already done:
 
+- Docker, NAS and Linux server (next release): **server updates independent from the app** (signed `serveur-vX.Y.Z` versions, installed by themselves at night, automatic return to the previous version if the new one does not start) and **small NAS mode** (memory, CPU, active torrents and connections capped), in Settings › Server
 - [System notifications while the window is closed](https://github.com/Veldra-opensource/veldra-mesh/issues/164) (next release): a new Home notification (episode, request available, download finished…) also shows as a Windows toast or a Linux desktop notification when the window is closed; clicking it opens Veldra Mesh on it; can be turned off in Settings › Display
 - Ten new features (next version): sharing duration chosen per torrent (1, 2, 7 or 30 days); follow a sharer (Discover › Followed channels, with a notification for each new entry); subtitles in the viewer (files from the torrent, .srt added by hand, OpenSubtitles search with your own key); playback resume and "watched" mark; "Watch later" list; keyword alerts (tab in Requests); "Statistics" app on the Home screen; the same file published several times grouped into one card; Plex / Jellyfin style library through hard links, without stopping sharing; interface in Spanish, German, Italian and Portuguese
 - [Choose where to download](https://github.com/Veldra-opensource/veldra-mesh/issues/157) (next release): in Settings › Downloads, a listing's Download button sends the torrent to Veldra Mesh, to your torrent software (qBittorrent, Deluge or Transmission through their web interface; µTorrent, BitTorrent or any other by opening the magnet link), to your seedbox, or asks every time; an arrow next to the button picks another place for a single torrent

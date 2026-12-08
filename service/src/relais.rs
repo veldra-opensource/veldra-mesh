@@ -19,6 +19,7 @@ use std::io::Read;
 
 use serde::{Deserialize, Serialize};
 use veldra_core::network::NetworkSettings;
+use veldra_core::relais_reglages::{MajServeur, Ressources};
 use veldra_core::settings::{cache_ceiling_mb, Settings};
 use veldra_core::sources::{CustomSource, SharedFolder};
 use veldra_core::veille::Veille;
@@ -57,6 +58,12 @@ pub struct RelayConfig {
     /// Veille des disques. Absente (application plus ancienne) = inchangée.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub veille: Option<Veille>,
+    /// Mises à jour du serveur. Absent (application plus ancienne) = inchangé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maj: Option<MajServeur>,
+    /// Ressources (petit NAS). Absent = inchangé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ressources: Option<Ressources>,
 }
 
 impl RelayConfig {
@@ -81,6 +88,8 @@ impl RelayConfig {
             dht_port: s.network.dht_port,
             shares: crate::direct::ecoute::share_root().map(|_| s.shares.clone()),
             veille: Some(s.veille.clone()),
+            maj: Some(s.relais_maj.clone()),
+            ressources: Some(s.ressources.clone()),
         }
     }
 
@@ -113,6 +122,12 @@ impl RelayConfig {
         }
         if let Some(v) = &self.veille {
             s.veille = v.clone();
+        }
+        if let Some(m) = &self.maj {
+            s.relais_maj = m.clone();
+        }
+        if let Some(r) = &self.ressources {
+            s.ressources = r.clone();
         }
         s.start_with_pc = true;
         s.sanitized()
@@ -161,6 +176,9 @@ struct State {
     /// Veille des disques en cours (séances), absente si désactivée ou
     /// si le service est arrêté.
     veille: Option<serde_json::Value>,
+    /// Mises à jour du serveur (version, dernière publiée, réglages),
+    /// absentes si le service est arrêté.
+    maj: Option<serde_json::Value>,
 }
 
 /// Actions Torznab que l'application peut demander au relais. Elles passent
@@ -176,6 +194,27 @@ fn torznab_call(action: &str) -> Result<serde_json::Value, String> {
     let raw = local_api::request(method, path, body)
         .map_err(|_| "Le relais ne répond pas : est-il démarré ?".to_owned())?;
     serde_json::from_slice(&raw).map_err(|_| "Réponse Torznab illisible.".to_owned())
+}
+
+/// Mises à jour du serveur que l'application peut demander : rechercher,
+/// installer la version prête, revenir à la précédente. Renvoie l'état des
+/// mises à jour du relais.
+pub fn maj_call(action: &str) -> Result<serde_json::Value, String> {
+    let path = match action {
+        "verifier" => "/v1/maj/verifier",
+        "installer" => "/v1/maj/installer",
+        "precedente" => "/v1/maj/precedente",
+        _ => return Err("Action de mise à jour inconnue.".into()),
+    };
+    let raw = local_api::request("POST", path, None).map_err(|e| {
+        let text = e.to_string();
+        if text.is_empty() {
+            "Le relais ne répond pas : est-il démarré ?".to_owned()
+        } else {
+            text
+        }
+    })?;
+    serde_json::from_slice(&raw).map_err(|_| "Réponse illisible.".to_owned())
 }
 
 /// Torznab, pour la connexion directe d'un conteneur.
@@ -216,6 +255,12 @@ pub fn command(name: &str) -> std::io::Result<()> {
             println!("OK");
             Ok(())
         }
+        "relais-maj" => {
+            let action = std::env::args().nth(2).unwrap_or_default();
+            let value = maj_call(&action).map_err(std::io::Error::other)?;
+            println!("{value}");
+            Ok(())
+        }
         "relais-ports" => {
             print_ports(&Settings::load());
             Ok(())
@@ -250,7 +295,12 @@ fn state(mode: String, service: String) -> State {
         .and_then(|_| local_api::request("GET", "/v1/veille", None).ok())
         .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
         .filter(|v| !v.is_null());
+    let maj = status
+        .as_ref()
+        .and_then(|_| local_api::request("GET", "/v1/maj", None).ok())
+        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok());
     State {
+        maj,
         mode,
         service,
         build: release::current_build(),
