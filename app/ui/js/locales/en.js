@@ -1250,7 +1250,7 @@ export const en = {
     'set.firewallDone': 'Firewall set: Veldra Mesh can receive connections.',
 
     // Chat and private messages
-    'chat.lock': 'Encrypted: only Veldra Mesh users in the room can read it.',
+    'chat.lock': 'Encrypted: only people in the room can read it.',
     'chat.empty': 'Nobody has written today yet. Start the conversation!',
     'chat.cancelReply': 'Cancel reply',
     'chat.placeholder': 'Write in the room… (Enter to send)',

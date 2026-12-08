@@ -473,12 +473,9 @@
                 <div class="view-head">
                     <div>
                         <h1 class="view-head__title" data-i18n="nav.chat">Chat</h1>
-                        <p class="view-head__sub" data-chat-room-name></p>
+                        <p class="view-head__sub lock-note"><svg class="icon icon--sm"><use href="#i-lock"/></svg><span data-i18n="chat.lock">Chiffré : seuls les membres du salon peuvent lire.</span></p>
                     </div>
-                    <div class="chat-head__side">
-                        <p class="lock-note"><svg class="icon icon--sm"><use href="#i-lock"/></svg><span data-i18n="chat.lock">Chiffré : seuls les utilisateurs de Veldra Mesh présents dans le salon peuvent lire.</span></p>
-                        <label class="switch chat-head__switch"><span data-chat-toggle-label data-i18n="chat.on">Chat activé</span><input type="checkbox" data-chat-toggle checked data-i18n-title="chat.toggle" title="Activer ou désactiver le chat" aria-label="Activer ou désactiver le chat"></label>
-                    </div>
+                    <label class="switch chat-head__switch"><span data-chat-toggle-label data-i18n="chat.on">Chat activé</span><input type="checkbox" data-chat-toggle checked data-i18n-title="chat.toggle" title="Activer ou désactiver le chat" aria-label="Activer ou désactiver le chat"></label>
                 </div>
                 <div class="chat-off card" data-chat-off hidden>
                     <span class="chat-off__icon"><svg class="icon"><use href="#i-pause"/></svg></span>

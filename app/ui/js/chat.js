@@ -4,7 +4,6 @@
  * Les messages voyagent chiffrés entre les services des participants.
  */
 import { api } from './api.js';
-import { roomName } from './languages.js';
 import { t } from './i18n.js';
 import { menuItem, openMenu, personHeader } from './person-menu.js';
 import { bindComposer, personRow, renderMessages } from './talk.js';
@@ -99,7 +98,6 @@ export function initChat({ onWriteTo }) {
         try {
             const reply = await api.chatMessages();
             room = reply.room;
-            setText('[data-chat-room-name]', t('chat.room', { room: roomName(room) }), view);
             messages = reply.messages;
             show();
         } catch {
