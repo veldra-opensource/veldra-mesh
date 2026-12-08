@@ -1,10 +1,12 @@
 //! Seedbox de l'utilisateur (qBittorrent WebUI, Transmission RPC, Deluge
-//! web, rTorrent XML-RPC ou ruTorrent) : état des torrents, débits, ratio et place libre, et envoi d'un
-//! magnet. L'adresse et l'identifiant sont dans `seedbox.json` ; le mot de
+//! web, rTorrent XML-RPC ou ruTorrent) : état des torrents, débits, ratio et place libre, envoi d'un
+//! magnet, et publication au catalogue d'un torrent déjà sur la seedbox (voir
+//! `publish`). L'adresse et l'identifiant sont dans `seedbox.json` ; le mot de
 //! passe reste dans le trousseau du système, jamais dans un fichier.
 
 pub mod api;
 mod deluge;
+pub mod publish;
 mod qbittorrent;
 mod rtorrent;
 mod transmission;
@@ -53,6 +55,25 @@ pub struct Torrent {
     pub ratio: f64,
     /// « telechargement », « partage », « pause », « verification », « attente » ou « erreur ».
     pub state: &'static str,
+    /// Publié au catalogue de Veldra Mesh (rempli par l'API, pas par le logiciel).
+    pub published: bool,
+}
+
+/// Ce qu'il faut pour publier un torrent de la seedbox : son contenu, ses
+/// trackers et s'il est privé.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Details {
+    pub hash: String,
+    pub name: String,
+    pub size: u64,
+    /// De 0 à 1.
+    pub progress: f64,
+    /// `None` : le logiciel ne le dit pas (qBittorrent 4.x) ; les trackers
+    /// tranchent alors.
+    pub private: Option<bool>,
+    pub trackers: Vec<String>,
+    /// Chemin (dans le torrent) et taille de chaque fichier.
+    pub files: Vec<(String, u64)>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -67,8 +88,16 @@ pub struct Status {
     pub torrents: Vec<Torrent>,
 }
 
-/// Jeton de session gardé entre deux appels (cookie ou identifiant RPC).
-static SESSION: Mutex<Option<String>> = Mutex::new(None);
+/// Jetons de session gardés entre deux appels (cookie ou identifiant RPC),
+/// un par cible : la seedbox, et le logiciel torrent de ce PC (« Où télécharger »).
+static SESSION: Mutex<Vec<(&'static str, String)>> = Mutex::new(Vec::new());
+
+thread_local! {
+    /// Cible de l'appel en cours ; `block_on` exécute le pilote sur ce fil.
+    static SLOT: std::cell::Cell<&'static str> = const { std::cell::Cell::new(SEEDBOX_SLOT) };
+}
+
+const SEEDBOX_SLOT: &str = "seedbox";
 
 fn path() -> std::path::PathBuf {
     veldra_core::paths::data_dir().join(FILE)
@@ -135,15 +164,34 @@ fn password() -> Result<String, String> {
 }
 
 fn reset_session() {
-    *SESSION.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    reset_slot(SEEDBOX_SLOT);
+}
+
+/// Oublie le jeton de session d'une cible (adresse ou mot de passe changé).
+pub fn reset_slot(slot: &'static str) {
+    SESSION
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|(s, _)| *s != slot);
 }
 
 fn session() -> Option<String> {
-    SESSION.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    let slot = SLOT.with(|s| s.get());
+    SESSION
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(s, _)| *s == slot)
+        .map(|(_, t)| t.clone())
 }
 
 fn set_session(token: Option<String>) {
-    *SESSION.lock().unwrap_or_else(|e| e.into_inner()) = token;
+    let slot = SLOT.with(|s| s.get());
+    let mut all = SESSION.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(s, _)| *s != slot);
+    if let Some(t) = token {
+        all.push((slot, t));
+    }
 }
 
 fn client() -> Result<reqwest::Client, String> {
@@ -159,33 +207,51 @@ fn client() -> Result<reqwest::Client, String> {
 pub enum Ask<'a> {
     Status,
     Add(&'a str),
+    /// Contenu d'un torrent (son empreinte), pour le publier.
+    Details(&'a str),
 }
 
 pub enum Answer {
     Status(Status),
     Added,
+    Details(Details),
 }
 
 /// Interroge la seedbox enregistrée (appel bloquant, hors de tokio).
 pub fn run(rt: &tokio::runtime::Handle, ask: Ask<'_>) -> Result<Answer, String> {
     let config = load().ok_or("Aucune seedbox n'est configurée.")?;
     let password = password()?;
+    run_with(rt, SEEDBOX_SLOT, &config, &password, ask)
+}
+
+/// Interroge un logiciel torrent décrit par `config` (la seedbox ou un
+/// logiciel de ce PC) ; `slot` sépare les jetons de session des deux.
+pub fn run_with(
+    rt: &tokio::runtime::Handle,
+    slot: &'static str,
+    config: &Config,
+    password: &str,
+    ask: Ask<'_>,
+) -> Result<Answer, String> {
     let client = client()?;
     let base = url::Url::parse(&config.url).map_err(|_| "Adresse de la seedbox invalide.")?;
     let login = Login {
         client: &client,
         base: &base,
         user: &config.username,
-        password: &password,
+        password,
     };
-    rt.block_on(async {
+    let previous = SLOT.with(|s| s.replace(slot));
+    let answer = rt.block_on(async {
         match config.kind {
             Kind::Qbittorrent => qbittorrent::run(&login, ask).await,
             Kind::Transmission => transmission::run(&login, ask).await,
             Kind::Deluge => deluge::run(&login, ask).await,
             Kind::Rtorrent => rtorrent::run(&login, ask).await,
         }
-    })
+    });
+    SLOT.with(|s| s.set(previous));
+    answer
 }
 
 pub(crate) struct Login<'a> {
@@ -282,6 +348,16 @@ pub fn check_magnet(magnet: &str) -> Result<(), String> {
     }
 }
 
+/// Empreinte v1 (40 caractères hexadécimaux), en minuscules.
+pub fn check_hash(hash: &str) -> Result<String, String> {
+    let hash = hash.trim();
+    if hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(hash.to_ascii_lowercase())
+    } else {
+        Err("Empreinte de torrent invalide (torrent BitTorrent v2 seul ?).".into())
+    }
+}
+
 fn ratio(up: u64, down: u64) -> Option<f64> {
     (down > 0).then(|| up as f64 / down as f64)
 }
@@ -315,6 +391,45 @@ mod tests {
         assert!(net_message(refused, false, false, true, false).contains("127.0.0.1"));
         assert!(net_message("", true, true, false, false).contains("http://"));
         assert!(net_message("", false, false, false, false).contains("http:// ou https://"));
+    }
+
+    /// Publication contre une vraie seedbox (Docker) :
+    /// `SBX_KIND=qbittorrent SBX_URL=http://172.17.0.2:8080/ SBX_USER=admin SBX_PASS=… SBX_HASH=… cargo test -p veldrad live_details -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_details() {
+        let env = |k: &str| std::env::var(k).unwrap_or_default();
+        let kind: Kind = serde_json::from_value(serde_json::json!(env("SBX_KIND"))).unwrap();
+        let base = url::Url::parse(&clean_url(&env("SBX_URL")).unwrap()).unwrap();
+        let client = client().unwrap();
+        let (user, password) = (env("SBX_USER"), env("SBX_PASS"));
+        let login = Login {
+            client: &client,
+            base: &base,
+            user: &user,
+            password: &password,
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        for hash in env("SBX_HASH").split(',') {
+            let ask = Ask::Details(hash);
+            let answer = rt.block_on(async {
+                match kind {
+                    Kind::Qbittorrent => qbittorrent::run(&login, ask).await,
+                    Kind::Transmission => transmission::run(&login, ask).await,
+                    Kind::Deluge => deluge::run(&login, ask).await,
+                    Kind::Rtorrent => rtorrent::run(&login, ask).await,
+                }
+            });
+            match answer {
+                Ok(Answer::Details(d)) => {
+                    println!("{d:?}");
+                    let fiche = publish::body(&d, None, "Testeur", &"a".repeat(64));
+                    println!("  → {:?}", fiche.map(|b| (b.category, b.title, b.magnet)));
+                }
+                Ok(_) => unreachable!(),
+                Err(e) => println!("{hash} : {e}"),
+            }
+        }
     }
 
     #[test]

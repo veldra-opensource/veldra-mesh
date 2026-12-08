@@ -11,8 +11,11 @@ use veldra_core::fiche::{Category, Fiche};
 use veldra_core::genres::{genres_of, is_known, rules as genre_rules};
 use veldra_core::identity::fingerprint_of;
 
+pub mod alerts;
 mod by_work;
+pub mod channels;
 mod complements;
+pub mod copies;
 mod enrich;
 mod filters;
 mod fts;
@@ -117,6 +120,13 @@ pub struct FicheSummary {
     /// « douteux » ou « pieges » pour un partageur mal noté (voir `reputation`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publisher_rank: Option<&'static str>,
+    /// Même fichier publié plusieurs fois : nombre de copies (voir `copies`).
+    #[serde(skip_serializing_if = "one")]
+    pub copies: u32,
+}
+
+fn one(n: &u32) -> bool {
+    *n <= 1
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -245,9 +255,10 @@ impl Catalogue {
     /// recherche devait le parcourir. Attend au plus `busy_timeout` que les
     /// lectures en cours finissent ; sinon, nouvel essai au prochain tour.
     pub fn checkpoint(&self) -> rusqlite::Result<(i64, i64, i64)> {
-        self.db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
+        self.db
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
     }
 
     fn init(db: Connection) -> rusqlite::Result<Self> {
@@ -699,6 +710,22 @@ impl Catalogue {
         self.remove_where_like_source(&format!("{publisher}:dossier:%"))
     }
 
+    /// Sources des fiches dont la source commence par `prefix` (fiches de
+    /// seedbox publiées, par exemple).
+    pub fn sources_with_prefix(&self, prefix: &str) -> rusqlite::Result<Vec<String>> {
+        let pattern = format!("{}%", prefix.replace(['%', '_'], ""));
+        let mut stmt = self
+            .db
+            .prepare("SELECT source FROM fiches WHERE source LIKE ?1")?;
+        let rows = stmt.query_map([pattern], |r| r.get::<_, String>(0))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    /// Retire les fiches dont la source commence par `prefix`.
+    pub fn remove_sources_with_prefix(&self, prefix: &str) -> rusqlite::Result<usize> {
+        self.remove_where_like_source(&format!("{}%", prefix.replace(['%', '_'], "")))
+    }
+
     fn remove_where_like_source(&self, pattern: &str) -> rusqlite::Result<usize> {
         self.remove_where("source LIKE ?1", pattern)
     }
@@ -809,6 +836,9 @@ impl Catalogue {
         }
         // Torrents morts (voir `health`) : cachés jusqu'à ce qu'on les revoie.
         filters.push("f.id NOT IN (SELECT id FROM hidden_fiches)".into());
+        // Même fichier publié plusieurs fois : une seule carte (voir `copies`).
+        filters.push(copies::hide_lesser_sql());
+        args.push(copies::doubtful_arg());
         // Partageurs mal notés au-delà du seuil des Réglages (voir `reputation`).
         if let Some(max) = q.hide_publishers {
             filters.push(format!("NOT {}", reputation::BELOW_SQL));
@@ -854,6 +884,13 @@ impl Catalogue {
             if let Some(g) = q.genre.as_deref().filter(|g| is_known(cat, g)) {
                 filters.push("f.id IN (SELECT id FROM fiche_genres WHERE genre = ?)".into());
                 args.push(g.to_owned().into());
+                // Fiches du genre retrouvées par leur id dans `fiches_par_id_tri`
+                // (voir `index_vues`), qui suffit au tri et aux filtres : sans
+                // le `+`, SQLite parcourait la catégorie et relisait chaque
+                // fiche en entier (24 s à froid pour Série › Drame).
+                if let Some(f) = filters.iter_mut().find(|f| *f == "f.category = ?") {
+                    *f = "+f.category = ?".into();
+                }
             }
         }
         let full_where = where_clause(&filters);
@@ -957,6 +994,9 @@ impl Catalogue {
     }
 
     /// Une page de la grille : fiches de `full_where`, dans l'ordre `order`.
+    /// La page est d'abord choisie sur les index seuls, puis seules ses
+    /// fiches sont lues : trier en lisant tout (`json` contient l'image)
+    /// relisait des milliers de fiches pour en montrer 48.
     fn page(
         &self,
         full_where: &str,
@@ -973,9 +1013,14 @@ impl Catalogue {
                     f.origin, json_extract(f.json, '$.details.torrent'),
                     (SELECT group_concat(genre) FROM fiche_genres g WHERE g.id = f.id),
                     {rating},
-                    (SELECT score FROM fiches_reputation r WHERE r.id = f.id)
-             FROM fiches f {full_where} ORDER BY {order} LIMIT {limit} OFFSET {offset}",
+                    (SELECT score FROM fiches_reputation r WHERE r.id = f.id),
+                    {copies}
+             FROM fiches f
+             WHERE f.rowid IN (SELECT f.rowid FROM fiches f {full_where}
+                               ORDER BY {order} LIMIT {limit} OFFSET {offset})
+             ORDER BY {order}",
             rating = reviews::RATING_SQL,
+            copies = copies::count_sql(),
         );
         let mut stmt = self.db.prepare(&sql)?;
         let items = stmt
@@ -992,6 +1037,7 @@ impl Catalogue {
                 let genres: Option<String> = r.get(11)?;
                 let rating = reviews::parse_rating(r.get(12)?);
                 let score: Option<f64> = r.get(13)?;
+                let copies: u32 = r.get(14)?;
                 Ok(FicheSummary {
                     id: r.get(0)?,
                     category,
@@ -1010,6 +1056,7 @@ impl Catalogue {
                         .unwrap_or_default(),
                     rating,
                     publisher_rank: score.map(|s| reputation::rank(s, f64::INFINITY)),
+                    copies,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1256,7 +1303,7 @@ fn subtitle(fiche: &Fiche) -> Option<String> {
     .find_map(|k| fiche.body.details.get(*k).cloned())
 }
 
-fn fingerprint_hex(publisher: &str) -> String {
+pub(crate) fn fingerprint_hex(publisher: &str) -> String {
     hex::decode(publisher)
         .ok()
         .and_then(|v| <[u8; 32]>::try_from(v).ok())
@@ -1437,7 +1484,8 @@ mod tests {
             body.publisher = id.public_key_hex();
             body.title = title.into();
             body.description = description.into();
-            body.external_ids = std::collections::BTreeMap::from([("archive_org".to_owned(), title.to_owned())]);
+            body.external_ids =
+                std::collections::BTreeMap::from([("archive_org".to_owned(), title.to_owned())]);
             let fiche = body.sign(&id).unwrap();
             c.insert(&fiche, "pair").unwrap();
             c.db.execute(
@@ -1447,7 +1495,11 @@ mod tests {
             .unwrap();
         };
         add("One Piece Film Red", "", 100);
-        add("Ghost Story Collection 001", "one story, piece by piece", 300);
+        add(
+            "Ghost Story Collection 001",
+            "one story, piece by piece",
+            300,
+        );
         add("Concert live", "Piece number one", 200);
         let r = search(&c, |q| q.query = "one piece".into());
         assert_eq!(r.total, 3);

@@ -30,7 +30,7 @@ Veldra Mesh is a desktop app to share and find files directly between users. The
 - **My shares**: pick a folder and it becomes a public torrent with its listing, visible to others.
 - **Serverless identity**: your account is a key pair created on your PC and protected by your password. Nobody else holds it.
 - **Chat and private messages**: one room per language, and end-to-end encrypted private messages.
-- **Multilingual**: full French and English, more languages to come.
+- **Multilingual**: French, English, Spanish, German, Italian and (Brazilian) Portuguese.
 - **Free sources by default**: the catalogue starts with Archive.org's public-domain and openly licensed collections.
 
 Each user is responsible for what they share.
@@ -107,6 +107,8 @@ Veldra Mesh uses BitTorrent for files. As with any BitTorrent client, **your IP 
 
 To hide your IP address and traffic, use a VPN. In **Settings › VPN**, pick your VPN's network adapter: Veldra Mesh will only use it, and **cuts everything** (DHT, peers, trackers) if the VPN drops, then resumes on its own when it comes back. With no VPN selected, a warning reminds you that your public IP is visible.
 
+If your VPN opens a port (Proton VPN with “Port forwarding”, over NAT-PMP), Veldra Mesh asks for it, renews it every 45 seconds and follows its changes on every reconnection: others can connect to you even behind the VPN.
+
 ### Other protections
 
 - Peers announced with a local or private address are ignored, so a malicious peer cannot target your local network.
@@ -127,6 +129,10 @@ Each piece of work is an issue labelled [`feuille de route`](https://github.com/
 
 Already done:
 
+- Ten new features (next version): sharing duration chosen per torrent (1, 2, 7 or 30 days); follow a sharer (Discover › Followed channels, with a notification for each new entry); subtitles in the viewer (files from the torrent, .srt added by hand, OpenSubtitles search with your own key); playback resume and "watched" mark; "Watch later" list; keyword alerts (tab in Requests); "Statistics" app on the Home screen; the same file published several times grouped into one card; Plex / Jellyfin style library through hard links, without stopping sharing; interface in Spanish, German, Italian and Portuguese
+- [Choose where to download](https://github.com/Veldra-opensource/veldra-mesh/issues/157) (next release): in Settings › Downloads, a listing's Download button sends the torrent to Veldra Mesh, to your torrent software (qBittorrent, Deluge or Transmission through their web interface; µTorrent, BitTorrent or any other by opening the magnet link), to your seedbox, or asks every time; an arrow next to the button picks another place for a single torrent
+- [Publish from the seedbox](https://github.com/Veldra-opensource/veldra-mesh/issues/146) (next version): in My shares › Seedbox, “Publish to the catalogue” (or “Publish all”) creates the signed listing of a finished torrent on your seedbox (qBittorrent, Transmission, Deluge, rTorrent); the seedbox does the sharing, nothing is downloaded to the PC, and private torrents are refused
+- [VPN-opened port followed automatically](https://github.com/Veldra-opensource/veldra-mesh/issues/147) (next release): with Proton VPN (“Port forwarding”) or another VPN that speaks NAT-PMP, Veldra Mesh asks for the port, renews it every 45 seconds and, when it changes on a reconnection, the torrent engine listens on it and announces it right away; port, public address and state in Settings › VPN
 - [Sharer reputation](https://github.com/Veldra-opensource/veldra-mesh/issues/29) (next release): each sharer gets a score computed on your PC from signed reviews (yours and those of trusted sharers weigh more); a "Doubtful" or "Trap reported" badge on cards, full reputation on the listing, badly rated sharers' listings sorted last, and Settings › Catalogue to hide those reported as traps (default) or doubtful ones too
 - [Integrations through plugins](https://github.com/Veldra-opensource/veldra-mesh/issues/63) (next release): "catalogue changed" and "download finished" events, read-only "Shares" permission, a [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) guide and three example plugins in [docs/exemples-plugins](docs/exemples-plugins)
 - ["Service busy" when opening a listing](https://github.com/Veldra-opensource/veldra-mesh/issues/123): fixed in 0.3.8, counting listings no longer blocks opening them
@@ -193,7 +199,7 @@ Veldra Mesh is **in active development**. It works day to day, but expect bugs a
   - no secrets, IP addresses or personal accounts in the code or its history;
   - no inline CSS or JavaScript in the UI (the window's CSP forbids it);
   - `cargo test --workspace` must pass.
-- **Translate**: the UI exists in French and English (`app/ui/js/locales/`). Other languages are welcome.
+- **Translate**: the UI exists in French, English, Spanish, German, Italian and Portuguese (`app/ui/js/locales/`). Fixes and other languages are welcome.
 
 ### Building from source
 

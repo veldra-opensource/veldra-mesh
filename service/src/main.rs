@@ -27,6 +27,7 @@ mod cast;
 mod catalogue;
 mod compat;
 mod creator_mail;
+mod destination;
 mod direct;
 mod enrich;
 mod home;
@@ -58,6 +59,7 @@ mod seedbox;
 mod serveur;
 mod shares;
 mod startup;
+mod subtitles;
 #[cfg(test)]
 mod testdata;
 mod tmdb;
@@ -152,6 +154,8 @@ fn run() -> std::io::Result<()> {
     }
     let settings = Settings::load();
     vpn::init(&settings.network.vpn_interface);
+    startup::step("port ouvert par le VPN");
+    vpn::natpmp::startup(&settings.network);
 
     startup::step("catalogue");
     let catalogue_path = paths::data_dir().join("catalogue.sqlite3");
@@ -333,6 +337,7 @@ fn run() -> std::io::Result<()> {
     );
     startup::step("ports");
     portmap::start(settings.clone(), status.clone());
+    vpn::natpmp::start(settings.clone());
     torrent::supervisor::start(engine.clone(), settings.clone());
     torrent::planning::start(engine.clone(), settings.clone());
     torrent::executables::start(engine.clone(), readers.clone(), settings.clone());
@@ -403,7 +408,9 @@ fn checkpoint_catalogue(catalogue: Arc<Mutex<Catalogue>>) {
                 if let Ok(cat) = catalogue.lock() {
                     match cat.checkpoint() {
                         Ok((0, _, _)) => {}
-                        Ok(_) => eprintln!("journal du catalogue : lectures en cours, nouvel essai plus tard"),
+                        Ok(_) => eprintln!(
+                            "journal du catalogue : lectures en cours, nouvel essai plus tard"
+                        ),
                         Err(e) => eprintln!("journal du catalogue : {e}"),
                     }
                 }
