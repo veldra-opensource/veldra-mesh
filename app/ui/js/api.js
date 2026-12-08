@@ -99,6 +99,8 @@ export const api = {
     clientTest: () => call('client_test'),
     clientSend: (magnet) => call('client_send', { magnet }),
     openMagnet: (magnet) => call('open_magnet', { magnet }),
+    seedboxPublish: (hash, pseudo, category = null) => call('seedbox_publish', { hash, pseudo, category }),
+    seedboxUnpublish: (hash) => call('seedbox_unpublish', { hash }),
 
     torrents: () => call('torrents_list'),
     torrentsHealth: () => call('torrents_health'),
