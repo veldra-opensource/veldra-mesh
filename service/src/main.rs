@@ -385,6 +385,9 @@ fn run() -> std::io::Result<()> {
     portmap::start(settings.clone(), status.clone());
     vpn::natpmp::start(settings.clone());
     torrent::supervisor::start(engine.clone(), settings.clone());
+    if !relais::active() {
+        serveur::alertes::start();
+    }
     {
         let counted = catalogue_path.clone();
         let flushed = catalogue.clone();

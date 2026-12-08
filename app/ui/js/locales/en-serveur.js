@@ -249,4 +249,13 @@ export const enServeur = {
     'srv.cle.restoreAsk': "The server's current key will be replaced and the server will restart. Continue?",
     'srv.cle.restoreYes': "Replace the key",
     'srv.cle.restored': "Key put back. The server is restarting…",
+    'srv.alert.title': "Alerts",
+    'srv.alert.intro': "This PC reads the server's state every 5 to 10 minutes and tells you in the notifications, even with the window closed.",
+    'srv.alert.hors_ligne': "Server offline",
+    'srv.alert.hors_ligneHelp': "When it has not answered for 15 minutes, then when it is back.",
+    'srv.alert.disque': "Disk almost full",
+    'srv.alert.disqueHelp': "When less than 10 GB is left on the server.",
+    'srv.alert.maj': "Server updates",
+    'srv.alert.majHelp': "When a version was installed, failed or was rolled back.",
+    'srv.alert.saved': "Alerts saved.",
 };

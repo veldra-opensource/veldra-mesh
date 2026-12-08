@@ -249,4 +249,13 @@ export const frServeur = {
     'srv.cle.restoreAsk': "La clé actuelle du serveur sera remplacée et le serveur redémarrera. Continuer ?",
     'srv.cle.restoreYes': "Remplacer la clé",
     'srv.cle.restored': "Clé remise. Le serveur redémarre…",
+    'srv.alert.title': "Alertes",
+    'srv.alert.intro': "Ce PC relit l'état du serveur toutes les 5 à 10 minutes et vous prévient dans les notifications, même fenêtre fermée.",
+    'srv.alert.hors_ligne': "Serveur hors ligne",
+    'srv.alert.hors_ligneHelp': "Quand il ne répond plus depuis 15 minutes, puis quand il revient.",
+    'srv.alert.disque': "Disque presque plein",
+    'srv.alert.disqueHelp': "Quand il reste moins de 10 Go libres sur le serveur.",
+    'srv.alert.maj': "Mises à jour du serveur",
+    'srv.alert.majHelp': "Quand une version s'est installée, a échoué ou a été annulée.",
+    'srv.alert.saved': "Alertes enregistrées.",
 };

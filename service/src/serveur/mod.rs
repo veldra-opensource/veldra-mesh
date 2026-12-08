@@ -15,6 +15,7 @@
 //! clé, sa phrase de passe et le jeton du conteneur restent dans le trousseau
 //! du système, jamais dans un fichier ni dans le journal.
 
+pub mod alertes;
 pub mod api;
 mod cle;
 mod direct;

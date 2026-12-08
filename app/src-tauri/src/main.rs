@@ -201,6 +201,8 @@ fn main() {
             serveur::serveur_journal,
             serveur::serveur_action,
             serveur::serveur_torznab,
+            serveur::serveur_alerts,
+            serveur::serveur_alerts_save,
             serveur::serveur_key_info,
             serveur::serveur_key_save,
             serveur::serveur_key_restore,

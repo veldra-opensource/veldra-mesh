@@ -166,6 +166,14 @@ pub fn route(cx: &Context<'_>, request: &mut Request, path: &[&str]) -> Reply {
             distant::set_config(&config).map_err(remote)?;
             Ok(json!({ "saved": true }))
         }
+        (Method::Get, ["alertes"]) => {
+            serde_json::to_value(super::alertes::prefs()).map_err(|e| (500, e.to_string()))
+        }
+        (Method::Put, ["alertes"]) => {
+            let prefs: super::alertes::Prefs = body(request)?;
+            super::alertes::set_prefs(&prefs).map_err(|e| (500, e))?;
+            Ok(json!({ "saved": true }))
+        }
         (Method::Get, ["cle"]) => Ok(super::cle::info()),
         (Method::Post, ["cle", "lire"]) => {
             let keys = distant::export_keys().map_err(remote)?;

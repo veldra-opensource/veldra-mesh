@@ -84,6 +84,17 @@ pub async fn serveur_torznab(action: String) -> CommandResult<Value> {
     remote("POST", "torznab", Some(json!({ "action": action }))).await
 }
 
+/// Alertes du serveur (hors ligne, disque presque plein, mises à jour).
+#[tauri::command]
+pub async fn serveur_alerts() -> CommandResult<Value> {
+    service("GET", "/v1/serveur/alertes".into(), None).await
+}
+
+#[tauri::command]
+pub async fn serveur_alerts_save(prefs: Value) -> CommandResult<Value> {
+    service("PUT", "/v1/serveur/alertes".into(), Some(prefs)).await
+}
+
 /// Clé du serveur : empreinte et date de la copie gardée sur ce PC.
 #[tauri::command]
 pub async fn serveur_key_info() -> CommandResult<Value> {

@@ -225,6 +225,11 @@ remplace pas tout seul, et « Démarrer », « Arrêter », « Mettre à jour »
   nouveau serveur ou après une réinstallation. Entre le PC et le serveur, la
   clé voyage chiffrée par une clé tirée du jeton de connexion directe (ou
   dans SSH) ; le jeton lui-même n'est jamais copié.
+- **Alertes** : l'application relit l'état du serveur toutes les 5 minutes
+  (10 minutes en SSH) et prévient dans ses notifications, et celles du
+  système fenêtre fermée : serveur muet depuis 15 minutes (puis de retour),
+  moins de 10 Go libres, mise à jour installée, échouée ou annulée.
+  Réglages › Serveur › Alertes pour couper chacune.
 - **Santé** : le conteneur se déclare `healthy` quand le service répond
   (`veldrad status`).
 - **Compiler l'image soi-même** : `docker build -t veldra-mesh .` à la racine
@@ -288,3 +293,6 @@ relays other Veldra peers while your PCs are off.
 - Server key: Settings › Server › Server key saves the relay's identity to a
   `.veldra-serveur` file encrypted with the account password, to put back on
   a new server or after a reinstall. The app also keeps a fresh copy.
+- Alerts (Settings › Server › Alerts): server silent for 15 minutes (then
+  back), less than 10 GB free, server update installed, failed or rolled
+  back, shown in the app's and the system's notifications.
