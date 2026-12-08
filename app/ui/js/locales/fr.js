@@ -1027,7 +1027,6 @@ export const fr = {
     'set.firewallKind.aucun': '',
     'set.firewallDone': 'Pare-feu réglé : Veldra Mesh peut recevoir les connexions.',
 
-    'chat.room': 'Salon {room}',
     'chat.quoteMissing': 'Message plus disponible',
     'chat.newMessages': 'Nouveaux messages',
     'chat.reply': 'Répondre',

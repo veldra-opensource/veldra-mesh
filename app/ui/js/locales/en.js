@@ -1261,7 +1261,6 @@ export const en = {
     'chat.send': 'Send',
     'chat.online': 'Online',
     'chat.alone': 'You are alone in the room for now.',
-    'chat.room': '{room} room',
     'chat.quoteMissing': 'Message no longer available',
     'chat.newMessages': 'New messages',
     'chat.reply': 'Reply',
