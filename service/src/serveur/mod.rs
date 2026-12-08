@@ -16,6 +16,7 @@
 //! du système, jamais dans un fichier ni dans le journal.
 
 pub mod api;
+mod cle;
 mod direct;
 mod distant;
 mod ssh;

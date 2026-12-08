@@ -2,12 +2,18 @@
 //! Le mot de passe ou la clé SSH passe une seule fois, à l'enregistrement :
 //! le service les range dans le trousseau.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use tauri::State;
+use tauri_plugin_dialog::DialogExt;
+use veldra_core::cle_serveur::{self, ServerKeys};
+use veldra_core::fsutil;
 
-use crate::commands::CommandResult;
+use crate::commands::{blocking, message, CommandResult, LOCKED};
 use crate::proxy::{service, service_timeout};
+use crate::state::AppState;
 
 /// Le serveur est joint par SSH : on lui laisse le temps de répondre.
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -76,6 +82,117 @@ pub async fn serveur_action(action: String) -> CommandResult<Value> {
 #[tauri::command]
 pub async fn serveur_torznab(action: String) -> CommandResult<Value> {
     remote("POST", "torznab", Some(json!({ "action": action }))).await
+}
+
+/// Clé du serveur : empreinte et date de la copie gardée sur ce PC.
+#[tauri::command]
+pub async fn serveur_key_info() -> CommandResult<Value> {
+    service("GET", "/v1/serveur/cle".into(), None).await
+}
+
+/// Sauvegarde la clé du serveur dans un fichier `.veldra-serveur`, chiffré
+/// par le mot de passe du compte (vérifié d'abord). Renvoie le chemin, ou
+/// rien si l'utilisateur a fermé la fenêtre d'enregistrement.
+#[tauri::command]
+pub async fn serveur_key_save(
+    password: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<Option<String>> {
+    let key = {
+        let guard = state.session.lock().map_err(|_| LOCKED)?;
+        guard
+            .as_ref()
+            .ok_or("Vous n'êtes pas connecté.")?
+            .identity
+            .public_key_hex()
+    };
+    let store = Arc::clone(&state.store);
+    {
+        let (key, password) = (key.clone(), password.clone());
+        // Le mot de passe du compte confirme que c'est bien son titulaire.
+        blocking(move || store.export(&key, &password).map(|_| ()).map_err(message)).await?;
+    }
+    let value =
+        service_timeout("POST", "/v1/serveur/cle/lire".into(), None, REMOTE_TIMEOUT).await?;
+    let keys: ServerKeys =
+        serde_json::from_value(value).map_err(|_| "Réponse illisible.".to_owned())?;
+    blocking(move || {
+        let sealed =
+            cle_serveur::seal(&keys, &password, Default::default()).map_err(|e| e.to_string())?;
+        let host: String = keys
+            .host
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let name = format!("veldra-serveur-{host}.{}", cle_serveur::EXTENSION);
+        let Some(target) = app
+            .dialog()
+            .file()
+            .set_file_name(name)
+            .add_filter("Veldra Mesh", &[cle_serveur::EXTENSION])
+            .blocking_save_file()
+            .and_then(|p| p.into_path().ok())
+        else {
+            return Ok(None);
+        };
+        let target = if target
+            .extension()
+            .is_some_and(|e| e == cle_serveur::EXTENSION)
+        {
+            target
+        } else {
+            let mut name = target.into_os_string();
+            name.push(format!(".{}", cle_serveur::EXTENSION));
+            name.into()
+        };
+        fsutil::write_private(&target, &sealed)
+            .map_err(|_| "Impossible d'écrire le fichier de sauvegarde.".to_owned())?;
+        Ok(Some(target.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
+/// Remet la clé sur le serveur : depuis un fichier `.veldra-serveur` choisi
+/// (avec son mot de passe), ou depuis la copie de ce PC (`copy`). Renvoie
+/// rien si l'utilisateur a fermé la fenêtre de choix.
+#[tauri::command]
+pub async fn serveur_key_restore(
+    password: String,
+    copy: bool,
+    app: tauri::AppHandle,
+) -> CommandResult<Option<Value>> {
+    let body = if copy {
+        json!({ "copie": true })
+    } else {
+        let keys = blocking(move || {
+            let Some(path) = app
+                .dialog()
+                .file()
+                .add_filter("Veldra Mesh", &[cle_serveur::EXTENSION])
+                .blocking_pick_file()
+                .and_then(|p| p.into_path().ok())
+            else {
+                return Ok(None);
+            };
+            let raw = std::fs::read(&path).map_err(|_| "Fichier illisible.".to_owned())?;
+            cle_serveur::open(&raw, &password)
+                .map(Some)
+                .map_err(|e| e.to_string())
+        })
+        .await?;
+        let Some(keys) = keys else { return Ok(None) };
+        serde_json::to_value(keys).map_err(|e| e.to_string())?
+    };
+    service_timeout("PUT", "/v1/serveur/cle".into(), Some(body), REMOTE_TIMEOUT)
+        .await
+        .map(Some)
 }
 
 async fn remote(method: &'static str, route: &str, body: Option<Value>) -> CommandResult<Value> {

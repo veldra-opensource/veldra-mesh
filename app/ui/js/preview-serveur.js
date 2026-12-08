@@ -107,6 +107,9 @@ export const serveurCommands = {
         }
         return torznab;
     },
+    serveur_key_info: () => (installed ? { copie: true, fingerprint: '7F3A·C2D9·41BE·08F6', created_at: Math.floor(Date.now() / 1000) - 3 * 3600, host: 'nas' } : { copie: false }),
+    serveur_key_save: () => 'C:\\Users\\moi\\Documents\\veldra-serveur-nas.veldra-serveur',
+    serveur_key_restore: () => ({ done: true }),
     serveur_action: ({ action }) => {
         if (action.startsWith('maj-')) return { done: true };
         active = action !== 'arreter';

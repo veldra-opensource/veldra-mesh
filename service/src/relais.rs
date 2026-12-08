@@ -196,6 +196,48 @@ fn torznab_call(action: &str) -> Result<serde_json::Value, String> {
     serde_json::from_slice(&raw).map_err(|_| "Réponse Torznab illisible.".to_owned())
 }
 
+/// Clé du serveur : ses fichiers d'identité, pour la sauvegarde.
+pub fn export_keys() -> veldra_core::cle_serveur::ServerKeys {
+    use base64::Engine;
+    use veldra_core::cle_serveur::{fingerprint, ServerKeys, FILES};
+    let data = paths::data_dir();
+    let files: std::collections::BTreeMap<String, String> = FILES
+        .iter()
+        .filter_map(|name| {
+            let raw = std::fs::read(data.join(name)).ok()?;
+            Some((
+                (*name).to_owned(),
+                base64::engine::general_purpose::STANDARD.encode(raw),
+            ))
+        })
+        .collect();
+    ServerKeys {
+        created_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+        host: String::new(),
+        fingerprint: fingerprint(&files),
+        files,
+    }
+}
+
+/// Remet les fichiers d'identité d'une sauvegarde (le service redémarre
+/// ensuite pour les prendre).
+pub fn import_keys(keys: veldra_core::cle_serveur::ServerKeys) -> std::io::Result<()> {
+    let keys = keys.checked().map_err(std::io::Error::other)?;
+    let data = paths::data_dir();
+    for name in keys.files.keys() {
+        if let Some(raw) = keys.file(name) {
+            veldra_core::fsutil::write_private(&data.join(name), &raw)?;
+        }
+    }
+    eprintln!(
+        "clé du serveur : sauvegarde restaurée ({})",
+        keys.fingerprint
+    );
+    Ok(())
+}
+
 /// Mises à jour du serveur que l'application peut demander : rechercher,
 /// installer la version prête, revenir à la précédente. Renvoie l'état des
 /// mises à jour du relais.
@@ -259,6 +301,21 @@ pub fn command(name: &str) -> std::io::Result<()> {
             let action = std::env::args().nth(2).unwrap_or_default();
             let value = maj_call(&action).map_err(std::io::Error::other)?;
             println!("{value}");
+            Ok(())
+        }
+        "relais-cle-export" => {
+            println!("{}", serde_json::to_string(&export_keys())?);
+            Ok(())
+        }
+        "relais-cle-import" => {
+            let mut raw = Vec::new();
+            std::io::stdin()
+                .take(4 * 1024 * 1024)
+                .read_to_end(&mut raw)?;
+            let keys = serde_json::from_slice(&raw)
+                .map_err(|e| std::io::Error::other(format!("sauvegarde illisible : {e}")))?;
+            import_keys(keys)?;
+            println!("OK");
             Ok(())
         }
         "relais-ports" => {

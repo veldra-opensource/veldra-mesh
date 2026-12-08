@@ -15,6 +15,12 @@
 //! - `POST /v1/serveur/action` : `{action}` demarrer, arreter, redemarrer,
 //!   seance (veille des disques).
 //! - `POST /v1/serveur/torznab` : `{action}` etat, cle, lan-oui, lan-non (Torznab du relais).
+//! - `GET /v1/serveur/cle` : empreinte et date de la copie gardée sur ce PC.
+//! - `POST /v1/serveur/cle/lire` : clés du serveur (en clair, pour que
+//!   l'application les chiffre par le mot de passe dans le fichier ; met à
+//!   jour la copie de ce PC).
+//! - `PUT /v1/serveur/cle` : remet des clés sur le serveur (`{"copie": true}`
+//!   pour la copie de ce PC), qui redémarre.
 
 use std::sync::Arc;
 
@@ -148,11 +154,36 @@ pub fn route(cx: &Context<'_>, request: &mut Request, path: &[&str]) -> Reply {
             Ok(job_json())
         }
         (Method::Get, ["tache"]) => Ok(job_json()),
-        (Method::Get, ["etat"]) => distant::state().map_err(remote),
+        (Method::Get, ["etat"]) => {
+            let state = distant::state().map_err(remote)?;
+            if state["installed"].as_bool() == Some(true) {
+                super::cle::refresh_copy_soon();
+            }
+            Ok(state)
+        }
         (Method::Put, ["config"]) => {
             let config: RelayConfig = body(request)?;
             distant::set_config(&config).map_err(remote)?;
             Ok(json!({ "saved": true }))
+        }
+        (Method::Get, ["cle"]) => Ok(super::cle::info()),
+        (Method::Post, ["cle", "lire"]) => {
+            let keys = distant::export_keys().map_err(remote)?;
+            super::cle::keep_copy(&keys);
+            serde_json::to_value(keys).map_err(|e| (500, e.to_string()))
+        }
+        (Method::Put, ["cle"]) => {
+            let value: serde_json::Value = body(request)?;
+            let keys = if value["copie"].as_bool() == Some(true) {
+                super::cle::copy().ok_or((404, "Aucune copie de la clé sur ce PC.".to_owned()))?
+            } else {
+                serde_json::from_value::<veldra_core::cle_serveur::ServerKeys>(value)
+                    .map_err(|_| (400, "Sauvegarde illisible.".to_owned()))?
+                    .checked()
+                    .map_err(|e| (400, e.to_string()))?
+            };
+            distant::import_keys(&keys).map_err(remote)?;
+            Ok(json!({ "done": true, "fingerprint": keys.fingerprint }))
         }
         (Method::Get, ["journal"]) => {
             let text = distant::journal().map_err(remote)?;

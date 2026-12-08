@@ -191,6 +191,36 @@ pub fn action(action: &str) -> Result<(), String> {
     check(&out)
 }
 
+/// Clé du serveur : ses fichiers d'identité, pour la sauvegarde. Par la
+/// connexion directe, ils arrivent chiffrés avec le jeton du conteneur.
+pub fn export_keys() -> Result<veldra_core::cle_serveur::ServerKeys, String> {
+    let mut keys: veldra_core::cle_serveur::ServerKeys = if let Some(config) = container() {
+        let value = super::direct::call(ssh::runtime(), &config, "GET", "cle", None)?;
+        veldra_core::cle_serveur::open_from_transport(&value, &super::token()?)
+            .map_err(|e| e.to_string())?
+    } else {
+        let (_, out) = once(&relay("cle-export"), None)?;
+        check(&out)?;
+        serde_json::from_str(out.stdout.trim())
+            .map_err(|_| "Ce relais est trop ancien : mettez-le à jour (Réglages › Serveur).")?
+    };
+    keys.host = super::load().map(|c| c.host).unwrap_or_default();
+    keys.checked().map_err(|e| e.to_string())
+}
+
+/// Remet une sauvegarde de la clé sur le serveur, qui redémarre.
+pub fn import_keys(keys: &veldra_core::cle_serveur::ServerKeys) -> Result<(), String> {
+    if let Some(config) = container() {
+        let value = veldra_core::cle_serveur::seal_for_transport(keys, &super::token()?)
+            .map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
+        return super::direct::call(ssh::runtime(), &config, "PUT", "cle", Some(&body)).map(|_| ());
+    }
+    let json = serde_json::to_vec(keys).map_err(|e| e.to_string())?;
+    let (_, out) = once(&relay("cle-import"), Some(&json))?;
+    check(&out)
+}
+
 /// Torznab du relais : `etat`, `cle` (nouvelle clé), `lan-oui`, `lan-non`.
 pub fn torznab(action: &str) -> Result<Value, String> {
     let action = match action {

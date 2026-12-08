@@ -217,6 +217,14 @@ remplace pas tout seul, et « Démarrer », « Arrêter », « Mettre à jour »
   téléchargement reste actif jusqu'à ce qu'elle redescende. Pour une limite
   stricte, ajoutez aussi `mem_limit: 768m` (et `cpus: "1"`) dans
   docker-compose.yml.
+- **Clé du serveur** : elle donne son identité au relais (ses pairs le
+  reconnaissent, ses partages gardent leur adresse). L'application en garde
+  une copie à jour (rafraîchie une fois par jour) ; Réglages › Serveur ›
+  Clé du serveur l'écrit dans un fichier `.veldra-serveur` chiffré par le mot
+  de passe du compte (Argon2id + XChaCha20-Poly1305), à remettre sur un
+  nouveau serveur ou après une réinstallation. Entre le PC et le serveur, la
+  clé voyage chiffrée par une clé tirée du jeton de connexion directe (ou
+  dans SSH) ; le jeton lui-même n'est jamais copié.
 - **Santé** : le conteneur se déclare `healthy` quand le service répond
   (`veldrad status`).
 - **Compiler l'image soi-même** : `docker build -t veldra-mesh .` à la racine
@@ -277,3 +285,6 @@ relays other Veldra peers while your PCs are off.
 - Small NAS: Settings › Server › Server resources (Small NAS profile: 512 MB,
   1 core, 3 active torrents, 60 connections). For a hard memory cap, also
   set `mem_limit` in docker compose.
+- Server key: Settings › Server › Server key saves the relay's identity to a
+  `.veldra-serveur` file encrypted with the account password, to put back on
+  a new server or after a reinstall. The app also keeps a fresh copy.
