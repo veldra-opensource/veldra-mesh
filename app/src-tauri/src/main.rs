@@ -205,6 +205,7 @@ fn main() {
             serveur::serveur_find,
             serveur::serveur_adopt,
             serveur::serveur_save_text,
+            serveur::serveur_web_account,
             serveur::serveur_alerts,
             serveur::serveur_alerts_save,
             serveur::serveur_key_info,

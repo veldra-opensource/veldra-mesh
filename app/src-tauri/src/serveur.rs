@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 use veldra_core::cle_serveur::{self, ServerKeys};
+use veldra_core::compte_web::{self, WebAccount};
 use veldra_core::fsutil;
 
 use crate::commands::{blocking, message, CommandResult, LOCKED};
@@ -82,6 +83,74 @@ pub async fn serveur_action(action: String) -> CommandResult<Value> {
 #[tauri::command]
 pub async fn serveur_torznab(action: String) -> CommandResult<Value> {
     remote("POST", "torznab", Some(json!({ "action": action }))).await
+}
+
+/// Compte de la page web du serveur : même pseudo et même mot de passe que
+/// l'application. Appelé après chaque connexion avec mot de passe et chaque
+/// changement de mot de passe ; n'envoie rien de neuf si rien n'a changé
+/// (même pseudo, même mot de passe), pour ne pas fermer les sessions
+/// ouvertes sur la page web. Ne bloque jamais la connexion.
+pub fn sync_web_account(pseudo: String, fingerprint: String, password: String) {
+    tauri::async_runtime::spawn(async move {
+        let current = service("GET", "/v1/serveur/compte".into(), None)
+            .await
+            .unwrap_or(Value::Null);
+        let account = blocking(move || {
+            let same = current["pseudo"].as_str() == Some(pseudo.as_str())
+                && current["fingerprint"].as_str() == Some(fingerprint.as_str())
+                && match (
+                    current["salt"].as_str().and_then(|s| hex::decode(s).ok()),
+                    current["iterations"].as_u64(),
+                    current["check"].as_str(),
+                ) {
+                    (Some(salt), Some(iterations), Some(check)) => {
+                        let key = compte_web::pbkdf2(password.as_bytes(), &salt, iterations as u32);
+                        compte_web::proof(&key, "veldra-verification") == check
+                    }
+                    _ => false,
+                };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            Ok::<_, String>((!same).then(|| WebAccount::new(&pseudo, &fingerprint, &password, now)))
+        })
+        .await;
+        if let Ok(Some(account)) = account {
+            if let Ok(value) = serde_json::to_value(&account) {
+                let _ = service("PUT", "/v1/serveur/compte".into(), Some(value)).await;
+            }
+        }
+    });
+}
+
+/// Page web du serveur : envoie le compte tout de suite (mot de passe du
+/// compte vérifié d'abord), pour qui se connecte sans le retaper.
+#[tauri::command]
+pub async fn serveur_web_account(
+    password: String,
+    state: State<'_, AppState>,
+) -> CommandResult<Value> {
+    let (key, pseudo, fingerprint) = {
+        let guard = state.session.lock().map_err(|_| LOCKED)?;
+        let s = guard.as_ref().ok_or("Vous n'êtes pas connecté.")?;
+        (
+            s.identity.public_key_hex(),
+            s.pseudo.clone(),
+            s.identity.fingerprint(),
+        )
+    };
+    let store = Arc::clone(&state.store);
+    let checked = password.clone();
+    blocking(move || store.export(&key, &checked).map(|_| ()).map_err(message)).await?;
+    let account = blocking(move || {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        Ok(WebAccount::new(&pseudo, &fingerprint, &password, now))
+    })
+    .await?;
+    let value = serde_json::to_value(&account).map_err(|e| e.to_string())?;
+    service("PUT", "/v1/serveur/compte".into(), Some(value)).await
 }
 
 /// Jeton préparé pour le fichier d'installation d'un conteneur.

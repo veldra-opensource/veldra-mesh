@@ -235,6 +235,24 @@ remplace pas tout seul, et « Démarrer », « Arrêter », « Mettre à jour »
   pour s'y connecter. Le jeton est masqué à l'écran ; le fichier enregistré
   n'est lisible que par ce compte. Un autre conteneur Veldra du réseau
   apparaît à part, à relier avec son propre jeton.
+- **Page web du serveur** (port 47821, `VELDRA_PAGE_WEB`) : la même
+  interface que l'application, servie par le conteneur, pour le piloter
+  depuis n'importe quel navigateur du réseau local, même PC éteint. On s'y
+  connecte avec le pseudo et le mot de passe de l'application : l'application
+  envoie au serveur, chiffré par le jeton, une clé tirée du mot de passe
+  (PBKDF2-HMAC-SHA256, 200 000 tours, sel neuf) à chaque connexion avec mot
+  de passe ou changement de mot de passe (Réglages › Serveur › Page web du
+  serveur pour l'envoyer à la main). Le navigateur refait le calcul et
+  répond à un défi tiré par le serveur (HMAC) : le mot de passe ne passe
+  jamais sur le réseau, et une réponse interceptée ne resert pas. Session
+  par cookie HttpOnly SameSite=Strict (12 h, 30 jours avec « Rester
+  connecté »), 5 essais ratés = 10 minutes d'attente. Pseudo et mot de
+  passe ne se changent que dans l'application. Limites : HTTP sans
+  certificat (réseau local ou Tailscale seulement, jamais dans la box) ;
+  quelqu'un qui écoute le réseau local peut tenter de deviner le mot de
+  passe à partir d'un défi et de sa réponse, d'où un mot de passe long. Le
+  chat, les messages, le compte et le VPN restent dans l'application.
+  `VELDRA_NOM` donne le nom affiché ; `VELDRA_PAGE_WEB=0` coupe la page.
 - **Alertes** : l'application relit l'état du serveur toutes les 5 minutes
   (10 minutes en SSH) et prévient dans ses notifications, et celles du
   système fenêtre fermée : serveur muet depuis 15 minutes (puis de retour),
@@ -308,6 +326,12 @@ relays other Veldra peers while your PCs are off.
   connection token already inside (`VELDRA_JETON`); once the container runs,
   the app finds it on the local network (port 47820, signed answer with
   that token) and connects in one click.
+- Server web page (port 47821, `VELDRA_PAGE_WEB`): the same interface as
+  the app, served by the container, signed in with the app's username and
+  password. The app sends only a key derived from the password (PBKDF2,
+  encrypted with the token); the browser answers a challenge, so the
+  password never crosses the network. HTTP on the local network or
+  Tailscale only, never open it in your router.
 - Alerts (Settings › Server › Alerts): server silent for 15 minutes (then
   back), less than 10 GB free, server update installed, failed or rolled
   back, shown in the app's and the system's notifications.

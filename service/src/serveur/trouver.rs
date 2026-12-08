@@ -13,6 +13,8 @@ use std::time::Duration;
 use network_interface::{Addr, NetworkInterface, NetworkInterfaceConfig};
 use serde::Serialize;
 use serde_json::Value;
+#[cfg(test)]
+use veldra_core::compte_web::WebAccount;
 use veldra_core::keychain::Keychain;
 use veldra_core::secrets::SecretStore;
 
@@ -189,5 +191,56 @@ mod tests {
         );
         let other = describe("192.168.1.21", None);
         assert!(!other.ready);
+    }
+}
+
+/// Essai réel contre un conteneur local (`VELDRA_TEST_JETON`, port 47820) :
+/// le conteneur est trouvé, puis reçoit le compte de la page web.
+#[cfg(test)]
+mod live {
+    use super::*;
+
+    #[test]
+    #[ignore = "demande un conteneur lancé sur ce PC"]
+    fn compte_envoye_au_conteneur() {
+        let token = std::env::var("VELDRA_TEST_JETON").expect("VELDRA_TEST_JETON");
+        let password =
+            std::env::var("VELDRA_TEST_MDP").unwrap_or_else(|_| "un mot de passe".into());
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let config = config_for("127.0.0.1");
+        let state = super::super::direct::call_with_token(
+            rt.handle(),
+            &config,
+            &token,
+            "GET",
+            "etat",
+            None,
+        )
+        .expect("état du conteneur");
+        assert_eq!(state["page_web"], 47821);
+        let account = WebAccount::new("damien", "7F3A·C2D9", &password, 1);
+        let json = serde_json::to_vec(&account).unwrap();
+        let sealed = veldra_core::cle_serveur::seal_bytes_for_transport(&json, &token).unwrap();
+        let body = serde_json::to_vec(&sealed).unwrap();
+        super::super::direct::call_with_token(
+            rt.handle(),
+            &config,
+            &token,
+            "PUT",
+            "compte",
+            Some(&body),
+        )
+        .expect("compte reçu");
+        let state = super::super::direct::call_with_token(
+            rt.handle(),
+            &config,
+            &token,
+            "GET",
+            "etat",
+            None,
+        )
+        .unwrap();
+        assert_eq!(state["compte_web"]["pseudo"], "damien");
+        assert!(state["compte_web"].get("key").is_none());
     }
 }

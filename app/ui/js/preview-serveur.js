@@ -91,6 +91,8 @@ export const serveurCommands = {
                     { version: '1.3.0', date: '2026-11-28', notes: 'Interface web du serveur' },
                 ],
             } : null,
+            page_web: docker() && active ? 47821 : null,
+            compte_web: docker() && active ? { pseudo: 'damien', fingerprint: '7F3A·C2D9', set_at: Math.floor(Date.now() / 1000) - 600 } : null,
             torznab: active ? torznab : null,
             config: relayConfig, fiches: 18432, fiches_pairs: 17210, data_bytes: 2.7 * GB, disk_free: 41 * GB, disk_total: 64 * GB,
             cache_ceiling_mb: 30 * 1024,
@@ -116,6 +118,7 @@ export const serveurCommands = {
         return { configured: true, host, port: 47820 };
     },
     serveur_save_text: ({ name }) => `C:\\Users\\moi\\Documents\\${name}`,
+    serveur_web_account: () => ({ saved: true }),
     serveur_alerts: () => ({ hors_ligne: true, disque: true, maj: true }),
     serveur_alerts_save: () => ({ saved: true }),
     serveur_key_info: () => (installed ? { copie: true, fingerprint: '7F3A·C2D9·41BE·08F6', created_at: Math.floor(Date.now() / 1000) - 3 * 3600, host: 'nas' } : { copie: false }),

@@ -174,6 +174,9 @@ pub fn start() {
                             .ok()
                             .filter(|s| s["installed"].as_bool() == Some(true))
                             .filter(|s| !s["status"].is_null());
+                        if state.as_ref().is_some_and(super::compte::outdated) {
+                            super::compte::push_soon();
+                        }
                         let now = crate::import::text::now();
                         for (kind, vars) in watch.observe(now, state.as_ref(), prefs()) {
                             let vars: Vec<(&str, &str)> =

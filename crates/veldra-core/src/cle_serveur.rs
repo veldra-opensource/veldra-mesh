@@ -173,6 +173,22 @@ pub fn open_from_transport(value: &serde_json::Value, token: &str) -> Result<Ser
         .checked()
 }
 
+/// Comme [`seal_for_transport`], pour n'importe quel contenu (compte de la
+/// page web…).
+pub fn seal_bytes_for_transport(plain: &[u8], token: &str) -> Result<serde_json::Value, KeyError> {
+    let (nonce, data) = encrypt(&token_key(token), plain)?;
+    Ok(serde_json::json!({ "nonce": nonce, "data": data }))
+}
+
+pub fn open_bytes_from_transport(
+    value: &serde_json::Value,
+    token: &str,
+) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    let nonce = value["nonce"].as_str().ok_or(KeyError::Format)?;
+    let data = value["data"].as_str().ok_or(KeyError::Format)?;
+    decrypt(&token_key(token), nonce, data)
+}
+
 fn encrypt(key: &[u8; 32], plain: &[u8]) -> Result<(String, String), KeyError> {
     let mut nonce = [0u8; 24];
     OsRng.fill_bytes(&mut nonce);

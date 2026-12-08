@@ -39,6 +39,7 @@ mod messaging;
 mod meta;
 mod nfo;
 mod node;
+mod pageweb;
 mod peers;
 mod pick;
 mod portmap;
@@ -102,7 +103,9 @@ fn main() -> ExitCode {
             run()
         }
         "relais-etat" | "relais-config" | "relais-ports" | "relais-torznab" | "relais-seance"
-        | "relais-maj" | "relais-cle-export" | "relais-cle-import" => relais::command(&command),
+        | "relais-maj" | "relais-cle-export" | "relais-cle-import" | "relais-compte" => {
+            relais::command(&command)
+        }
         "jeton" => direct::ecoute::print_token(),
         "build-id" => {
             println!("{}", veldra_core::release::BUILD);
@@ -152,6 +155,7 @@ fn run() -> std::io::Result<()> {
     // Conteneur Docker : l'application s'y connecte en direct (sans SSH).
     if relais::active() {
         direct::ecoute::start();
+        pageweb::start();
     }
     let settings = Settings::load();
     veille::configure(&settings.veille);

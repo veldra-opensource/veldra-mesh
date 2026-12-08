@@ -221,6 +221,21 @@ pub fn import_keys(keys: &veldra_core::cle_serveur::ServerKeys) -> Result<(), St
     check(&out)
 }
 
+/// Envoie au serveur le compte de sa page web (pseudo et clé tirée du mot
+/// de passe, jamais le mot de passe).
+pub fn push_account(account: &veldra_core::compte_web::WebAccount) -> Result<(), String> {
+    let json = serde_json::to_vec(account).map_err(|e| e.to_string())?;
+    if let Some(config) = container() {
+        let value = veldra_core::cle_serveur::seal_bytes_for_transport(&json, &super::token()?)
+            .map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
+        return super::direct::call(ssh::runtime(), &config, "PUT", "compte", Some(&body))
+            .map(|_| ());
+    }
+    let (_, out) = once(&relay("compte"), Some(&json))?;
+    check(&out)
+}
+
 /// Torznab du relais : `etat`, `cle` (nouvelle clé), `lan-oui`, `lan-non`.
 pub fn torznab(action: &str) -> Result<Value, String> {
     let action = match action {

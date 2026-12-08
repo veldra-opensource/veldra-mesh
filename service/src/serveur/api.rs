@@ -166,6 +166,25 @@ pub fn route(cx: &Context<'_>, request: &mut Request, path: &[&str]) -> Reply {
             distant::set_config(&config).map_err(remote)?;
             Ok(json!({ "saved": true }))
         }
+        (Method::Get, ["compte"]) => Ok(match super::compte::local() {
+            // Sans la clé : de quoi vérifier qu'un mot de passe est le même.
+            Some(a) => json!({
+                "pseudo": a.pseudo,
+                "fingerprint": a.fingerprint,
+                "salt": a.salt,
+                "iterations": a.iterations,
+                "set_at": a.set_at,
+                "check": hex::decode(&a.key)
+                    .map(|k| veldra_core::compte_web::proof(&k, "veldra-verification"))
+                    .unwrap_or_default(),
+            }),
+            None => serde_json::Value::Null,
+        }),
+        (Method::Put, ["compte"]) => {
+            let account: veldra_core::compte_web::WebAccount = body(request)?;
+            super::compte::keep(&account).map_err(|e| (400, e))?;
+            Ok(json!({ "saved": true }))
+        }
         (Method::Get, ["jeton-prepare"]) => {
             let token = super::trouver::prepared_token().map_err(|e| (500, e))?;
             Ok(json!({ "token": token }))

@@ -312,6 +312,20 @@ fn route(method: &Method, url: &str, body: &[u8]) -> Routed {
             crate::relais::import_keys(keys).map_err(|e| (500, e.to_string()))?;
             Ok((json!({ "done": true }), true))
         }
+        (Method::Put, "/compte") => {
+            let token = existing_token()
+                .ok()
+                .flatten()
+                .ok_or((500, "Jeton du conteneur introuvable.".to_owned()))?;
+            let value: Value =
+                serde_json::from_slice(body).map_err(|_| (400, "Demande invalide.".to_owned()))?;
+            let raw = veldra_core::cle_serveur::open_bytes_from_transport(&value, &token)
+                .map_err(|e| (400, e.to_string()))?;
+            let account: veldra_core::compte_web::WebAccount =
+                serde_json::from_slice(&raw).map_err(|_| (400, "Compte illisible.".to_owned()))?;
+            crate::pageweb::set_account(&account).map_err(|e| (400, e))?;
+            Ok((json!({ "done": true }), false))
+        }
         (Method::Get, "/journal") => Ok((json!({ "text": journal() }), false)),
         (Method::Post, "/torznab") => {
             #[derive(serde::Deserialize)]

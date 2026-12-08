@@ -18,6 +18,7 @@
 pub mod alertes;
 pub mod api;
 mod cle;
+pub mod compte;
 mod direct;
 mod distant;
 mod ssh;

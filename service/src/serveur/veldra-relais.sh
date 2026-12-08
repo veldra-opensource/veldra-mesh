@@ -13,6 +13,7 @@
 #   veldra-relais demarrer|arreter|redemarrer|seance
 #   veldra-relais maj verifier|installer|precedente
 #   veldra-relais cle-export | cle-import   (clé du serveur, JSON sur l'entrée/la sortie)
+#   veldra-relais compte   (compte de la page web, JSON sur l'entrée)
 #   veldra-relais desinstaller [--donnees]
 #
 # En root : utilisateur système « veldra-relais », service système.
@@ -215,6 +216,7 @@ case "$commande" in
         ;;
     seance) veldrad relais-seance ;;
     cle-export) veldrad relais-cle-export ;;
+    compte) veldrad relais-compte ;;
     cle-import)
         veldrad relais-cle-import
         ctl restart "$UNIT"

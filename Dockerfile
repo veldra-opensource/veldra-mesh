@@ -54,6 +54,7 @@ ENV VELDRA_RELAIS=1 \
     VELDRA_INSTALL_DIR=/donnees/bin \
     MALLOC_ARENA_MAX=2 \
     VELDRA_CONNEXION_DIRECTE=47820 \
+    VELDRA_PAGE_WEB=47821 \
     XDG_DATA_HOME=/donnees \
     HOME=/donnees \
     VELDRA_TELECHARGEMENTS=/telechargements \
@@ -71,8 +72,9 @@ VOLUME ["/donnees", "/telechargements"]
 # 47812/tcp fiches et relais Iroh · 47812/udp Iroh · 47813/tcp torrents
 # 47814/udp DHT · 47817/udp découverte d'adresse Iroh
 # 47820/tcp connexion directe de l'application (réseau local seulement :
-# ne jamais l'ouvrir dans la box).
-EXPOSE 47812/tcp 47812/udp 47813/tcp 47814/udp 47817/udp 47820/tcp
+# ne jamais l'ouvrir dans la box) · 47821/tcp page web du serveur (même
+# interface et même compte que l'application, réseau local seulement).
+EXPOSE 47812/tcp 47812/udp 47813/tcp 47814/udp 47817/udp 47820/tcp 47821/tcp
 
 HEALTHCHECK --interval=60s --timeout=15s --start-period=3m --retries=3 \
     CMD veldrad status > /dev/null || exit 1

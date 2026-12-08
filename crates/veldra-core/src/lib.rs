@@ -10,6 +10,7 @@ pub mod boutique;
 pub mod catalogue_sql;
 pub mod cle_serveur;
 pub mod complement;
+pub mod compte_web;
 pub mod creator_mail;
 pub mod fiche;
 pub mod fsutil;

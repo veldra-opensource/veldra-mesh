@@ -179,6 +179,10 @@ struct State {
     /// Mises à jour du serveur (version, dernière publiée, réglages),
     /// absentes si le service est arrêté.
     maj: Option<serde_json::Value>,
+    /// Page web du serveur : port (absent si coupée) et compte reçu de
+    /// l'application (pseudo et date, jamais la clé).
+    page_web: Option<u16>,
+    compte_web: Option<serde_json::Value>,
 }
 
 /// Actions Torznab que l'application peut demander au relais. Elles passent
@@ -303,6 +307,15 @@ pub fn command(name: &str) -> std::io::Result<()> {
             println!("{value}");
             Ok(())
         }
+        "relais-compte" => {
+            let mut raw = Vec::new();
+            std::io::stdin().take(64 * 1024).read_to_end(&mut raw)?;
+            let account = serde_json::from_slice(&raw)
+                .map_err(|e| std::io::Error::other(format!("compte illisible : {e}")))?;
+            crate::pageweb::set_account(&account).map_err(std::io::Error::other)?;
+            println!("OK");
+            Ok(())
+        }
         "relais-cle-export" => {
             println!("{}", serde_json::to_string(&export_keys())?);
             Ok(())
@@ -358,6 +371,8 @@ fn state(mode: String, service: String) -> State {
         .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok());
     State {
         maj,
+        page_web: crate::pageweb::port(),
+        compte_web: crate::pageweb::account().map(|a| a.public()),
         mode,
         service,
         build: release::current_build(),
