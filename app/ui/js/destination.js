@@ -142,7 +142,8 @@ export function initDestination(view) {
     radios.forEach((r) => r.addEventListener('change', () => save({ mode: r.value })));
     software.addEventListener('change', () => {
         const webui = WEBUI.has(software.value);
-        save({ client: { software: software.value, how: webui ? (config.client?.how ?? 'webui') : 'systeme' } });
+        const keep = WEBUI.has(config.client?.software) ? config.client.how : 'webui';
+        save({ client: { software: software.value, how: webui ? keep : 'systeme' } });
     });
     how.forEach((r) => r.addEventListener('change', () => save({ client: { how: r.value } })));
     box.querySelector('[data-dest-seedbox-setup]').addEventListener('click', () => openSeedboxDialog(() => render()));
@@ -153,8 +154,9 @@ export function initDestination(view) {
         setLoading(submit, true);
         try {
             config = await api.destinationSave({ client: { url: f.url.value.trim(), username: f.username.value.trim(), password: f.password.value || null } });
-            const info = await api.clientTest();
-            setStatus('ok', t('dest.connected', { name: softwareName(config.client), version: info.version ?? '' }).trim());
+            await api.clientTest();
+            config.client.last_ok = true;
+            setStatus('ok', t('dest.connected', { name: softwareName(config.client) }));
         } catch (err) {
             setStatus('error', errorMessage(err));
         } finally {
@@ -189,7 +191,7 @@ export function initDestination(view) {
         }
         box.querySelector('[data-dest-user]').hidden = c.software === 'deluge';
         box.querySelector('[data-dest-web-help]').textContent = t(`dest.webHelp.${c.software}`);
-        if (c.configured && c.last_ok) setStatus('ok', t('dest.connected', { name: softwareName(c), version: c.last_ok }).trim());
+        if (c.configured && c.last_ok) setStatus('ok', t('dest.connected', { name: softwareName(c) }));
         else status.replaceChildren();
 
         const sb = seedboxConfig();

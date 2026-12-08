@@ -14,7 +14,7 @@ export const frDestination = {
     'dest.howWeb': "Interface web",
     'dest.howSystem': "Lien magnet",
     'dest.saveTest': "Enregistrer et tester",
-    'dest.connected': "Connecté à {name} {version}",
+    'dest.connected': "Connecté à {name}",
     'dest.systemHelp': "Le lien magnet est ouvert par le logiciel que votre système associe aux liens magnet, comme un clic sur un lien dans le navigateur. Veldra Mesh ne voit pas ensuite si le téléchargement avance.",
     'dest.webHelp.qbittorrent': "Activez l'interface web dans qBittorrent : Outils › Options › Interface web (port 8080 par défaut).",
     'dest.webHelp.deluge': "Activez le greffon WebUI dans Deluge : Préférences › Greffons (port 8112 par défaut). Seul le mot de passe est demandé.",

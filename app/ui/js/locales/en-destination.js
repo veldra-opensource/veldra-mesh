@@ -14,7 +14,7 @@ export const enDestination = {
     'dest.howWeb': "Web interface",
     'dest.howSystem': "Magnet link",
     'dest.saveTest': "Save and test",
-    'dest.connected': "Connected to {name} {version}",
+    'dest.connected': "Connected to {name}",
     'dest.systemHelp': "The magnet link is opened by the software your system associates with magnet links, like clicking a link in a browser. Veldra Mesh then cannot see whether the download progresses.",
     'dest.webHelp.qbittorrent': "Turn on the web interface in qBittorrent: Tools › Options › Web UI (port 8080 by default).",
     'dest.webHelp.deluge': "Turn on the WebUI plugin in Deluge: Preferences › Plugins (port 8112 by default). Only the password is needed.",

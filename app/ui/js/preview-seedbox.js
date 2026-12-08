@@ -15,7 +15,7 @@ let destination = {
     client: ou === 'systeme'
         ? { software: 'utorrent', how: 'systeme', url: '', username: '', has_password: false, configured: false }
         : ou === 'client'
-            ? { software: 'qbittorrent', how: 'webui', url: 'http://127.0.0.1:8080/', username: 'admin', has_password: true, configured: true, last_ok: 'v5.0.2' }
+            ? { software: 'qbittorrent', how: 'webui', url: 'http://127.0.0.1:8080/', username: 'admin', has_password: true, configured: true, last_ok: true }
             : { software: 'qbittorrent', how: 'webui', url: '', username: '', has_password: false, configured: false },
 };
 const torrents = [
@@ -34,6 +34,7 @@ export const seedboxCommands = {
                 if (client.url && !/^https?:\/\/./.test(client.url)) throw "L'adresse doit commencer par http:// ou https://.";
                 next.has_password = Boolean(client.password) || destination.client.has_password;
                 next.configured = Boolean(client.url);
+                next.last_ok = false;
                 delete next.password;
             }
             destination = { ...destination, client: next };
@@ -42,8 +43,8 @@ export const seedboxCommands = {
     },
     client_test: () => {
         if (!destination.client.configured) throw "Indiquez d'abord l'adresse de l'interface web.";
-        destination.client.last_ok = 'v5.0.2';
-        return { version: 'v5.0.2' };
+        destination.client.last_ok = true;
+        return { ok: true };
     },
     client_send: () => ({ sent: true }),
     open_magnet: () => ({ opened: true }),
