@@ -89,6 +89,24 @@
 .download__detail { font-size: 0.78rem; opacity: 0.8; overflow-wrap: anywhere; }
 .download-health { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
 .download__health { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+/* Recherche des premières sources : radar animé et barre qui balaie */
+.download-search { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-primary) 9%, transparent); border: 1px solid color-mix(in srgb, var(--color-primary) 22%, transparent); }
+.download-search__text { display: grid; gap: 2px; min-width: 0; }
+.download-search__text strong { font-size: 0.9rem; }
+.download-search__text p { margin: 0; font-size: 0.82rem; color: var(--color-text-muted); }
+.download-search__radar { position: relative; flex: none; width: 40px; height: 40px; }
+.download-search__radar span { position: absolute; inset: 0; border-radius: var(--radius-full); border: 2px solid var(--color-primary); opacity: 0; animation: dl-search-wave 2.4s var(--easing) infinite; }
+.download-search__radar span:nth-child(2) { animation-delay: 0.8s; }
+.download-search__radar span:nth-child(3) { animation-delay: 1.6s; }
+.download-search__radar i { position: absolute; inset: 14px; border-radius: var(--radius-full); background: linear-gradient(135deg, var(--color-primary), var(--color-accent)); box-shadow: 0 0 10px color-mix(in srgb, var(--color-primary) 60%, transparent); }
+@keyframes dl-search-wave { from { transform: scale(0.35); opacity: 0.9; } to { transform: scale(1); opacity: 0; } }
+.progress--searching::-webkit-progress-bar { background-image: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--color-primary) 55%, transparent) 50%, transparent 100%); background-size: 40% 100%; background-repeat: no-repeat; animation: dl-search-sweep 1.8s ease-in-out infinite; }
+.progress--searching { background-image: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--color-primary) 55%, transparent) 50%, transparent 100%); background-size: 40% 100%; background-repeat: no-repeat; animation: dl-search-sweep 1.8s ease-in-out infinite; }
+@keyframes dl-search-sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+@media (prefers-reduced-motion: reduce) {
+    .download-search__radar span { animation: none; opacity: 0.5; transform: scale(0.8); }
+    .progress--searching, .progress--searching::-webkit-progress-bar { animation: none; background-position: 50% 0; }
+}
 .availability { font-weight: 500; }
 .availability--verifie, .availability--web { color: var(--color-success); }
 .availability--connectes, .availability--vus, .availability--aucun { color: var(--color-warning); }
@@ -179,3 +197,18 @@
 .reviews__head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
 .reviews__mask { margin-inline-start: auto; }
 .reviews__text { white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Recherche en cours (ce PC, puis les autres Veldra) : bandeau animé. */
+.cat-busy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid color-mix(in srgb, var(--color-primary) 45%, var(--color-border)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface-raised)); position: relative; overflow: hidden; animation: fade 160ms var(--easing); }
+.cat-busy[hidden] { display: none; }
+.cat-busy__spin { flex: none; width: 16px; height: 16px; border: 2px solid var(--color-border); border-top-color: var(--color-primary); border-radius: var(--radius-full); animation: spin 0.8s linear infinite; }
+.cat-busy__text { font-weight: 600; }
+.cat-busy__hint { color: var(--color-text-muted); font-size: 0.85rem; }
+.cat-busy__hint:empty { display: none; }
+/* Barre qui file en bas du bandeau. */
+.cat-busy::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: 30%; background: var(--color-primary); animation: cat-busy-run 1.4s ease-in-out infinite; }
+@keyframes cat-busy-run { from { translate: -100% 0; } to { translate: 340% 0; } }
+.posters.is-loading { opacity: 0.55; transition: opacity 160ms var(--easing); }
+@media (prefers-reduced-motion: reduce) {
+    .cat-busy, .cat-busy__spin, .cat-busy::after { animation: none; }
+}

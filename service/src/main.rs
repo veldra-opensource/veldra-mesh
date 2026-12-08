@@ -152,6 +152,8 @@ fn run() -> std::io::Result<()> {
     }
     let settings = Settings::load();
     vpn::init(&settings.network.vpn_interface);
+    startup::step("port ouvert par le VPN");
+    vpn::natpmp::startup(&settings.network);
 
     startup::step("catalogue");
     let catalogue_path = paths::data_dir().join("catalogue.sqlite3");
@@ -290,6 +292,7 @@ fn run() -> std::io::Result<()> {
         network.fiche_port,
     );
     refresh_sources(importer.clone(), settings.clone());
+    checkpoint_catalogue(catalogue.clone());
     lan::start(found.clone(), network.fiche_port);
     startup::step("DHT");
     let found_for_quic = found.clone();
@@ -332,6 +335,7 @@ fn run() -> std::io::Result<()> {
     );
     startup::step("ports");
     portmap::start(settings.clone(), status.clone());
+    vpn::natpmp::start(settings.clone());
     torrent::supervisor::start(engine.clone(), settings.clone());
     torrent::planning::start(engine.clone(), settings.clone());
     torrent::executables::start(engine.clone(), readers.clone(), settings.clone());
@@ -353,7 +357,6 @@ fn run() -> std::io::Result<()> {
             catalogue: catalogue.clone(),
             settings: settings.clone(),
             peers: found_for_api.clone(),
-            rt: rt.clone(),
         },
     );
 
@@ -391,6 +394,27 @@ fn run() -> std::io::Result<()> {
     drop(runtime);
     Ok(())
 }
+
+/// Vide régulièrement le journal WAL du catalogue (voir
+/// `Catalogue::checkpoint`). Une première fois peu après le démarrage.
+fn checkpoint_catalogue(catalogue: Arc<Mutex<Catalogue>>) {
+    let _ = std::thread::Builder::new()
+        .name("catalogue-wal".into())
+        .spawn(move || {
+            std::thread::sleep(Duration::from_secs(90));
+            loop {
+                if let Ok(cat) = catalogue.lock() {
+                    match cat.checkpoint() {
+                        Ok((0, _, _)) => {}
+                        Ok(_) => eprintln!("journal du catalogue : lectures en cours, nouvel essai plus tard"),
+                        Err(e) => eprintln!("journal du catalogue : {e}"),
+                    }
+                }
+                std::thread::sleep(CHECKPOINT_EVERY);
+            }
+        });
+}
+const CHECKPOINT_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// Relit les sources quand la fréquence choisie (Réglages > Sources) est
 /// écoulée, pour ajouter les nouveautés.

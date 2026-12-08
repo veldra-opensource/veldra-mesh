@@ -17,6 +17,7 @@ let wgTunnels = [];
 let remembered = false;
 let interfacePrefs = { continent: params.get('continent'), locale: params.get('langue') };
 const keys = {};
+const slowSearch = params.get('recherche') === 'lente';
 // `?rescan=en-cours` : rescan lancé il y a 37 min, `?rescan=fini` : terminé.
 let rescan = params.get('rescan') === 'en-cours'
     ? { started_at: Math.floor(Date.now() / 1000) - 2220, total: 18420, cancelled: false, finished_at: null, rate: 3.1 }
@@ -145,6 +146,8 @@ function previewReviews() {
 }
 const torrents = [
     { id: 'dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c', name: 'Big Buck Bunny', state: 'actif', progress: 0.42, downloaded_bytes: 116 * MB, uploaded_bytes: 54 * MB, total_bytes: 276 * MB, download_bps: 2.4 * MB, upload_bps: 310 * 1024, eta_secs: 0, error: null, folder: settings.download_dir, peers: 4, peers_seen: 11, seeders: 2, availability: 'verifie', problem: null, missing_bytes: null },
+    { id: '7d3f5a6e1b4a9f0d2e3b4a5f6e7d8c9b0a998877', name: 'Tears of Steel', state: 'metadonnees', progress: 0, downloaded_bytes: 0, uploaded_bytes: 0, total_bytes: 0, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: '', peers: 0, peers_seen: 0, seeders: 0, availability: 'aucun', problem: null, missing_bytes: null },
+    { id: '8e4a6b7f2c5b0a1e3f4c5b6a7f8e9d0c1b009988', name: 'Caminandes', state: 'actif', progress: 0, downloaded_bytes: 0, uploaded_bytes: 0, total_bytes: 240 * MB, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: settings.download_dir, peers: 0, peers_seen: 3, seeders: 0, availability: 'vus', problem: null, missing_bytes: null },
     { id: 'c9e15763f722f23e98a29decdfae341b98d53056', name: 'Cosmos Laundromat', state: 'actif', progress: 0, downloaded_bytes: 0, uploaded_bytes: 0, total_bytes: 900 * MB, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: settings.download_dir, peers: 0, peers_seen: 6, seeders: 0, availability: 'vus', problem: 'pairs_injoignables', missing_bytes: null },
     { id: '4a0c2f3b8e1d6c7a9b0e1f2d3c4b5a6978877665', name: 'Elephants Dream', state: 'disque', progress: 0.1, downloaded_bytes: 70 * MB, uploaded_bytes: 0, total_bytes: 700 * MB, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: settings.download_dir, peers: 0, peers_seen: 0, seeders: 0, availability: 'aucun', problem: 'espace_disque', missing_bytes: 420 * MB },
     { id: '5b1d3e4c9f2e7d8b0c1f2e3d4c5b6a7988776655', name: 'Spring', state: 'file', progress: 0, downloaded_bytes: 0, uploaded_bytes: 0, total_bytes: 450 * MB, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: settings.download_dir, peers: 0, peers_seen: 0, seeders: 0, availability: 'aucun', problem: null, missing_bytes: null },
@@ -270,8 +273,10 @@ const commands = {
     },
 
     // Aperçu : trois Veldra répondent, rien de neuf à ajouter.
-    catalogue_remote_search: () => new Promise((done) => setTimeout(() => done({ asked: 3, answered: 3, added: 0 }), 600)),
-    catalogue_search: ({ query: q }) => {
+    // `?recherche=lente` : ce PC met 0,9 s, les autres Veldra 6 s.
+    catalogue_remote_search: () => new Promise((done) => setTimeout(() => done({ asked: 3, answered: 3, added: 0 }), slowSearch ? 6000 : 600)),
+    catalogue_search: async ({ query: q }) => {
+        if (slowSearch && q.limit > 1) await new Promise((done) => setTimeout(done, 900));
         const words = q.query.toLowerCase().split(/\s+/).filter(Boolean);
         const hidden = { pieges: ['pieges'], douteux: ['pieges', 'douteux'] }[settings.hide_publishers] ?? [];
         const base = (settings.sources.archive_org ? FICHES : []).filter((f) => !hidden.includes(f.publisher_rank)).filter((f) =>
@@ -556,7 +561,14 @@ const commands = {
         direct.splice(0, direct.length, ...direct.filter((m) => !rows.includes(m.row)));
         return { effaces: rows.length };
     },
-    vpn_status: () => ({ state: settings.network?.vpn_interface ? 'actif' : 'aucun', interface: settings.network?.vpn_interface ?? '', detected: true, cards: [{ name: 'wg0', vpn: true }, { name: 'enp3s0', vpn: false }, { name: 'wlan0', vpn: false }], tunnels: wgTunnels, wireguard: true, wireguard_missing: false }),
+    vpn_status: () => ({ state: settings.network?.vpn_interface ? 'actif' : 'aucun', interface: settings.network?.vpn_interface ?? '', detected: true, cards: [{ name: 'wg0', vpn: true }, { name: 'enp3s0', vpn: false }, { name: 'wlan0', vpn: false }], tunnels: wgTunnels, wireguard: true, wireguard_missing: false,
+        port_forward_enabled: settings.network?.vpn_port_forward !== false,
+        gateway_setting: settings.network?.vpn_gateway ?? '',
+        port_forward: !settings.network?.vpn_interface
+            ? { state: 'sans_vpn', listening_port: 47813 }
+            : settings.network?.vpn_port_forward === false
+                ? { state: 'desactive', listening_port: 47813 }
+                : { state: 'actif', port: 51234, listening_port: 51234, public_ip: '185.159.157.7', gateway: '10.2.0.1', renewed_secs_ago: 12, detail: '' } }),
     vpn_wireguard_import: () => { const tunnel = { interface: `vwg-fr-${wgTunnels.length + 12}`, endpoint: 'fr-12.protonvpn.net', active: false }; wgTunnels.push(tunnel); return tunnel; },
     vpn_wireguard_remove: ({ name }) => { wgTunnels = wgTunnels.filter((x) => x.interface !== name); return {}; },
     creator_write: () => ({}),
