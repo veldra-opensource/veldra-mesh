@@ -872,6 +872,8 @@ export const fr = {
     'dl.search.pairs': 'Recherche des personnes qui partagent ce fichier…',
     'dl.search.connexion': '{n} personne(s) trouvée(s), connexion en cours…',
     'dl.search.wait': "Veuillez patienter : trouver les premières sources peut prendre quelques minutes. Le téléchargement démarrera tout seul, vous pouvez continuer à utiliser Veldra.",
+    'dl.search.entraideNon': "Demandé à {n} utilisateur(s) de Veldra connecté(s) : aucun ne le partage en ce moment. Nouvel essai dans 15 minutes.",
+    'dl.search.entraideOui': "{n} utilisateur(s) de Veldra connecté(s) le partage(nt) : connexion directe en cours…",
     'dl.avail.verifie': '{n} pair(s) connecté(s), données reçues et vérifiées',
     'dl.avail.connectes': "{n} pair(s) connecté(s), rien de vérifié depuis un moment",
     'dl.avail.vus': '{seen} pair(s) vu(s), aucun connecté',
@@ -1027,6 +1029,7 @@ export const fr = {
     'set.firewallKind.firewalld': 'Pare-feu firewalld actif : il doit laisser entrer les ports ci-dessus et les réponses de la box. Votre mot de passe sera demandé.',
     'set.firewallKind.windows': 'Le pare-feu Windows doit laisser entrer les connexions vers Veldra Mesh. Windows demandera votre accord.',
     'set.firewallKind.aucun': '',
+    'set.firewallAllow': 'Autoriser dans le pare-feu',
     'set.firewallDone': 'Pare-feu réglé : Veldra Mesh peut recevoir les connexions.',
 
     'chat.quoteMissing': 'Message plus disponible',
