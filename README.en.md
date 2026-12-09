@@ -21,7 +21,7 @@ with no account anywhere and nothing anyone can switch off.
 <a href="https://github.com/Veldra-opensource/veldra-mesh/releases/latest"><img src="docs/images/vitrine/telecharger-windows-en.svg" alt="Download for Windows" height="56"></a>
 <a href="https://github.com/Veldra-opensource/veldra-mesh/releases/latest"><img src="docs/images/vitrine/telecharger-linux-en.svg" alt="Download for Linux" height="56"></a>
 <a href="https://github.com/Veldra-opensource/veldra-mesh/releases/latest"><img src="docs/images/vitrine/telecharger-macos-en.svg" alt="Download for macOS" height="56"></a>
-<a href="docs/DOCKER.md"><img src="docs/images/vitrine/telecharger-docker-en.svg" alt="Install on a NAS with Docker" height="56"></a>
+<a href="docs/DOCKER.md#english"><img src="docs/images/vitrine/telecharger-docker-en.svg" alt="Install on a NAS with Docker" height="56"></a>
 
 <br><br>
 
@@ -155,7 +155,7 @@ File names are in French: *installateur* = installer, *32bits* = 32-bit.
 | **Fedora, openSUSE, RHEL** | `sudo dnf install ./veldra-mesh-….x86_64.rpm` |
 | Any Linux distribution | `…-x86_64.AppImage`, or `…-linux-x86_64.tar.gz` then `./installer.sh` (automatic updates) |
 | **macOS 11+**, Apple Silicon (M1…M4) · Intel | `…-macOS-AppleSilicon.dmg` · `…-macOS-Intel.dmg` |
-| **NAS / server** (Synology, QNAP, Unraid…) | Docker image `ghcr.io/veldra-opensource/veldra-mesh`, see [docs/DOCKER.md](docs/DOCKER.md) (in French) |
+| **NAS / server** (Synology, QNAP, Unraid…) | Docker image `ghcr.io/veldra-opensource/veldra-mesh`, see [docs/DOCKER.md](docs/DOCKER.md#english) |
 
 <details>
 <summary><b>Windows says "Windows protected your PC"</b></summary>
