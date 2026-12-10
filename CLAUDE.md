@@ -42,9 +42,10 @@ English: `fix(shares): …`, `feat(torznab): …`, `refactor: …`, `docs: …`,
 2. One task = **one GitHub issue** + **one branch on Forgejo** from `dev`
    (`claude/<topic>`). Every push runs the Linux and Windows tests and the
    coverage check (`.forgejo/workflows/tests.yml`).
-3. A green task joins **`dev`**. Before publishing, the checks on the test
-   machine (`.forgejo/workflows/verification.yml`) must be green
-   (`publier-dev.sh` starts them if missing).
+3. A green task joins **`dev`** (with a green visual test if it touches the
+   interface, see below). Before publishing, the checks and the visual test
+   on the test machine (`.forgejo/workflows/verification.yml`, `visual.yml`)
+   must be green (`publier-dev.sh` starts them if missing).
 4. **No trial branch on GitHub.** Nothing goes there before it is green on
    Forgejo. The only way to GitHub is `outils/circuit/publier-dev.sh`: a
    single "Week of …" PR with the `dev` batch.
@@ -53,14 +54,35 @@ English: `fix(shares): …`, `feat(torznab): …`, `refactor: …`, `docs: …`,
    GitHub release, server) without damien's written approval**, and only after
    the manual part of the pre-release checklist (docs/HOW-WE-WORK.md).
 
-## Test machine: at most two heavy jobs
+## Visual test: required before any merge and any release
 
-The Windows test machine has 8 GB of memory. **Never more than two heavy jobs
-at the same time** (build, tests, clippy, CodeQL, fuzzing, WSL), runners
-included: the Windows runner and the WSL runners take one job each, WSL is
-limited to 2.5 GB. Before starting a heavy job by hand, check what is already
-running (Forgejo › Actions and the `cargo`, `codeql`, `vmmemWSL` processes)
-and wait if two jobs are in progress.
+A screenshot test of the interface (`.forgejo/workflows/visual.yml`, stage 4
+of `tools/chain`) must be **green on the test machine**:
+
+- before a branch joins `dev`, when it touches the interface or the CSS
+  (it runs on its own on such a push; otherwise start it by hand);
+- before the week's PR (`publier-dev.sh` checks it and starts it if missing);
+- before any release (pre-release checklist).
+
+It opens every main page and settings section, dark and light, wide and
+narrow window, checks the layout (right panel shown on a wide window, no
+stylesheet block lost, no page wider than the window) and compares each page
+with `tools/chain/ui/baselines/`. Those references are made on the test
+machine (`UI_UPDATE=1`) and **looked at, page by page, before they are
+committed**: never accept new references just to make the test pass. A
+wanted change of the interface updates its references in the same branch.
+Why: #191 broke 21 stylesheets and hid the right panel with every other test
+green (#203).
+
+## Test machine: one heavy job at a time
+
+The Windows test machine has 8 GB of memory. **One heavy job at a time**,
+day and night (build, tests, clippy, CodeQL, fuzzing, WSL). Every Forgejo job
+on the machine, Windows runner and WSL runners alike, takes the machine lock
+(`outils/circuit/machine-lock.ps1`, `machine-lock.sh` in WSL) and waits while
+another job holds it. By hand, take it too before a heavy command:
+`outils\circuit\machine-lock.ps1 take -Who "by hand"`, then `give` with the
+same name.
 
 ## Issues, labels and changelog
 
