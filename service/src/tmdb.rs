@@ -242,21 +242,28 @@ impl Tmdb {
                 [] => continue,
                 [one] => *one,
                 _ => {
-                    // Namesakes: each one's number of seasons tells them apart.
-                    let mut seasons = Vec::new();
+                    // Namesakes: each one's number of seasons tells them apart,
+                    // or of episodes for an anime counted from the first one
+                    // ("One Piece E1175": the anime, not the 2023 series).
+                    let (field, wanted) = match (release.season, release.episode) {
+                        (Some(s), _) => ("number_of_seasons", Some(s)),
+                        (None, Some(e)) => ("number_of_episodes", Some(e)),
+                        _ => ("", None),
+                    };
+                    let mut counts = Vec::new();
                     for r in &tied {
                         let is_tv = attempt.kind == "tv" || r["media_type"] == "tv";
-                        let n = match (is_tv && release.season.is_some(), r["id"].as_u64()) {
+                        let n = match (is_tv && wanted.is_some(), r["id"].as_u64()) {
                             (true, Some(id)) => self
                                 .get(&format!("/tv/{id}"), "language=fr-FR")
                                 .await
                                 .ok()
-                                .and_then(|d| d["number_of_seasons"].as_u64()),
+                                .and_then(|d| d[field].as_u64()),
                             _ => None,
                         };
-                        seasons.push(n);
+                        counts.push(n);
                     }
-                    match break_tie(&tied, attempt.kind, &seasons, release.season) {
+                    match break_tie(&tied, attempt.kind, &counts, wanted) {
                         Some(r) => r,
                         None => continue,
                     }
@@ -462,25 +469,36 @@ fn close_matches<'a>(
 }
 
 /// Among tied namesakes, the one the torrent aims at: a series that
-/// does have the season in the file name, otherwise the most recent (series
+/// does have the season (or the absolute episode) in the file name,
+/// `counts` being each one's number of seasons (or episodes); otherwise the most recent (series
 /// torrents are mostly ongoing broadcasts); for a movie, the most
 /// popular if clearly so.
 fn break_tie<'a>(
     tied: &[&'a Value],
     kind: &str,
-    seasons: &[Option<u64>],
-    season: Option<u16>,
+    counts: &[Option<u64>],
+    wanted: Option<u16>,
 ) -> Option<&'a Value> {
     let mut keep: Vec<&Value> = tied
         .iter()
-        .zip(seasons)
-        .filter(|(_, n)| match (season, n) {
+        .zip(counts)
+        .filter(|(_, n)| match (wanted, n) {
             (Some(s), Some(n)) => *n >= u64::from(s),
             _ => true,
         })
         .map(|(r, _)| *r)
         .collect();
     if keep.is_empty() {
+        // None has that many yet (episode just out, TMDB a little late):
+        // the one closest to it, the one with the most.
+        if let Some((r, _)) = tied
+            .iter()
+            .zip(counts)
+            .filter_map(|(r, n)| Some((*r, (*n)?)))
+            .max_by_key(|(_, n)| *n)
+        {
+            return Some(r);
+        }
         keep = tied.to_vec();
     }
     if keep.len() == 1 {
@@ -898,6 +916,19 @@ mod tests {
         assert_eq!(
             break_tie(&tied, "tv", &[None, None], None).unwrap()["id"],
             2
+        );
+        // Anime counted from the first episode: only the one with
+        // that many episodes (One Piece 1999 versus the 2023 series).
+        let anime = show(37854, "One Piece", "1999-10-20", 90.0);
+        let live = show(111110, "ONE PIECE", "2023-08-31", 95.0);
+        assert_eq!(
+            break_tie(&[&anime, &live], "tv", &[Some(1180), Some(8)], Some(1175)).unwrap()["id"],
+            37854
+        );
+        // TMDB a little late on the newest episode: still the anime.
+        assert_eq!(
+            break_tie(&[&anime, &live], "tv", &[Some(1170), Some(8)], Some(1175)).unwrap()["id"],
+            37854
         );
         // Movies: the most popular if clearly so, otherwise nothing.
         let a = movie(3, "Spiral", "2021-05-12", 60.0);

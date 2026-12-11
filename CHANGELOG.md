@@ -8,6 +8,8 @@ On release, that block becomes the version heading.
 ## Non publié · Unreleased
 
 ### Corrections · Fixes
+- 🇫🇷 Reconnaissance : les animes numérotés depuis le premier épisode (« One.Piece.E1175 », « Detective Conan - 1150 », « Episode 12 ») sont reconnus comme séries sur TMDB, avec le bon homonyme (l'anime One Piece et non la série de 2023) ; les fiches déjà rangées en film sont reclassées.
+- 🇬🇧 Recognition: anime numbered from the first episode ("One.Piece.E1175", "Detective Conan - 1150", "Episode 12") are recognized as series on TMDB, with the right namesake (the One Piece anime, not the 2023 series); listings already filed as movies are refiled.
 - 🇫🇷 Torznab : Prowlarr accepte maintenant Veldra Mesh comme indexeur ; une recherche sans mot renvoie les dernières fiches, comme un flux RSS (#209).
 - 🇬🇧 Torznab: Prowlarr now accepts Veldra Mesh as an indexer; a search with no words returns the latest listings, like an RSS feed (#209).
 - 🇫🇷 Catalogue : la recherche par années triée par titre est instantanée sur un gros catalogue (2,3 s → quelques ms sur 100 000 fiches) (#200).
