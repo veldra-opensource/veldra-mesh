@@ -155,6 +155,9 @@ pub struct Messaging {
     exchange_now: tokio::sync::Notify,
     /// Tests only: allows local addresses (127.0.0.1).
     allow_local: bool,
+    /// Sharing key of this PC: links each local user to the listings they
+    /// publish, to show their level in the chat (#29).
+    publisher: std::sync::OnceLock<veldra_core::Identity>,
 }
 
 pub fn now() -> u64 {
@@ -184,6 +187,7 @@ impl Messaging {
             wake: tokio::sync::Notify::new(),
             exchange_now: tokio::sync::Notify::new(),
             allow_local: false,
+            publisher: std::sync::OnceLock::new(),
         }
     }
 
@@ -390,12 +394,21 @@ impl Messaging {
         }
     }
 
+    /// Sharing key of this PC (see `publisher`), given once at startup.
+    pub fn set_publisher(&self, key: veldra_core::Identity) {
+        let _ = self.publisher.set(key);
+    }
+
     /// Registration of a user of this PC (heartbeat from the app).
-    pub fn set_presence(&self, presence: Presence, online: bool) -> Result<(), &'static str> {
+    pub fn set_presence(&self, mut presence: Presence, online: bool) -> Result<(), &'static str> {
         let now = now();
         if presence.node != self.node_hex || !presence.is_valid(now) {
             return Err("Présence invalide.");
         }
+        presence.publisher = self
+            .publisher
+            .get()
+            .map(|key| veldra_core::messaging::PublisherLink::new(key, &presence.user));
         self.directory
             .lock()
             .map_err(|_| "Erreur interne.")?
@@ -430,6 +443,22 @@ mod tests {
     fn sign_in(m: &Messaging, id: &Identity, pseudo: &str) {
         let p = Presence::new(id, pseudo, "fr", m.node_hex(), now());
         m.set_presence(p, true).unwrap();
+    }
+
+    #[test]
+    fn local_users_carry_the_sharing_key_of_this_pc() {
+        let m = Messaging::in_memory();
+        let share = Identity::generate();
+        m.set_publisher(Identity::from_secret(&share.secret_bytes()));
+        let alice = Identity::generate();
+        sign_in(&m, &alice, "alice");
+        let people = m.directory.lock().unwrap().people();
+        assert_eq!(people[0].publisher, Some(share.public_key_hex()));
+        // Announced to the others with a link they can verify.
+        let announced = m.presences(1).users.remove(0).presence;
+        assert!(announced
+            .publisher
+            .is_some_and(|l| l.is_valid_for(&alice.public_key_hex())));
     }
 
     #[test]

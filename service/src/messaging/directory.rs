@@ -40,6 +40,9 @@ pub struct Person {
     pub local: bool,
     /// Reached only through an Iroh relay (closed router, CGNAT).
     pub relayed: bool,
+    /// Sharing key of their listings, when their service links it (#29).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<String>,
 }
 
 #[derive(Default)]
@@ -134,6 +137,7 @@ impl Directory {
                     Route::Direct(addr) => crate::quic::is_relayed(addr),
                     Route::Local => false,
                 },
+                publisher: e.presence.publisher.as_ref().map(|l| l.key.clone()),
             })
             .collect();
         list.sort_by_key(|p| p.pseudo.to_lowercase());

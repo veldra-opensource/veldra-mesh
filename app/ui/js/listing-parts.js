@@ -5,6 +5,7 @@
  */
 import { originLabel } from './catalogue-cards.js';
 import { locale, t } from './i18n.js';
+import { isLevel, openPublisherProfile, trustChip } from './trust.js';
 import { el, icon } from './ui.js';
 
 const nf = (n) => Number(n).toLocaleString(locale());
@@ -110,27 +111,24 @@ export function avatar(name, cls = '') {
     return el('span', { class: `fp-avatar ${cls}`, text: (name || '?').slice(0, 1).toUpperCase() });
 }
 
-const RANK = { fiable: 'ok', neutre: 'muted', nouveau: 'muted', douteux: 'warn', pieges: 'bad' };
-
-/** "Reliable sharer · rated by 12 people". */
-function reputationLabel(r) {
-    if (!r?.rank || !RANK[r.rank]) return null;
-    const who = r.reviewers > 0 ? ` · ${t('rep.reviewers', { n: nf(r.reviewers) })}` : '';
-    return `${t(`rep.rank.${r.rank}`)}${who}`;
-}
-
-/** Sharer: username, fingerprint, origin, reputation when it exists. */
+/** Sharer: username, fingerprint, origin, and their trust (#29) when it exists. */
 export function publisherBlock(f, mask) {
-    const r = f.reputation && { ...f.reputation, label: reputationLabel(f.reputation) };
-    const tone = RANK[r?.rank] ?? 'muted';
+    const r = f.reputation;
+    const known = r && isLevel(r.rank);
+    const profile = () => openPublisherProfile(f.publisher, f.publisher_name);
     return el('section', { class: 'fp-publisher' },
         el('div', { class: 'fp-publisher__who' },
             avatar(f.publisher_name),
             el('div', {},
-                el('strong', { text: f.publisher_name }),
+                known && f.publisher
+                    ? el('button', { class: 'fp-publisher__name', type: 'button', text: f.publisher_name, onclick: profile })
+                    : el('strong', { text: f.publisher_name }),
                 el('span', { class: 'fp-muted', text: ` · ${f.publisher_fingerprint}` }),
-                r?.label
-                    ? el('div', { class: `fp-rank fp-rank--${tone}`, title: t(`rep.help.${r.rank}`) }, icon('shield', 'icon--sm'), r.label)
+                known
+                    ? el('div', { class: 'fp-trust' },
+                        trustChip(r.rank),
+                        r.reviewers > 0 && el('span', { class: 'fp-trust__who', text: t('rep.reviewers', { n: nf(r.reviewers) }) }),
+                        f.publisher && el('button', { class: 'link fp-small', type: 'button', text: `${t('trust.openProfile')} ›`, onclick: profile }))
                     : originLabel(f.origin) && el('div', { class: 'fp-muted fp-small', text: originLabel(f.origin) }))),
         mask);
 }

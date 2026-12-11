@@ -90,7 +90,7 @@
 /* List: one row per listing, small thumbnail on the left. */
 .posters--liste { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .posters--liste .poster-card {
-    grid-template-columns: 36px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-columns: 36px minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 2.4fr);
     align-items: center;
     gap: var(--space-4);
     padding: var(--space-2) var(--space-3);
@@ -101,7 +101,7 @@
 .posters--liste .poster > :not(img) { display: none; }
 .posters--liste .poster-card__title { -webkit-line-clamp: 1; }
 .posters--liste .episode-badge { display: none; }
-.posters--liste .poster-card__extra { display: flex; gap: var(--space-3); font-size: 0.8rem; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; }
+.posters--liste .poster-card__extra { display: flex; align-items: center; gap: var(--space-3); font-size: 0.8rem; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; }
 
 /* Detailed listings: horizontal cards, two per row. */
 .posters--details { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--space-3); }

@@ -137,7 +137,8 @@ pub struct ListingSummary {
     /// Average of the ratings left by the community.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rating: Option<reviews::Rating>,
-    /// "douteux" or "pieges" for a badly rated sharer (see `reputation`).
+    /// Level of the sharer, from the reviews on their listings (see
+    /// `reputation::rank`); absent for my own shares.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publisher_rank: Option<&'static str>,
     /// Same file published several times: number of copies (see `copies`).
@@ -1276,7 +1277,8 @@ impl Catalogue {
                     f.origin, json_extract(f.json, '$.details.torrent'),
                     (SELECT group_concat(genre) FROM fiche_genres g WHERE g.id = f.id),
                     {rating},
-                    (SELECT score FROM fiches_reputation r WHERE r.id = f.id),
+                    (SELECT printf('%.4f|%.4f', score, weight) FROM publisher_reputation p
+                     WHERE p.publisher = f.publisher),
                     {copies}
              FROM fiches f
              WHERE f.rowid IN (SELECT f.rowid FROM fiches f {full_where}
@@ -1299,8 +1301,9 @@ impl Catalogue {
                 let variant = variant::of(name);
                 let genres: Option<String> = r.get(11)?;
                 let rating = reviews::parse_rating(r.get(12)?);
-                let score: Option<f64> = r.get(13)?;
+                let reputation: Option<String> = r.get(13)?;
                 let copies: u32 = r.get(14)?;
+                let origin: String = r.get(9)?;
                 Ok(ListingSummary {
                     id: r.get(0)?,
                     category,
@@ -1311,14 +1314,15 @@ impl Catalogue {
                     publisher_fingerprint: fingerprint_hex(&publisher),
                     publisher_name: r.get(7)?,
                     has_image: r.get(8)?,
-                    origin: r.get(9)?,
+                    publisher_rank: (origin != crate::shares::ORIGIN)
+                        .then(|| reputation::rank_of_row(reputation.as_deref())),
+                    origin,
                     episode,
                     variant,
                     genres: genres
                         .map(|g| g.split(',').map(str::to_owned).collect())
                         .unwrap_or_default(),
                     rating,
-                    publisher_rank: score.map(|s| reputation::rank(s, f64::INFINITY)),
                     copies,
                 })
             })?

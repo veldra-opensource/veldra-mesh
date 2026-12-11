@@ -235,7 +235,7 @@ impl Messaging {
             .into_iter()
             .take(MAX_USERS)
             .filter(|a| a.presence.node == p.node && a.presence.is_valid(now))
-            .map(|a| (a.presence, a.online));
+            .map(|a| (a.presence.without_bad_link(), a.online));
         if let Ok(mut d) = self.directory.lock() {
             d.merge_remote(route, valid, now);
         }
