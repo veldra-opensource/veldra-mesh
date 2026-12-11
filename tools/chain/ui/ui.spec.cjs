@@ -34,7 +34,7 @@ function watchErrors(page) {
 // Not "load": a picture from outside (the network is cut) can hold it. On
 // the test machine the first load sometimes never ended (#204): it is tried
 // again, and the requests still waiting are written to the log.
-async function openPage(page) {
+async function openPage(page, url = '/') {
     const pending = new Map();
     const track = (r) => pending.set(r, Date.now());
     const done = (r) => pending.delete(r);
@@ -44,7 +44,16 @@ async function openPage(page) {
     try {
         for (let attempt = 1; ; attempt++) {
             try {
-                await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 });
+                await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+                // A stylesheet that never comes blocks the drawing (and every
+                // screenshot) even once the document is read: tried again too.
+                const end = Date.now() + 15_000;
+                while ([...pending.keys()].some((r) => r.resourceType() === 'stylesheet') && Date.now() < end) {
+                    await page.waitForTimeout(250);
+                }
+                if ([...pending.keys()].some((r) => r.resourceType() === 'stylesheet')) {
+                    throw new Error('a stylesheet never came');
+                }
                 return;
             } catch (err) {
                 const waiting = [...pending].map(([r, t]) => `${new URL(r.url()).pathname} (${Math.round((Date.now() - t) / 1000)} s)`);
@@ -264,7 +273,7 @@ test('sign in, search, listing, language', async ({ page }) => {
 test('first start on the web page', async ({ page }) => {
     test.skip(!process.env.UI_SETUP_URL, 'no second server');
     const errors = watchErrors(page);
-    await page.goto(process.env.UI_SETUP_URL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    await openPage(page, process.env.UI_SETUP_URL);
     const wizard = page.locator('.web-setup');
     await expect(wizard).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(1000);

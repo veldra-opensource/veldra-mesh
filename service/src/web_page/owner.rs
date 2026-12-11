@@ -287,7 +287,11 @@ pub fn route(method: &str, rest: &[&str], query: &str, body: &[u8]) -> Result<Va
                 locale: Option<String>,
             }
             let up: Up = serde_json::from_slice(body).unwrap_or(Up { online: true, locale: None });
-            let (owner, identity) = signer().map_err(|e| (409, e))?;
+            // No key here (account given by an app without it): nothing to
+            // announce, and the background loop of the page stays quiet.
+            let Ok((owner, identity)) = signer() else {
+                return Ok(json!({ "room": room_of(up.locale.as_deref()), "me": null }));
+            };
             heartbeat_with(&owner, &identity, up.locale.as_deref(), up.online).map_err(bad)
         }
         ("GET", ["chat"]) => {
@@ -333,7 +337,9 @@ pub fn route(method: &str, rest: &[&str], query: &str, body: &[u8]) -> Result<Va
         }
         ("GET", ["direct"]) => {
             let after: i64 = param("after").and_then(|v| v.parse().ok()).unwrap_or(0);
-            let (_, identity) = signer().map_err(|e| (409, e))?;
+            let Ok((_, identity)) = signer() else {
+                return Ok(json!({ "me": null, "last": after, "messages": [] }));
+            };
             direct_messages(&identity, after).map_err(bad)
         }
         ("POST", ["direct"]) => {
