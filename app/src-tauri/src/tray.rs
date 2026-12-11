@@ -200,7 +200,7 @@ fn poll(app: AppHandle, tray: TrayIcon, lines: Lines, lock: TcpListener, lang: L
         loop {
             let texts = match status::fetch_live() {
                 Some(live) => {
-                    if catalogue.is_none() || tick % CATALOGUE_EVERY == 0 {
+                    if catalogue.is_none() || tick.is_multiple_of(CATALOGUE_EVERY) {
                         catalogue = status::fetch_catalogue().or(catalogue);
                     }
                     status::lines(&live, catalogue.as_ref(), lang)

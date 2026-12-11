@@ -117,7 +117,7 @@ fn range(header: &str) -> Option<(u64, Option<u64>)> {
         "" => None,
         b => Some(b.parse().ok()?),
     };
-    end.map_or(true, |e| e >= start).then_some((start, end))
+    end.is_none_or(|e| e >= start).then_some((start, end))
 }
 
 /// `bytes a-b/total` → (a, b, total).
