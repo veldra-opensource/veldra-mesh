@@ -2,6 +2,8 @@
 
 👉 **[See the live roadmap](https://github.com/users/Veldra-opensource/projects/1)**
 
+📅 **One update a week, on Saturday.** Finished work waits in the `dev` branch, is tested on our own machines, and ships with the next Saturday release ([release calendar](HOW-WE-WORK.md#release-calendar)). "Next release" below means the coming Saturday.
+
 Each piece of work is an issue labelled [`feuille de route`](https://github.com/Veldra-opensource/veldra-mesh/issues?q=is%3Aissue%20label%3A%22feuille%20de%20route%22) (roadmap) and sits on the board under **Idées** (ideas), **Prévu** (planned), **En cours** (in progress) or **Fait** (done). The board moves as development goes, and an issue closes itself (Done column) when the work ships.
 
 **Current priority: robustness.** New features are on hold while security and reliability are strengthened. In progress:
