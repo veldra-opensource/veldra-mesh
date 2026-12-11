@@ -37,7 +37,11 @@ jobs:
           LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
         run: sh code/outils/circuit/machine-lock.sh take "$LOCK_WHO"
       - name: cargo test (veldra-core + veldrad)
-        run: cd code && cargo test --locked -p veldra-core -p veldrad --no-fail-fast
+        run: |
+          # The sccache server outlives jobs and keeps the deleted work
+          # directory of the previous one: start a fresh one.
+          "$RUSTC_WRAPPER" --stop-server >/dev/null 2>&1 || true
+          cd code && cargo test --locked -p veldra-core -p veldrad --no-fail-fast
       - name: Free the machine
         if: ${{ always() }}
         env:
@@ -71,7 +75,11 @@ jobs:
           LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
         run: sh code/outils/circuit/machine-lock.sh take "$LOCK_WHO"
       - name: Linux desktop app (veldra + veldrad)
-        run: cd code && cargo build --locked -p veldra -p veldrad
+        run: |
+          # The sccache server outlives jobs and keeps the deleted work
+          # directory of the previous one: start a fresh one.
+          "$RUSTC_WRAPPER" --stop-server >/dev/null 2>&1 || true
+          cd code && cargo build --locked -p veldra -p veldrad
       - name: Free the machine
         if: ${{ always() }}
         env:

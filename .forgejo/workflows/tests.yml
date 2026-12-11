@@ -57,7 +57,11 @@ jobs:
         run: sh outils/circuit/machine-lock.sh take "$LOCK_WHO"
       - name: cargo test (veldra-core + veldrad)
         if: steps.tri.outputs.tester != 'non'
-        run: cargo test --locked -p veldra-core -p veldrad --no-fail-fast
+        run: |
+          # The sccache server outlives jobs and keeps the deleted work
+          # directory of the previous one: start a fresh one.
+          "$RUSTC_WRAPPER" --stop-server >/dev/null 2>&1 || true
+          cargo test --locked -p veldra-core -p veldrad --no-fail-fast
 
   # Commit messages follow Conventional Commits (CONTRIBUTING.md).
       - name: Free the machine
