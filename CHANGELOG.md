@@ -23,6 +23,8 @@ On release, that block becomes the version heading.
 - 🇫🇷 Test visuel obligatoire avant toute fusion et toute version : toutes les pages et sections des réglages, en sombre et en clair, fenêtre large et étroite, comparées à des captures de référence relues, avec contrôle de la mise en page (panneau de droite, blocs CSS perdus) (#204).
 - 🇬🇧 Required visual test before any merge and any release: every page and settings section, dark and light, wide and narrow window, compared with reviewed reference screenshots, with layout checks (right panel, lost CSS blocks) (#204).
 - 🇫🇷 Chaîne de tests sur le PC de tests, une étape à la fois, chacune seulement si la précédente est verte : code et sécurité, installation et mise à jour, maillage de bout en bout (3 nœuds isolés d'Internet qui s'échangent fiche, messages et torrent), interface (Playwright, captures comparées), charge (100 000 fiches), Torznab contre un vrai Prowlarr, Linux réel (Debian, Ubuntu) ([tools/chain](tools/chain/README.md), #199).
+- 🇫🇷 README : on annonce clairement une seule mise à jour par semaine, le samedi (badge, bandeau sous les boutons de téléchargement, encadré dans « Installer », feuille de route).
+- 🇬🇧 README: clearly announce a single update a week, on Saturday (badge, banner under the download buttons, note in "Install", roadmap).
 - 🇬🇧 Test chain on the test PC, one stage at a time, each only when the previous one is green: code and security, install and update, mesh end to end (3 nodes cut off from the Internet exchanging a listing, messages and a torrent), interface (Playwright, compared screenshots), load (100,000 listings), Torznab against a real Prowlarr, real Linux (Debian, Ubuntu) ([tools/chain](tools/chain/README.md), #199).
 
 ## v0.3.15 · 2026-12-10

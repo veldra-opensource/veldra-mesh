@@ -19,11 +19,14 @@ sans compte chez personne et sans rien qu'on puisse éteindre.
 [![Windows · Linux · macOS](https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-4f7cff)](#installer)
 [![Feuille de route](https://img.shields.io/badge/feuille%20de%20route-en%20direct-5319e7)](https://github.com/users/Veldra-opensource/projects/1)
 [![Testeurs recherchés](https://img.shields.io/badge/testeurs-recherch%C3%A9s-orange)](#tester-et-contribuer)
+[![Une mise à jour par semaine, le samedi](https://img.shields.io/badge/mises%20%C3%A0%20jour-1%20par%20semaine%2C%20le%20samedi-0e8a16)](docs/HOW-WE-WORK.md#release-calendar)
 
 <a href="https://github.com/Veldra-opensource/veldra-mesh/releases/latest"><img src="docs/images/vitrine/telecharger-windows-fr.svg" alt="Télécharger pour Windows" height="56"></a>
 <a href="https://github.com/Veldra-opensource/veldra-mesh/releases/latest"><img src="docs/images/vitrine/telecharger-linux-fr.svg" alt="Télécharger pour Linux" height="56"></a>
 <a href="https://github.com/Veldra-opensource/veldra-mesh/releases/latest"><img src="docs/images/vitrine/telecharger-macos-fr.svg" alt="Télécharger pour macOS" height="56"></a>
 <a href="docs/DOCKER.md"><img src="docs/images/vitrine/telecharger-docker-fr.svg" alt="Installer sur un NAS avec Docker" height="56"></a>
+
+📅 **Une mise à jour par semaine, le samedi.** Les nouveautés et les correctifs sont testés toute la semaine sur nos propres machines Windows et Linux, puis arrivent ensemble chaque samedi par la mise à jour automatique de l'application. Pas de mise à jour surprise entre-temps. · [Calendrier des versions](docs/HOW-WE-WORK.md#release-calendar)
 
 <br><br>
 
@@ -176,6 +179,9 @@ L'application n'est pas encore notarisée par Apple. Au premier lancement, allez
 
 Veldra Mesh demande WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` sous Debian/Ubuntu, `webkit2gtk4.1` sous Fedora), déjà présent sur la plupart des bureaux.
 </details>
+
+> [!NOTE]
+> **Une mise à jour par semaine, chaque samedi.** Les changements sont regroupés et testés toute la semaine avant de sortir : vous recevez une seule mise à jour par semaine, jamais plusieurs le même jour. La prochaine date est dans le [calendrier des versions](docs/HOW-WE-WORK.md#release-calendar).
 
 **Mises à jour.** Windows, macOS, l'archive Linux `installer.sh` et les versions portables trouvent les nouvelles versions tout seuls. Chaque version est compilée sur GitHub de façon reproductible, signée après validation manuelle, puis vérifiée par votre Veldra avant d'attendre votre clic sur **Installer**. Les paquets `.deb`, `.rpm` et AppImage se mettent à jour en installant la nouvelle Release. Détails : [docs/UPDATES.md](docs/UPDATES.md).
 
