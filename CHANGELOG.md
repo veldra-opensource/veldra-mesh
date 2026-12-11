@@ -7,6 +7,10 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+### Corrections · Fixes
+- 🇫🇷 Catalogue : une fiche dont la dernière vérification trouve toujours 0 source n'est plus affichée, même si elle a été vue en ligne il y a quelques minutes ; elle revient dès qu'une source réapparaît.
+- 🇬🇧 Catalogue: a listing whose last check still finds 0 sources is no longer shown, even if it was seen online a few minutes ago; it comes back as soon as a source reappears.
+
 ## v0.3.17 · 2026-12-14
 
 ### Corrections · Fixes
