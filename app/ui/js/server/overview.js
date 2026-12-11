@@ -101,8 +101,8 @@ export function relayOverview({ onTab }) {
         // Alerts.
         const on = prefs ? ['hors_ligne', 'disque', 'maj'].filter((k) => prefs[k] !== false).length : null;
         items.push(item('bell', on ? 'orange' : 'muted', on === null ? t('srv.alert.title') : t('srv.sum.alerts', { n: on }), t('srv.sum.alertsHelp'), 'securite'));
-        // Server key.
-        items.push(keyInfo?.copie
+        // Server key (none to back up from its own web page).
+        if (!keyInfo?.web) items.push(keyInfo?.copie
             ? item('key', 'blue', t('srv.sum.keyOk'), keyInfo.fingerprint || '', 'securite')
             : item('key', 'warn', t('srv.sum.keyNo'), t('srv.sum.keyNoHelp'), 'securite'));
         // Torznab.

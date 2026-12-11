@@ -193,6 +193,109 @@ pub fn adopt(host: &str) -> Result<Config, String> {
     Ok(saved)
 }
 
+/// Links a server set up on its web page, with the 6-digit code shown
+/// there (Settings › Server › Add › "I have a code"). The server's page
+/// (port 47821, local network) hands over its direct connection token; the
+/// connection is then registered like a found container. Returns the
+/// connection and what the server says of its account, so the application
+/// can ask which account to keep.
+pub fn link(host: &str, code: &str) -> Result<(Config, serde_json::Value), String> {
+    let code = code.trim();
+    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("Le code fait 6 chiffres.".into());
+    }
+    let (name, web_port) = match host.trim().rsplit_once(':') {
+        Some((h, p)) if !h.contains(':') || h.ends_with(']') => (
+            h.trim_matches(['[', ']']).to_owned(),
+            p.parse::<u16>().map_err(|_| "Port invalide.".to_owned())?,
+        ),
+        _ => (host.trim().trim_matches(['[', ']']).to_owned(), crate::web_page::DEFAULT_PORT),
+    };
+    if name.is_empty() || name.len() > 253 || name.chars().any(|c| c.is_whitespace() || c == '/') {
+        return Err("Adresse invalide.".into());
+    }
+    let ip = (name.as_str(), web_port)
+        .to_socket_addrs_local()
+        .ok_or_else(|| {
+            "Adresse introuvable ou hors du réseau local : donnez l'adresse locale du serveur \
+             (192.168…, 10…, 172.16-31…) ou son adresse Tailscale."
+                .to_owned()
+        })?;
+    let url = format!("http://{}/web/relier", std::net::SocketAddr::new(ip, web_port));
+    let body = serde_json::json!({ "code": code }).to_string();
+    let reply: serde_json::Value = super::ssh::runtime().block_on(async move {
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(20))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let resp = client
+            .post(url)
+            .header("Content-Type", "application/json")
+            .body(body)
+            .send()
+            .await
+            .map_err(|_| {
+                format!("Page web du serveur injoignable sur le port {web_port} : est-elle allumée ?")
+            })?;
+        let ok = resp.status().is_success();
+        let value: serde_json::Value = serde_json::from_slice(&resp.bytes().await.map_err(|e| e.to_string())?)
+            .map_err(|_| "Ce n'est pas un serveur Veldra Mesh.".to_owned())?;
+        if !ok {
+            return Err(value["error"].as_str().unwrap_or("Code refusé.").to_owned());
+        }
+        Ok::<_, String>(value)
+    })?;
+    let token = reply["token"].as_str().unwrap_or_default().to_owned();
+    if !crate::direct::valid_token(&token) {
+        return Err("Réponse invalide du serveur.".into());
+    }
+    let mut config = config_for(&ip.to_string());
+    if let Some(port) = reply["port"].as_u64().and_then(|p| u16::try_from(p).ok()) {
+        config.port = port;
+    }
+    super::direct::call_with_token(super::ssh::runtime(), &config, &token, "GET", "etat", None)?;
+    if let Some(known) = super::list()
+        .connections
+        .into_iter()
+        .find(|c| c.kind == Kind::Direct && c.host == config.host && c.port == config.port)
+    {
+        config.id = known.id;
+        config.name = known.name;
+        config.kind_choice = known.kind_choice;
+    } else {
+        let given = reply["name"].as_str().unwrap_or_default();
+        config.name = super::clean_name(given, &config.host);
+    }
+    let saved = super::save(
+        config,
+        NewSecrets {
+            token: Some(token),
+            password: None,
+            key: None,
+            passphrase: None,
+        },
+    )?;
+    super::set_active(Some(&saved.id))?;
+    super::mark_ok(&saved.id);
+    Ok((saved, reply))
+}
+
+/// Resolves a host to an address of the local network only.
+trait LocalAddress {
+    fn to_socket_addrs_local(&self) -> Option<IpAddr>;
+}
+
+impl LocalAddress for (&str, u16) {
+    fn to_socket_addrs_local(&self) -> Option<IpAddr> {
+        use std::net::ToSocketAddrs;
+        self.to_socket_addrs()
+            .ok()?
+            .map(|a| a.ip())
+            .find(|ip| crate::direct::local_address(*ip))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

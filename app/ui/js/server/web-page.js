@@ -15,7 +15,8 @@ import { el, errorMessage, formatDate, icon, setLoading, toast } from '../ui.js'
 
 const WAYS = ['public', 'reseau', 'tunnel'];
 
-export function relayWebPage({ onChanged } = {}) {
+/** `withAccount`: offer to send the app's account (not on the server's own page). */
+export function relayWebPage({ onChanged, withAccount = true } = {}) {
     const active = el('input', { type: 'checkbox' });
     const switchRow = el('label', { class: 'setting switch' },
         el('span', { class: 'setting__label', text: t('srv.web.switch') }),
@@ -44,9 +45,9 @@ export function relayWebPage({ onChanged } = {}) {
             el('dt', { text: t('srv.web.address') }), address,
             ...certRow,
             el('dt', { text: t('srv.web.account') }), account),
-        el('label', { class: 'field' }, el('span', { class: 'field__label', text: t('srv.key.passwordLabel') }), password,
+        withAccount && el('label', { class: 'field' }, el('span', { class: 'field__label', text: t('srv.key.passwordLabel') }), password,
             el('span', { class: 'field__help', text: t('srv.web.help') })),
-        el('div', { class: 'row' }, send));
+        withAccount && el('div', { class: 'row' }, send));
     const choice = el('div', { class: 'field' }, el('p', { class: 'field__label', text: t('srv.web.access') }), ways, wayHelp, warning, el('div', { class: 'row' }, apply));
     const root = el('div', { class: 'section__group', hidden: true },
         el('h3', { class: 'section__group-title', text: t('srv.web.title') }),

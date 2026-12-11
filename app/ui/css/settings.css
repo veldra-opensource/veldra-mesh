@@ -212,3 +212,7 @@
 .dest__panel .form--inline { align-items: start; }
 .dest__panel .segmented { flex-wrap: nowrap; justify-content: flex-start; width: max-content; }
 .dest__panel .segmented span { white-space: nowrap; padding-inline: var(--space-3); }
+
+/* Settings › About */
+.about__links { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.about__report { margin: 0; padding: var(--space-3) var(--space-4); overflow-x: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); background-color: var(--color-background); font-size: 0.82rem; white-space: pre-wrap; user-select: all; }

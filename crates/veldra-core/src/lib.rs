@@ -39,6 +39,7 @@ pub mod sources;
 pub mod speed_schedule;
 pub mod vault;
 pub mod web_account;
+pub mod web_seal;
 pub mod wish;
 pub mod work;
 

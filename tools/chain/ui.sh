@@ -32,6 +32,10 @@ export UI_PASSWORD="ui-$RANDOM-$RANDOM"
 e2e 1 web-account testeur "$UI_PASSWORD"
 export UI_URL="http://$(node_ip 1):47821"
 log "Web page: $UI_URL"
+# A second server with no account: its page opens on the first-start wizard.
+start_node 2 -e VELDRA_PAGE_WEB=47821
+e2e 2 wait-ready 180
+export UI_SETUP_URL="http://$(node_ip 2):47821"
 
 rm -rf "$UI_OUT"
 if (cd "$UI_DIR" && npx playwright test); then

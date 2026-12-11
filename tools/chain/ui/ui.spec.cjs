@@ -174,6 +174,18 @@ test('visual: every main page, light and dark, wide and narrow', async ({ page }
         }
     });
 
+    await test.step('Settings › This server, tab by tab', async () => {
+        await page.click('a.settings-nav__link[data-target="s-ce-serveur"]');
+        const tabs = page.locator('#s-ce-serveur .srv-tab');
+        await expect(tabs.first()).toBeVisible();
+        for (const tab of await tabs.evaluateAll((list) => list.map((b) => b.dataset.tab))) {
+            await page.click(`#s-ce-serveur .srv-tab[data-tab="${tab}"]`);
+            await page.waitForTimeout(700);
+            await shot(page, `ce-serveur-${tab}`);
+        }
+        await page.click('#s-ce-serveur .srv-tab[data-tab="vue"]');
+    });
+
     await test.step('light theme', async () => {
         await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
         for (const view of ['accueil', 'catalogue', 'reglages']) {
@@ -244,5 +256,22 @@ test('sign in, search, listing, language', async ({ page }) => {
         await shot(page, '4-anglais');
     });
 
+    expect(errors, 'script errors in the console').toEqual([]);
+});
+
+// A server without an account: its page opens on the first-start wizard
+// (nothing is created: the account step is only looked at).
+test('first start on the web page', async ({ page }) => {
+    test.skip(!process.env.UI_SETUP_URL, 'no second server');
+    const errors = watchErrors(page);
+    await page.goto(process.env.UI_SETUP_URL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    const wizard = page.locator('.web-setup');
+    await expect(wizard).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(1000);
+    for (const way of ['create', 'restore', 'link']) {
+        await wizard.locator(`input[name="web-setup-way"][value="${way}"]`).check({ force: true });
+        await page.waitForTimeout(300);
+        await shot(page, `premier-demarrage-${way}`);
+    }
     expect(errors, 'script errors in the console').toEqual([]);
 });

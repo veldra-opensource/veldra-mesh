@@ -329,9 +329,7 @@ pub fn command(name: &str) -> std::io::Result<()> {
         "relais-compte" => {
             let mut raw = Vec::new();
             std::io::stdin().take(64 * 1024).read_to_end(&mut raw)?;
-            let account = serde_json::from_slice(&raw)
-                .map_err(|e| std::io::Error::other(format!("compte illisible : {e}")))?;
-            crate::web_page::set_account(&account).map_err(std::io::Error::other)?;
+            crate::web_page::account_from_app(&raw).map_err(std::io::Error::other)?;
             println!("OK");
             Ok(())
         }
