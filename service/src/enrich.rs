@@ -15,7 +15,7 @@ use std::time::Duration;
 use futures::StreamExt;
 use tokio::sync::Notify;
 use veldra_core::complement::{Complement, ComplementBody, COMPLEMENT_VERSION};
-use veldra_core::listing::{ListingBody, MAX_DESCRIPTION, MAX_TAG, MAX_TAGS, MAX_TITLE};
+use veldra_core::listing::{Category, ListingBody, MAX_DESCRIPTION, MAX_TAG, MAX_TAGS, MAX_TITLE};
 use veldra_core::Identity;
 
 use crate::catalogue::{source_key, Catalogue, Todo};
@@ -35,7 +35,8 @@ const RETRY_SOON: Duration = Duration::from_secs(120);
 /// Search version: when it changes, all listings without
 /// info are searched again.
 /// 5: namesakes told apart (seasons, date), names better parsed.
-const ALGO_VERSION: u32 = 5;
+/// 6: anime episodes counted from the first one ("One.Piece.E1175").
+const ALGO_VERSION: u32 = 6;
 /// Version from which an already completed folder listing is
 /// no longer rechecked: 5 does not change the unique results already found.
 const RECHECK_VERSION: u32 = 4;
@@ -169,6 +170,7 @@ async fn enrich_listings(
                     // listing, passed on as is to peers.
                     let mut body = listing.body.clone();
                     apply(&mut body, &found);
+                    refile_folder_episode(&mut body, raw_of(&listing.body), &found);
                     if let Ok(signed) = body.sign(key) {
                         let _ = cat.insert(&signed, &origin);
                     }
@@ -226,6 +228,31 @@ async fn recheck_folders(
             }
             cat.mark_tried(&source, now(), ALGO_VERSION)?;
         }
+    }
+}
+
+fn raw_of(b: &ListingBody) -> &str {
+    b.details.get("torrent").unwrap_or(&b.title)
+}
+
+/// A .torrent folder listing filed as a movie by an older name parser
+/// ("One.Piece.E1175" read as the movie "One Piece E1175") that TMDB
+/// recognizes as a series: filed under series, with the title of today's
+/// parser. Listings published by hand keep their category and title.
+fn refile_folder_episode(body: &mut ListingBody, raw: &str, found: &Found) {
+    if found.kind != "tv"
+        || body.category != Category::Film
+        || !body.external_ids.contains_key("dossier")
+    {
+        return;
+    }
+    let r = crate::release_name::parse(raw);
+    if !r.series {
+        return;
+    }
+    body.category = Category::Series;
+    if !r.title.is_empty() {
+        body.title = clip(&r.title, 200);
     }
 }
 
@@ -368,6 +395,51 @@ mod tests {
         assert_eq!(body.external_ids["tmdb"], "42");
         // The source key (first identifier) does not change.
         assert_eq!(body.external_ids.keys().next().cloned(), first_id);
+    }
+
+    #[test]
+    fn folder_episode_refiled_as_series() {
+        let raw = "One.Piece.E1175.VOSTFR.1080p.WEBRiP.x265-KAF.mkv";
+        let folder = |category| ListingBody {
+            version: veldra_core::listing::FORMAT_VERSION,
+            category,
+            title: "One Piece E1175".into(),
+            year: None,
+            description: String::new(),
+            tags: vec!["dossier".into()],
+            details: [("torrent".to_owned(), raw.to_owned())].into(),
+            external_ids: [("dossier".to_owned(), "a".repeat(40))].into(),
+            size_bytes: 1,
+            magnet: None,
+            image_hex: None,
+            licence: String::new(),
+            publisher: String::new(),
+            publisher_name: String::new(),
+            published_at: 1,
+        };
+        let tv = Found {
+            id: 37854,
+            kind: "tv",
+            ..Found::default()
+        };
+        let mut body = folder(Category::Film);
+        refile_folder_episode(&mut body, raw_of(&folder(Category::Film)), &tv);
+        assert_eq!(
+            (body.category, body.title.as_str()),
+            (Category::Series, "One Piece")
+        );
+        // A movie found, or a listing published by hand: unchanged.
+        let movie = Found {
+            kind: "movie",
+            ..tv.clone()
+        };
+        let mut body = folder(Category::Film);
+        refile_folder_episode(&mut body, raw, &movie);
+        assert_eq!(body.category, Category::Film);
+        let mut by_hand = folder(Category::Film);
+        by_hand.external_ids.clear();
+        refile_folder_episode(&mut by_hand, raw, &tv);
+        assert_eq!(by_hand.title, "One Piece E1175");
     }
 
     #[test]
