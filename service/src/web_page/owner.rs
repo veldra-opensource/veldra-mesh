@@ -162,7 +162,7 @@ pub fn start_keeper() {
             loop {
                 if let Some(o) = load() {
                     if let Some(identity) = o.identity() {
-                        if round % 6 == 0 {
+                        if round.is_multiple_of(6) {
                             let normalized = veldra_core::pseudo::normalize(&o.pseudo);
                             let _ = NetworkRegistry.reserve(&normalized, &identity);
                         }
