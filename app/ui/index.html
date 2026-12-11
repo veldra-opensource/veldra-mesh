@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="css/scan.css">
     <link rel="stylesheet" href="css/calendar.css">
     <link rel="stylesheet" href="css/desktop-apps.css">
+    <link rel="stylesheet" href="css/dashboard.css">
     <link rel="stylesheet" href="css/tools.css">
     <link rel="stylesheet" href="css/shop.css">
     <link rel="stylesheet" href="css/downloads-media.css">
@@ -275,10 +276,12 @@
 
         <main class="content" id="content">
             <section class="view home" data-view="accueil">
+                <div class="dash" data-dash hidden></div>
                 <div class="os" data-os>
                     <canvas class="os__live" data-os-live aria-hidden="true" hidden></canvas>
                     <div class="os__desktop" data-os-desktop>
                         <div class="os__icons" data-os-icons></div>
+                        <div class="os-back"><svg class="icon icon--sm"><use href="#i-grid"/></svg><span data-i18n="dash.desktop">Bureau</span><button class="btn btn--primary btn--sm os-back__btn" type="button" data-os-back><svg class="icon icon--sm"><use href="#i-home"/></svg><span data-i18n="dash.backHome">Retour à l'accueil</span></button></div>
                         <div class="os-clock" data-os-clock>
                             <span class="os-clock__time" data-os-time></span>
                             <span class="os-clock__date" data-os-date></span>
