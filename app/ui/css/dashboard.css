@@ -106,9 +106,14 @@
     .dash-apps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-/* Way back to the dashboard, at the top of the desktop. */
+/* Way back to the dashboard, at the top of the desktop, in a band of its
+   own: icons, clock and windows (maximized ones too) start below it. */
+.os { --os-back-band: 52px; }
+.os__icons { top: calc(var(--space-4) + var(--os-back-band)); }
+.os__windows { top: var(--os-back-band); }
+.os-clock { top: calc(var(--space-6) + var(--os-back-band)); }
 .os-back {
-    position: absolute; top: var(--space-3); left: 50%; z-index: 9000; translate: -50% 0;
+    position: absolute; top: var(--space-2); left: 50%; z-index: 9000; translate: -50% 0;
     display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
     border-radius: var(--radius-full); color: var(--os-text); font-size: 0.88rem; white-space: nowrap;
     background: var(--os-glass); backdrop-filter: blur(14px);
