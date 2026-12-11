@@ -186,4 +186,149 @@ export const articles = [
             { p: "En ajoutant un partage, vous en êtes responsable : ne partagez que ce que vous avez le droit de diffuser." },
         ],
     },
+    {
+        id: 'securite',
+        icon: 'shield',
+        title: "Comment Veldra Mesh vous protège",
+        summary: "Compte, fiches signées, anti-spam, chiffrement, mises à jour : toutes les protections, en clair.",
+        blocks: [
+            { p: "Veldra Mesh n'a **aucun serveur central** : personne ne peut fermer le réseau, mais personne ne le surveille non plus. Chaque PC se protège donc lui-même, avec des règles écrites dans le code (open source, donc vérifiables par tous). Ce guide les passe toutes en revue." },
+            { go: "Ouvrir Réglages › Confidentialité", view: 'reglages', page: 's-confidentialite' },
+
+            { h: "Votre compte" },
+            { list: [
+                "Votre identité est une **clé Ed25519** créée sur votre PC. Le pseudo n'est qu'une étiquette, toujours montré avec une courte empreinte (comme `alice·40DF`) que personne ne peut copier.",
+                "La clé privée est **chiffrée par votre mot de passe** (Argon2id puis XChaCha20-Poly1305) et ne quitte jamais votre PC. Un mot de passe oublié ne se récupère pas : pensez à la **sauvegarde chiffrée** du compte (Réglages › Compte).",
+                "Les pseudos **sosies** (`Alice`, `Al1ce`, `аlice` en cyrillique…) sont refusés parmi les comptes de ce PC ; l'empreinte, elle, distingue toujours deux personnes.",
+                "« Se souvenir de moi » range la clé dans le **trousseau sécurisé** du système, jamais dans un fichier. Les clés d'API (TMDB…) aussi.",
+                "Aucun historique : ni recherches, ni fiches consultées. Aucune statistique d'usage n'est envoyée.",
+            ] },
+
+            { h: "Des fiches signées, impossibles à falsifier" },
+            { list: [
+                "Chaque fiche du catalogue est **signée** par la clé de son partageur. Une fiche modifiée en route, ou signée par quelqu'un d'autre, est **refusée**.",
+                "Une fiche datée de plus de 24 h dans le futur est refusée (elle ne peut pas rester en tête du catalogue).",
+                "Les avis, les propositions de sources, les messages du chat et les lettres au créateur sont signés de la même façon.",
+            ] },
+
+            { h: "Contre le spam" },
+            { list: [
+                "**Quota par partageur** : 2 000 fiches au plus (500 par jour) pour une clé neuve. Pour publier plus, le PC doit payer un **tampon de preuve de travail** (un calcul long, fait une seule fois) : une armée de faux comptes coûte cher.",
+                "**Messages privés** : chacun porte une petite preuve de travail, et des quotas par expéditeur et par destinataire limitent le courrier en masse. Même chose pour les messages des fiches.",
+                "**Recherches chez les autres** : 10 par minute par demandeur, 120 en tout ; au-delà, la réponse est refusée.",
+                "La place réservée aux fiches des autres est plafonnée : les moins ouvertes sont oubliées en premier, jamais vos sources ni vos partages.",
+                "Une source proposée par un autre utilisateur n'est **jamais ajoutée seule** : il faut cliquer. Seules les adresses https d'un site public, sans clé personnelle, peuvent être proposées.",
+            ] },
+
+            { h: "Ce qui est chiffré (et ce qui ne l'est pas)" },
+            { table: [
+                ["Échange", "Chiffré ?", "Détail"],
+                ["Messages privés", "**Oui, de bout en bout**", "Seul le destinataire peut les lire, pas les PC qui les transportent. Les pièces jointes sont chiffrées avec, et les photos perdent leurs métadonnées (lieu…)."],
+                ["Chat et salons des fiches", "Oui, entre les PC", "Signés et scellés pendant le voyage, mais un salon est **public** : tout utilisateur connecté peut le lire."],
+                ["Échange des fiches entre Veldra", "Oui (Iroh, QUIC)", "Les anciennes versions passent encore en HTTP simple : les fiches y restent signées, donc infalsifiables."],
+                ["Pilotage d'un relais (serveur, NAS)", "Oui (SSH)", "Voir le guide « Installer un relais avec Docker »."],
+                ["Affiches et résumés (TMDB…)", "Oui (HTTPS)", ""],
+                ["Téléchargement des torrents", "**Non**", "Comme dans tout client torrent, votre adresse IP est visible des pairs. Pour la cacher : **Réglages › VPN**."],
+                ["DHT (annuaire BitTorrent)", "Non", "Standard BitTorrent, public par nature."],
+            ] },
+            { go: "Ouvrir Réglages › VPN", view: 'reglages', page: 's-vpn' },
+
+            { h: "Votre PC reste fermé" },
+            { list: [
+                "L'application parle au service de Veldra Mesh seulement **sur ce PC** (`127.0.0.1`), avec une clé secrète.",
+                "Torznab (Prowlarr) n'accepte que le **réseau local**, avec sa propre clé qui ne donne accès qu'à la recherche.",
+                "L'ouverture automatique de la box (UPnP) est **coupée par défaut**.",
+                "Les **torrents privés** (ceux d'un tracker privé, avec votre clé personnelle) ne sont **jamais** partagés ni publiés au catalogue : Veldra Mesh les refuse, pour ne pas faire fuiter votre clé ni vous faire bannir.",
+            ] },
+
+            { h: "Des mises à jour vérifiées" },
+            { list: [
+                "Chaque version est construite sur GitHub, jamais sur un PC, de façon **reproductible** : n'importe qui peut la refaire et obtenir les mêmes octets.",
+                "Sa liste de fichiers est **signée** (Ed25519) après l'accord manuel du créateur. Votre PC vérifie la signature, le numéro (aucun retour en arrière) et l'empreinte SHA-256 de chaque fichier avant d'installer.",
+                "Si GitHub ne répond plus, les autres Veldra prennent le relais, avec exactement les mêmes vérifications.",
+                "Une nouvelle version **attend votre clic** sur **Installer**, sauf si vous avez choisi l'installation automatique.",
+            ] },
+            { go: "Ouvrir Réglages › Mises à jour", view: 'reglages', page: 's-maj' },
+
+            { h: "Le code est contrôlé en continu" },
+            { p: "Chaque modification passe par des contrôles automatiques avant de pouvoir sortir : failles connues des dépendances, analyse du code (CodeQL), image Docker du serveur, et **fuzzing** (des millions d'entrées piégées envoyées aux fonctions qui lisent le réseau). Puis toute la chaîne de tests sur une machine Windows et Linux, interface comprise." },
+            { tip: "Vous pensez avoir trouvé une faille ? Ne la décrivez pas dans un message public : utilisez **Report a vulnerability** sur la page GitHub de Veldra Mesh (signalement privé)." },
+        ],
+    },
+    {
+        id: 'pieges',
+        icon: 'alert',
+        title: "Éviter les faux fichiers et les virus",
+        summary: "Alerte sur les programmes cachés, partageurs masqués, torrents morts : ce que Veldra Mesh fait pour vous.",
+        blocks: [
+            { p: "Sur un réseau ouvert, n'importe qui peut publier. Veldra Mesh **n'ouvre jamais** un fichier téléchargé, mais il repère les pièges les plus courants et vous laisse écarter ceux qui les publient." },
+
+            { h: "Alerte : un programme dans un film" },
+            { p: "Un film ou une série qui contient un `.exe`, un `.scr`, un raccourci `.lnk` ou un script est presque toujours un piège. Dès que la liste des fichiers d'un torrent est connue, Veldra Mesh la regarde :" },
+            { list: [
+                "Hors des catégories **Logiciel** et **Jeu**, un programme déclenche une **alerte**, dans Téléchargements et sur la fiche. Les formes déguisées sont reconnues aussi (`film.mp4.exe`, noms Windows piégés).",
+                "Le téléchargement est **mis en pause une fois**, comme si vous aviez cliqué sur Pause. Si vous le relancez, Veldra Mesh n'y touche plus. Réglage : **Réglages › Téléchargements**.",
+                "Avant même de télécharger, le bouton **Vérifier les fichiers** d'une fiche donne la liste et la même analyse (rien n'est téléchargé, seule la liste est demandée aux pairs).",
+            ] },
+            { warn: "Un jeu ou un logiciel contient forcément des programmes : l'alerte ne s'applique pas à eux. Ne lancez un programme que s'il vient d'un partageur en qui vous avez confiance." },
+
+            { h: "Écarter un partageur" },
+            { list: [
+                "Sur une fiche : **Masquer tout de…**. Tout ce que cette clé a publié disparaît de votre catalogue, n'est plus transmis aux autres et n'est plus accepté. Le masque vise la **clé**, pas le pseudo (que n'importe qui peut reprendre). Il reste sur votre PC.",
+                "Dans le chat et les messages privés : **Bloquer** une personne cache ses messages.",
+                "La liste des partageurs masqués est dans **Réglages › Catalogue**, où vous pouvez les rétablir.",
+            ] },
+            { go: "Ouvrir Réglages › Catalogue", view: 'reglages', page: 's-catalogue' },
+
+            { h: "Les avis des autres" },
+            { p: "Chaque fiche peut recevoir une note et un avis signés. Les partageurs dont les fiches sont mal notées sont rangés en bas du catalogue, ou cachés si vous le demandez. Tout est expliqué dans le guide « Avis et confiance des partageurs »." },
+
+            { h: "Torrents sans source masqués" },
+            { p: "Toutes les 10 minutes, votre PC vérifie sur le réseau que des torrents du catalogue ont bien des sources. Une fiche dont les vérifications ne trouvent **aucune source** est retirée du catalogue, même si un autre utilisateur l'avait vue en ligne peu avant : un faux « vivant » ne suffit plus à la réafficher, il déclenche juste une nouvelle vérification. Elle revient dès qu'une source réapparaît. Les fiches d'Archive.org et les vôtres ne sont jamais masquées." },
+
+            { h: "En préparation : 6 protections contre les virus" },
+            { warn: "Pas encore dans l'application. Ces protections sont en cours de conception et arriveront dans une prochaine mise à jour." },
+            { list: [
+                "**Empreinte connue** : comparer l'empreinte de chaque fichier aux bases de virus connus (seule l'empreinte part, jamais le fichier).",
+                "**Analyse à la fin du téléchargement** par l'antivirus du PC (Windows Defender, ClamAV sous Linux).",
+                "**Signature de l'éditeur** des programmes Windows (Authenticode).",
+                "**Indices de piège** : archive à mot de passe, programme minuscule dans un torrent énorme, double extension, raccourci, installeur dans un film.",
+                "**Signaler un virus** : un bouton qui fait vite tomber la fiche quand plusieurs personnes le confirment.",
+                "**Ancienneté** : un fichier partagé depuis longtemps par beaucoup de monde sans signalement est plus sûr qu'un fichier tout neuf.",
+            ] },
+        ],
+    },
+    {
+        id: 'confiance',
+        icon: 'users',
+        title: "Avis et confiance des partageurs",
+        summary: "Comment la note d'un partageur est calculée sur votre PC, à partir des avis laissés sur ses fiches.",
+        blocks: [
+            { p: "On ne note jamais une personne directement : on note ses **fiches**. Votre PC rassemble les avis signés laissés sur les fiches de chaque partageur et en tire son niveau de confiance. Le calcul est fait **chez vous**, sans serveur, et refait après chaque échange avec les autres Veldra." },
+
+            { h: "Qui compte, et combien" },
+            { list: [
+                "**Vos propres avis** comptent le plus.",
+                "Puis ceux des partageurs **en qui vous avez confiance** (ceux dont vous avez bien noté une fiche).",
+                "Puis les comptes qui ont payé un **tampon de preuve de travail**, puis ceux qui donnent des avis depuis plus de deux semaines.",
+                "Un compte **tout neuf** pèse peu. Un partageur sans avis part de zéro.",
+            ] },
+
+            { h: "Contre les faux comptes" },
+            { list: [
+                "Chaque auteur n'a **qu'une voix** par partageur (la moyenne de ses notes sur ses fiches).",
+                "Le poids total de chaque sorte d'auteur est **plafonné** : tous les comptes neufs réunis ne pèsent pas plus qu'un seul auteur de confiance.",
+                "Republier le torrent de quelqu'un d'autre ne vole ni ses avis ni sa confiance : un avis sur un torrent publié par plusieurs personnes ne compte pour personne.",
+                "Les partageurs que vous avez masqués ne comptent pas : leurs fiches et leurs avis ont déjà quitté votre PC. Vos masques restent privés, seules les notes circulent.",
+            ] },
+
+            { h: "Ce que vous voyez" },
+            { list: [
+                "Un badge sur les cartes du catalogue et une ligne dans la fiche quand un partageur est **douteux** ou signalé pour des **pièges**.",
+                "Les fiches des partageurs mal notés sont toujours rangées **en bas** du catalogue. Dans **Réglages › Catalogue**, vous choisissez de cacher ceux signalés comme pièges, les douteux aussi, ou rien.",
+            ] },
+            { go: "Ouvrir Réglages › Catalogue", view: 'reglages', page: 's-catalogue' },
+            { tip: "Laisser un avis honnête sur ce que vous téléchargez, bon ou mauvais, protège tout le réseau." },
+        ],
+    },
 ];

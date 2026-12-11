@@ -7,6 +7,10 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+### Nouveautés · New
+- 🇫🇷 Wiki : trois guides sur la sécurité, « Comment Veldra Mesh vous protège » (compte, fiches signées, anti-spam, ce qui est chiffré ou non, mises à jour vérifiées), « Éviter les faux fichiers et les virus » et « Avis et confiance des partageurs ».
+- 🇬🇧 Wiki: three security guides, "How Veldra Mesh protects you" (account, signed listings, anti-spam, what is and is not encrypted, verified updates), "Avoid fake files and viruses" and "Reviews and sharer trust".
+
 ### Corrections · Fixes
 - 🇫🇷 Torznab : Prowlarr accepte maintenant Veldra Mesh comme indexeur ; une recherche sans mot renvoie les dernières fiches, comme un flux RSS (#209).
 - 🇬🇧 Torznab: Prowlarr now accepts Veldra Mesh as an indexer; a search with no words returns the latest listings, like an RSS feed (#209).
