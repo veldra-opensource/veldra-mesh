@@ -62,8 +62,10 @@ impl Answer {
         matches!(self, Self::Known { bad: true, .. })
     }
 
+    /// Known and flagged by no engine: one or two detections are below the
+    /// block threshold but still give "prudence", never "verifie".
     pub fn is_known_clean(&self) -> bool {
-        matches!(self, Self::Known { bad: false, .. })
+        matches!(self, Self::Known { bad: false, malicious: None | Some(0), .. })
     }
 }
 
@@ -245,6 +247,8 @@ mod tests {
         // Two engines alone: a warning, not a block.
         let two = json!({"data": {"attributes": {"last_analysis_stats": {"malicious": 2, "undetected": 70}}}});
         assert!(!read_virustotal(&two).is_bad());
+        assert!(!read_virustotal(&two).is_known_clean());
+        assert!(read_virustotal(&clean).is_known_clean());
     }
 
     #[test]
