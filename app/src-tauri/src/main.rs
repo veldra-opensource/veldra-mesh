@@ -222,6 +222,7 @@ fn main() {
             proxy::torrents_health,
             proxy::torrent_add,
             proxy::torrent_contents,
+            proxy::protection_status,
             proxy::torrent_action,
             proxy::torrent_seed_time,
             proxy::subtitles_search,

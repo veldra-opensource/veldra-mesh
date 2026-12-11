@@ -1032,10 +1032,24 @@ fn route(request: &mut Request, s: &Services) -> Reply {
             #[derive(Deserialize)]
             struct Contents {
                 magnet: String,
+                /// Listing asked about: its category and announced size
+                /// feed the trap hints (#212).
+                #[serde(default)]
+                fiche: Option<String>,
             }
             let asked: Contents = body(request)?;
-            to_json(s.engine.torrent_contents(asked.magnet.trim()))
+            let listing = match asked.fiche.as_deref() {
+                Some(id) => s.readers.get().category_and_size(id).map_err(internal)?,
+                None => None,
+            };
+            let (category, size) = listing.map_or((None, None), |(c, z)| (Some(c), Some(z)));
+            to_json(
+                s.engine
+                    .torrent_contents(asked.magnet.trim(), (category.as_deref(), size)),
+            )
         }
+        // Settings › Protection: antivirus found on this PC (#212).
+        (Method::Get, ["v1", "protection"]) => to_json(crate::protection::status()),
         // Trackers added by hand (#62): downloads and shares.
         (Method::Get, ["v1", "torrents", id, "trackers"]) => {
             check_hash(id)?;

@@ -43,6 +43,7 @@
     <link rel="stylesheet" href="css/my-stats.css">
     <link rel="stylesheet" href="css/listing-copies.css">
     <link rel="stylesheet" href="css/library.css">
+    <link rel="stylesheet" href="css/protection.css">
     <script type="module" src="js/app.js"></script>
 </head>
 <body>
@@ -623,6 +624,7 @@
                         <a class="settings-nav__link" href="#reglages" data-target="s-affichage"><svg class="icon icon--sm"><use href="#i-view-large"/></svg><span data-i18n="set.display">Affichage</span></a>
                         <a class="settings-nav__link" href="#reglages" data-target="s-langue"><svg class="icon icon--sm"><use href="#i-globe"/></svg><span data-i18n="region.tab">Région et langue</span></a>
                         <a class="settings-nav__link" href="#reglages" data-target="s-telechargements"><svg class="icon icon--sm"><use href="#i-download"/></svg><span data-i18n="nav.downloads">Téléchargements</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-protection"><svg class="icon icon--sm"><use href="#i-shield"/></svg><span data-i18n="avs.nav">Protection</span></a>
                         <a class="settings-nav__link" href="#reglages" data-target="s-reseau"><svg class="icon icon--sm"><use href="#i-network"/></svg><span data-i18n="set.network">Réseau</span></a>
                         <a class="settings-nav__link" href="#reglages" data-target="s-vpn"><svg class="icon icon--sm"><use href="#i-shield"/></svg><span data-i18n="vpn.title">VPN</span></a>
                         <a class="settings-nav__link" href="#reglages" data-target="s-serveur"><svg class="icon icon--sm"><use href="#i-server"/></svg><span data-i18n="srv.title">Serveur</span></a>
@@ -963,6 +965,58 @@
                             </label>
                             <p class="field__help" data-i18n="set.queueHelp">Les téléchargements suivants attendent leur tour ; un téléchargement bloqué depuis longtemps ne compte pas. Quand la place libre passe sous la réserve, les téléchargements se mettent en attente et reprennent tout seuls.</p>
                             <p class="muted" data-engine-use></p>
+                        </section>
+
+                        <section class="card section av-settings" id="s-protection" data-av-settings>
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="avs.title">Protection contre les virus</h2>
+                                <p class="section__text" data-i18n="avs.text">Veldra Mesh vérifie les programmes et les archives d'un téléchargement (jeux, logiciels, et tout programme caché dans un film) avant de le marquer prêt. Seules les empreintes SHA-256 quittent ce PC, jamais vos fichiers.</p>
+                            </div>
+                            <div class="section__group">
+                                <h3 class="section__group-title" data-i18n="avs.lookupTitle">1. Empreintes connues</h3>
+                                <label class="setting switch">
+                                    <span class="setting__label" data-i18n="avs.lookup">Comparer les empreintes avec VirusTotal, MalwareBazaar et les listes de logiciels officiels</span>
+                                    <span class="setting__help" data-i18n="avs.lookupHelp">Un fichier connu comme virus est bloqué ; un fichier propre et déjà connu est marqué « Vérifié ». Les listes de logiciels officiels (NSRL, via CIRCL) ne demandent pas de clé.</span>
+                                    <input class="setting__control" type="checkbox" data-av-option="lookup">
+                                </label>
+                                <p class="alert alert--info av-own-key" data-i18n="avs.ownKey">C'est à vous d'apporter vos clés : Veldra Mesh est un logiciel libre et n'en fournit aucune. Les clés VirusTotal et abuse.ch sont gratuites, personnelles, et restent dans le trousseau de ce PC. Sans clé, seules les listes de logiciels officiels sont consultées.</p>
+                                <div class="av-keys" data-av-keys></div>
+                            </div>
+                            <div class="section__group">
+                                <h3 class="section__group-title" data-i18n="avs.localTitle">2. Analyse à la fin du téléchargement</h3>
+                                <p class="av-engine" data-av-engine></p>
+                                <label class="setting switch">
+                                    <span class="setting__label" data-i18n="avs.local">Analyser avec l'antivirus du PC avant de marquer « Prêt »</span>
+                                    <span class="setting__help" data-i18n="avs.localHelp">Microsoft Defender sous Windows, ClamAV sous Linux. Les programmes et les archives seulement. Si une menace est trouvée, le téléchargement est mis en pause et ne peut plus être ouvert.</span>
+                                    <input class="setting__control" type="checkbox" data-av-option="local_scan">
+                                </label>
+                            </div>
+                            <div class="section__group">
+                                <h3 class="section__group-title" data-i18n="avs.hintsTitle">3 et 4. Signature et indices de piège</h3>
+                                <label class="setting switch">
+                                    <span class="setting__label" data-i18n="avs.signature">Vérifier la signature des programmes Windows (Authenticode)</span>
+                                    <span class="setting__help" data-i18n="avs.signatureHelp">Un programme sans signature n'est pas forcément un virus, mais un jeu « cracké » n'est jamais signé par son éditeur : c'est un indice.</span>
+                                    <input class="setting__control" type="checkbox" data-av-option="signature">
+                                </label>
+                                <label class="setting switch">
+                                    <span class="setting__label" data-i18n="avs.traps">Repérer les pièges</span>
+                                    <span class="setting__help" data-i18n="avs.trapsHelp">Archive à mot de passe donné dans un .txt, programme minuscule dans un torrent annoncé énorme, double extension (.mp4.exe), raccourci .lnk, installeur dans un film.</span>
+                                    <input class="setting__control" type="checkbox" data-av-option="traps">
+                                </label>
+                            </div>
+                            <div class="section__group">
+                                <h3 class="section__group-title" data-i18n="avs.ageTitle">5 et 6. Partageur et ancienneté</h3>
+                                <label class="field">
+                                    <span class="field__label" data-i18n="avs.fresh">Mettre en garde si une fiche a moins de</span>
+                                    <select class="input select" data-av-option="new_warning_days">
+                                        <option value="0" data-i18n="avs.fresh0">Jamais</option>
+                                        <option value="3" data-i18n="avs.fresh3">3 jours</option>
+                                        <option value="7" data-i18n="avs.fresh7">7 jours</option>
+                                        <option value="30" data-i18n="avs.fresh30">30 jours</option>
+                                    </select>
+                                    <span class="field__help" data-i18n="avs.freshHelp">Un fichier partagé depuis longtemps par beaucoup de monde sans problème est plus fiable qu'un fichier tout neuf. La réputation des partageurs se règle dans Catalogue › Partageurs mal notés.</span>
+                                </label>
+                            </div>
                         </section>
 
                         <section class="card section" id="s-reseau">

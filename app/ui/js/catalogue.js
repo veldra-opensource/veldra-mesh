@@ -15,6 +15,7 @@ import { downloadButton } from './destination.js';
 import { locale, t } from './i18n.js';
 import { bindDialog, debounce, el, errorMessage, formatBytes, formatDate, icon, toast } from './ui.js';
 import { executablesCheck } from './listing-executables.js';
+import { listingSafety } from './protection.js';
 import { healthWithRecheck } from './listing-recheck.js';
 import { genreTags, healthPill, nfoBlock, publisherBlock, variantTags } from './listing-parts.js';
 import { followButton } from './channels.js';
@@ -675,7 +676,11 @@ function listingView(f) {
 
     const download = downloadButton(f);
 
-    const exeCheck = executablesCheck(f);
+    let right = null;
+    const safety = listingSafety(f, {
+        onSharer: () => right?.querySelector('.fp-publisher')?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+    });
+    const exeCheck = executablesCheck(f, { onReady: (r) => safety.contents(r) });
 
     const trailer = ['film', 'serie'].includes(f.category) && el('button', {
         class: 'btn btn--ghost btn--block', type: 'button',
@@ -716,6 +721,7 @@ function listingView(f) {
 
     const center = el('div', { class: 'fb-col fb-col--center' },
         listingCopies(f),
+        safety.card,
         exeCheck.result,
         box(null, f.description && el('p', { class: 'listing__desc', text: f.description }), genreTags(f),
             f.tags?.length > 0 && el('div', { class: 'listing__tags' }, f.tags.map((tag) => el('span', { class: 'badge badge--muted', text: tag })))),
@@ -723,7 +729,7 @@ function listingView(f) {
         box([icon('info', 'icon--sm'), t('listing.nfo')], nfoBlock(f)),
         listingChat(f));
 
-    const right = el('div', { class: 'fb-col fb-col--right' },
+    right = el('div', { class: 'fb-col fb-col--right' },
         box(null, healthWithRecheck(f)),
         box(t('listing.publisher'), publisherBlock(f, el('div', { class: 'channel-follow__group' }, followButton(f), maskButton(f)))),
         box(t('listing.reviews'), listingReviews(f, { titled: false })));

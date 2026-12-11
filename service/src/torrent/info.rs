@@ -44,6 +44,9 @@ pub struct TorrentInfo {
     pub main_file: Option<super::files::MainFile>,
     /// Executables spotted in the torrent (see `executables`).
     pub executables: Option<super::executables::Alert>,
+    /// Virus check at the end of the download (see `protection`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protection: Option<crate::protection::Check>,
     /// Site the pieces are currently coming from (web sources).
     pub web_host: Option<String>,
     /// Share duration chosen (see `duration`). Absent: endless.
@@ -116,6 +119,7 @@ pub fn of(h: &ManagedTorrent, watch: &Watch, listening: bool, now: Instant) -> T
         missing_bytes: watch.missing.get(&id).copied(),
         main_file: super::files::main_file(h, &s.file_progress),
         executables: None,
+        protection: None,
         web_host: None,
         seed: None,
         mutual_aid: None,
@@ -181,6 +185,7 @@ pub fn pending(
         missing_bytes: None,
         main_file: None,
         executables: None,
+        protection: None,
         web_host: None,
         seed: None,
         mutual_aid: None,

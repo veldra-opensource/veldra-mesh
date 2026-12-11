@@ -261,6 +261,8 @@ pub async fn api_key_test(id: String, state: State<'_, AppState>) -> CommandResu
         ApiKey::OpenSubtitles => {
             keycheck::opensubtitles(&client, &read(ApiKey::OpenSubtitles).await?).await
         }
+        ApiKey::VirusTotal => keycheck::virustotal(&client, &read(ApiKey::VirusTotal).await?).await,
+        ApiKey::AbuseCh => keycheck::abusech(&client, &read(ApiKey::AbuseCh).await?).await,
         ApiKey::IgdbClientId | ApiKey::IgdbClientSecret => {
             // Both are required: we say which one is missing.
             let id = read(ApiKey::IgdbClientId)

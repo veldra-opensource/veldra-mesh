@@ -9,6 +9,7 @@ import { api } from './api.js';
 import * as details from './download-details.js';
 import { availabilityLine, problemBox, queueSummary, isSearching, renderHealth, searchingBox } from './download-problems.js';
 import { executablesBox } from './listing-executables.js';
+import { blocksOpening, downloadBadge, downloadSafety } from './protection.js';
 import { playbackLine } from './resume.js';
 import { seedButton, seedLine } from './seed-time.js';
 import { locale, t } from './i18n.js';
@@ -62,9 +63,10 @@ export function initDownloads() {
         }
     }
 
-    function askRemove(item) {
+    /** `files`: "also delete the files" ticked in advance (virus found). */
+    function askRemove(item, { files = false } = {}) {
         removeDialog.querySelector('[data-remove-name]').textContent = item.name;
-        removeDialog.querySelector('[name="files"]').checked = false;
+        removeDialog.querySelector('[name="files"]').checked = files;
         removeDialog.returnValue = '';
         removeDialog.showModal();
         removeDialog.addEventListener('close', () => {
@@ -150,14 +152,15 @@ function row(item, { act, askRemove, health, toggle, refresh }) {
                 title: t('dl.openListing'),
                 onclick: () => openListingOf(item),
             }),
-            el('span', { class: `badge${warn ? ' badge--warning' : ''}`, text: item.problem === 'aucun_pair' ? t('dl.state.attente') : isSearching(item) ? t('dl.state.metadonnees') : stateLabel(item) }),
-            details.mainButton(item),
+            downloadBadge(item) ?? el('span', { class: `badge${warn ? ' badge--warning' : ''}`, text: item.problem === 'aucun_pair' ? t('dl.state.attente') : isSearching(item) ? t('dl.state.metadonnees') : stateLabel(item) }),
+            guardedMainButton(item),
             item.seed && seedButton(item, refresh),
             el('span', { class: 'download__actions' },
                 item.main_file && button('gauge', t('dl.details'), () => toggle(item)),
                 !item.seed && seedButton(item, refresh),
                 details.mainCastButton(item),
-                !['metadonnees', 'erreur', 'disque'].includes(item.state)
+                // A download with a virus is not resumed from here (#212).
+                !['metadonnees', 'erreur', 'disque'].includes(item.state) && item.protection?.verdict !== 'menace'
                     && (paused
                         ? button('play', t('dl.resume'), () => act(item, 'reprendre'))
                         : button('pause', t('dl.pause'), () => act(item, 'pause'))),
@@ -167,11 +170,22 @@ function row(item, { act, askRemove, health, toggle, refresh }) {
         el('div', { class: 'download__meta' }, el('span', { text: `${percent.toLocaleString(locale())} %` }), meta.map((m) => el('span', { text: m }))),
         el('div', { class: 'download__meta' }, availabilityLine(item)),
         seedLine(item, () => act(item, 'reprendre')),
-        !['metadonnees', 'erreur'].includes(item.state) && playbackLine(item, () => details.mainButton(item)?.click(), refresh),
+        !['metadonnees', 'erreur'].includes(item.state) && playbackLine(item, () => { const b = guardedMainButton(item); if (b && !b.disabled) b.click(); }, refresh),
         searchingBox(item),
         problemBox(item, health),
         executablesBox(item.executables),
+        downloadSafety(item, { onRemove: () => askRemove(item, { files: true }) }),
         details.panelFor(item));
+}
+
+/** "Play" / "Open", disabled while the virus check runs or after a threat (#212). */
+function guardedMainButton(item) {
+    const button = details.mainButton(item);
+    if (button && blocksOpening(item)) {
+        button.disabled = true;
+        button.title = t('av.dl.blockedOpen');
+    }
+    return button;
 }
 
 /** The first five active downloads, on the right; the rest in Downloads. */

@@ -36,16 +36,23 @@ pub enum ApiKey {
     GoogleBooks,
     /// Optional: viewer subtitles.
     OpenSubtitles,
+    /// Optional: fingerprints of downloaded programs checked on
+    /// VirusTotal (Settings › Protection). Each user brings their own.
+    VirusTotal,
+    /// Optional: fingerprints checked on MalwareBazaar (abuse.ch key).
+    AbuseCh,
 }
 
 impl ApiKey {
-    pub const ALL: [ApiKey; 6] = [
+    pub const ALL: [ApiKey; 8] = [
         Self::Tmdb,
         Self::AcoustId,
         Self::IgdbClientId,
         Self::IgdbClientSecret,
         Self::GoogleBooks,
         Self::OpenSubtitles,
+        Self::VirusTotal,
+        Self::AbuseCh,
     ];
 
     pub fn id(self) -> &'static str {
@@ -56,6 +63,8 @@ impl ApiKey {
             Self::IgdbClientSecret => "igdb_client_secret",
             Self::GoogleBooks => "google_books",
             Self::OpenSubtitles => "opensubtitles",
+            Self::VirusTotal => "virustotal",
+            Self::AbuseCh => "abusech",
         }
     }
 

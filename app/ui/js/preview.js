@@ -47,6 +47,7 @@ let settings = {
     max_active_downloads: 4,
     disk_reserve_gb: 2,
     pause_executables: true,
+    protection: { lookup: true, local_scan: true, signature: true, traps: true, hide_reported_at: 3, new_warning_days: 7 },
     system_notifications: true,
     start_with_pc: true,
     hide_adult: true,
@@ -185,6 +186,23 @@ const torrents = [
     { id: '6c2e4f5d0a3f8e9c1d2a3f4e5d6c7b8a99887766', name: 'Film.Exemple.2024.1080p', state: 'pause', progress: 0.01, downloaded_bytes: 9 * MB, uploaded_bytes: 0, total_bytes: 1.4 * GB, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: settings.download_dir, peers: 0, peers_seen: 5, seeders: 0, availability: 'aucun', problem: null, missing_bytes: null, executables: { names: ['Film.Exemple.2024.1080p/Codec-Setup.exe', 'Film.Exemple.2024.1080p/Lire le film.lnk'], total: 2, category: 'film', unexpected: true, auto_paused: true } },
     { id: '08ada5a7a6183aae1e09d831df6748d566095a10', name: 'Sintel', state: 'termine', progress: 1, downloaded_bytes: 1.1 * GB, uploaded_bytes: 1.3 * GB, total_bytes: 1.1 * GB, download_bps: 0, upload_bps: 120 * 1024, eta_secs: null, error: null, folder: settings.download_dir, peers: 1, peers_seen: 3, seeders: 0, availability: 'complet', problem: null, missing_bytes: null, seed: { days: 7, until: null, finished_at: Math.floor(Date.now() / 1000) - 2 * 86400, deadline: Math.floor(Date.now() / 1000) + 5 * 86400, ended: false } },
 ];
+
+// Virus checks (#212): a threat, a check running, a verified download.
+const VT_CLEAN = { state: 'connu', malicious: 0, engines: 72, bad: false };
+torrents.push(
+    { id: 'b2'.repeat(20), name: 'Blender 4.3 (x64)', state: 'termine', progress: 1, downloaded_bytes: 340 * MB, uploaded_bytes: 90 * MB, total_bytes: 340 * MB, download_bps: 0, upload_bps: 40 * 1024, eta_secs: null, error: null, folder: settings.download_dir, peers: 1, peers_seen: 4, seeders: 0, availability: 'complet', problem: null, missing_bytes: null,
+        protection: { state: 'fini', verdict: 'verifie', done: 1, total: 1, more_files: 0, traps: [], checked_at: 0, paused: false,
+            files: [{ path: 'Blender/blender-4.3-windows-x64.msi', size: 340 * MB, sha256: 'ab'.repeat(32), virustotal: VT_CLEAN, malwarebazaar: { state: 'inconnu' }, known: { state: 'connu', label: 'Blender', bad: false }, signature: { state: 'signe', by: 'Blender Foundation' } }],
+            antivirus: { engine: 'defender', outcome: { state: 'propre' } } } },
+    { id: 'b5'.repeat(20), name: '0 A.D. — Wildfire Games', state: 'termine', progress: 1, downloaded_bytes: 2.6 * GB, uploaded_bytes: 0, total_bytes: 2.6 * GB, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: settings.download_dir, peers: 0, peers_seen: 2, seeders: 0, availability: 'complet', problem: null, missing_bytes: null,
+        protection: { state: 'analyse', step: 'antivirus', done: 3, total: 12, more_files: 0, traps: [], checked_at: 0, paused: false,
+            files: [{ path: '0ad/0ad.exe', size: 30 * MB, sha256: 'cd'.repeat(32), virustotal: VT_CLEAN, signature: null }] } },
+    { id: 'c3'.repeat(20), name: 'Orbital.Colony.Repack-2026', state: 'pause', progress: 1, downloaded_bytes: 1.1 * GB, uploaded_bytes: 0, total_bytes: 1.1 * GB, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: settings.download_dir, peers: 0, peers_seen: 3, seeders: 0, availability: 'complet', problem: null, missing_bytes: null,
+        protection: { state: 'fini', verdict: 'menace', done: 2, total: 2, more_files: 0, checked_at: 0, paused: true,
+            traps: [{ code: 'archive_mot_de_passe', file: 'Orbital/Data.7z', detail: 'Orbital/LISEZ-MOI.txt' }],
+            files: [{ path: 'Orbital/setup.exe', size: 2 * MB, sha256: 'ef'.repeat(32), virustotal: { state: 'inconnu' }, malwarebazaar: { state: 'sans_cle' }, known: { state: 'inconnu' }, signature: { state: 'non_signe' } }],
+            antivirus: { engine: 'defender', outcome: { state: 'menace', name: 'Trojan:Win32/Wacatac.B!ml', file: 'C:\\Users\\alice\\Téléchargements\\Orbital\\setup.exe' } } } },
+);
 
 function tick() {
     for (const t of torrents) {
@@ -456,6 +474,7 @@ const commands = {
         : { path: s.path, status: 'partage', info_hash: String(i).padStart(40, '0'), total_bytes: (1.1 + i * 0.7) * GB, error: null, wanted: i === 1, info: { year: 1990 + i * 3 }, media: i === 1 ? SHARE_MEDIA : {} })),
 
     torrents_list: () => { tick(); decorate(torrents); return torrents; },
+    protection_status: () => ({ antivirus: 'defender', system: 'windows' }),
     torrents_health: () => ({
         listening: true, port: settings.network.torrent_port, free_bytes: 2.3 * GB, reserve_bytes: settings.disk_reserve_gb * GB,
         disk_low: false, max_active: settings.max_active_downloads, active: 2, queued: 1, waiting_disk: 1,
@@ -482,9 +501,10 @@ const commands = {
         previewExports[`c${magnet}`] ??= Date.now();
         if (Date.now() - previewExports[`c${magnet}`] < 1000) return { state: 'recherche' };
         delete previewExports[`c${magnet}`];
+        if (/b2b2b2/i.test(magnet)) return { state: 'pret', name: 'Blender', files: 4, names: ['Blender/blender-4.3-windows-x64.msi'], total: 1, traps: [] };
         return /setup|exemple/i.test(magnet)
-            ? { state: 'pret', name: 'Exemple', files: 3, names: ['Exemple/Setup.exe'], total: 1 }
-            : { state: 'pret', name: 'Film', files: 2, names: [], total: 0 };
+            ? { state: 'pret', name: 'Exemple', files: 3, names: ['Exemple/Setup.exe'], total: 1, traps: [{ code: 'archive_mot_de_passe', file: 'Exemple/Suite.Pro.7z', detail: 'Exemple/PASSWORD.txt' }, { code: 'double_extension', file: 'Exemple/Activation.pdf.exe' }] }
+            : { state: 'pret', name: 'Film', files: 2, names: [], total: 0, traps: [] };
     },
     subtitles_search: ({ query, lang }) => {
         if (!keys.opensubtitles) throw 'no_key';
@@ -655,7 +675,7 @@ const commands = {
     update_countersign: () => Object.assign(maj, { latest: { ...maj.latest, legacy: true } }),
     app_restart: () => null,
     interface_set: ({ prefs }) => { interfacePrefs = prefs; return prefs; },
-    api_keys: () => ['tmdb', 'acoustid', 'igdb_client_id', 'igdb_client_secret', 'google_books', 'opensubtitles'].map((id) => ({ id, hint: keys[id]?.slice(-4) ?? null })),
+    api_keys: () => ['tmdb', 'acoustid', 'igdb_client_id', 'igdb_client_secret', 'google_books', 'opensubtitles', 'virustotal', 'abusech'].map((id) => ({ id, hint: keys[id]?.slice(-4) ?? null })),
     api_key_set: ({ id, value }) => { if (value) keys[id] = value; else delete keys[id]; },
     api_key_test: ({ id }) => (keys[id] ?? '').length >= 16,
     key_helper_open: () => {

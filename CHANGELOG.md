@@ -7,6 +7,10 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+### Nouveautés · Features
+- 🇫🇷 Protection contre les virus dans les programmes et archives téléchargés (1re étape, sur ce PC) : empreinte SHA-256 vérifiée sur VirusTotal, MalwareBazaar et la liste des logiciels connus (seule l'empreinte est envoyée, jamais le fichier), analyse par Windows Defender ou ClamAV à la fin du téléchargement, signature Authenticode, repérage des pièges (double extension, raccourci .lnk, programme minuscule dans un gros torrent, archive à mot de passe avec un .txt, programme dans un film). Un virus trouvé met le téléchargement en pause et empêche de l'ouvrir. Encart « Sécurité » sur la fiche, nouvelle page Réglages › Protection. Chaque utilisateur apporte sa propre clé gratuite VirusTotal / abuse.ch : Veldra Mesh n'en fournit aucune (#212).
+- 🇬🇧 Protection against viruses in downloaded programs and archives (first step, on this PC): SHA-256 fingerprint checked on VirusTotal, MalwareBazaar and the known-software list (only the fingerprint is sent, never the file), Windows Defender or ClamAV scan at the end of the download, Authenticode signature, trap detection (double extension, .lnk shortcut, tiny program in a big torrent, password archive with a .txt, program inside a film). A virus found pauses the download and blocks opening it. "Security" box on the listing, new Settings › Protection page. Each user brings their own free VirusTotal / abuse.ch key: Veldra Mesh ships none (#212).
+
 ### Corrections · Fixes
 - 🇫🇷 Torznab : Prowlarr accepte maintenant Veldra Mesh comme indexeur ; une recherche sans mot renvoie les dernières fiches, comme un flux RSS (#209).
 - 🇬🇧 Torznab: Prowlarr now accepts Veldra Mesh as an indexer; a search with no words returns the latest listings, like an RSS feed (#209).
