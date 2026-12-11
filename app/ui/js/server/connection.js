@@ -11,6 +11,7 @@ import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { el, errorMessage, icon, setLoading, toast } from '../ui.js';
 import { dockerGuide } from './docker-guide.js';
+import { linkByCode } from './link-code.js';
 
 /** A field: label above, help below. */
 export function field(label, input, help) {
@@ -36,6 +37,7 @@ export function connectionEditor({ onSaved, onCancel, onAdopted }) {
     const types = el('div', { class: 'srv-options srv-options--3', role: 'radiogroup', 'aria-label': t('srv.kind') },
         typeChoice('linux', 'server'), typeChoice('docker', 'package'), typeChoice('nas', 'layers'));
     const adopted = () => { close(); onAdopted?.(); };
+    const byCode = linkByCode({ onLinked: adopted });
     const guides = { docker: dockerGuide('docker', { onAdopted: adopted }), nas: dockerGuide('nas', { onAdopted: adopted }) };
     guides.docker.root.hidden = true;
     guides.nas.root.hidden = true;
@@ -77,7 +79,8 @@ export function connectionEditor({ onSaved, onCancel, onAdopted }) {
         el('h4', { class: 'srv-wizard__question', text: t('srv.whereInstall') }),
         types,
         el('div', { class: 'form form--inline' },
-            el('div', { class: 'form__wide' }, field(t('srv.name'), name, t('srv.nameHelp')))));
+            el('div', { class: 'form__wide' }, field(t('srv.name'), name, t('srv.nameHelp')))),
+        byCode.root);
     const stepConn = el('div', { class: 'srv-wizard__step' },
         guides.docker.root, guides.nas.root,
         manualTitle,

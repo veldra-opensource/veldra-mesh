@@ -75,6 +75,7 @@ mod update;
 mod vpn;
 mod wants;
 mod web_page;
+mod web_tools;
 
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, RwLock};
@@ -157,6 +158,7 @@ fn run() -> std::io::Result<()> {
     if relay::active() {
         direct::listen::start();
         web_page::start();
+        web_page::start_background();
     }
     let settings = Settings::load();
     disk_sleep::configure(&settings.disk_sleep);

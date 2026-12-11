@@ -235,6 +235,30 @@ pub fn route(cx: &Context<'_>, request: &mut Request, path: &[&str]) -> Reply {
             let config = super::find::adopt(host).map_err(remote)?;
             Ok(json!({ "configured": true, "host": config.host, "port": config.port }))
         }
+        (Method::Post, ["relier"]) => {
+            let value: serde_json::Value = body(request)?;
+            let host = value["host"].as_str().unwrap_or_default();
+            let code = value["code"].as_str().unwrap_or_default();
+            let (config, reply) = super::find::link(host, code).map_err(remote)?;
+            Ok(json!({
+                "configured": true,
+                "id": config.id,
+                "host": config.host,
+                "port": config.port,
+                "mode": reply["mode"],
+                "account": reply["account"],
+            }))
+        }
+        (Method::Get, ["compte-serveur"]) => distant::server_account().map_err(remote),
+        (Method::Put, ["compte-relie"]) => {
+            let value: serde_json::Value = body(request)?;
+            let account: veldra_core::web_account::WebAccount =
+                serde_json::from_value(value["account"].clone())
+                    .map_err(|_| (400, "Compte invalide.".to_owned()))?;
+            super::account::keep_quietly(&account).map_err(|e| (400, e))?;
+            distant::push_account_with(&account, Some(&value["owner"])).map_err(remote)?;
+            Ok(json!({ "saved": true }))
+        }
         (Method::Get, ["alertes"]) => {
             serde_json::to_value(super::alerts::prefs()).map_err(|e| (500, e.to_string()))
         }

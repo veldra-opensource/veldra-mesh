@@ -58,6 +58,9 @@ code and docs for each French one you may meet there.
 | journal | log | `journal-veldra.txt`, service log |
 | barre | tray | System tray icon (`veldra --barre`) |
 | page web | web page | Relay's browser UI |
+| autonome | standalone | Server whose account was made on its own web page (`compte-serveur.json`) |
+| relié | linked | Server that follows the account of the app linked to it |
+| relier | link | Pair an app with a server by a 6-digit code (`POST /web/relier`) |
 | paquet | package | Shop package / installer package |
 
 Peer-to-peer file sharing software with no central server, for Windows and Linux.
@@ -491,6 +494,35 @@ port), 30 at most per torrent (`service/src/torrent/trackers.rs`).
   http/https, BEP 15 over udp, `service/src/torrent/scrape.rs`): known sharers and
   downloaders, or the error. Only on click, never as a background task, through the
   VPN if one is set, and nothing if it is down.
+
+## Server web page and standalone server
+
+The relay serves the same interface as the app on port 47821
+(`service/src/web_page.rs`); `app/ui/js/web/backend.js` maps each app
+command to the service's `/v1/…` routes or to the page's own `/web/…` routes.
+
+- **First start**: with no account, the page shows a wizard
+  (`web/setup.js`): create an account, restore a `.veldra` backup, or link an
+  app with a code; then folders, resources and sleep, access and updates.
+- **Standalone / linked**: an account made on the page belongs to the server
+  (`compte-serveur.json`, its own Ed25519 key, mode `autonome`): username,
+  password and backup are changed on the page. When an app links to it, the
+  user picks which account to keep; afterwards the server follows the app's
+  account (mode `relie`), changed in the app only.
+- **Signing**: the browser has no key. Chat, private messages and listing
+  chats go through `/web/me/…`, where the server signs with the account key
+  (`web_page/owner.rs`).
+- **Passwords**: sign-in is a PBKDF2 + HMAC challenge (the password never
+  leaves the browser). When the server must receive a password (creating,
+  restoring, changing it, exporting a backup), the browser seals it for a key
+  the server draws at start (X25519 + HMAC-SHA256, `veldra_core::web_seal`,
+  `web/seal.js`).
+- **Linking**: `POST /web/relier` trades a single-use code (10 minutes, 5
+  tries) for the direct-connection token.
+- **This server**: Settings › This server reuses `app/ui/js/server/` and the
+  direct-connection routes in-process (`web_page/this_server.rs`); the server
+  watches itself and can forward alerts to a webhook (ntfy, Gotify, Discord,
+  Telegram).
 
 ## Ports
 

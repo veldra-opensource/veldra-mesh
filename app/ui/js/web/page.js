@@ -1,34 +1,37 @@
 /**
  * Server web page: what changes in the interface when it is
- * served by a Docker or NAS server (see backend.js).
- *  - Sign-in: username of the app's account, locked; no
- *    account creation or backup to restore.
+ * served by a server (Docker, NAS, Linux), see backend.js.
+ *  - No account yet: the first-start wizard (setup.js).
+ *  - Sign-in: the server's account, locked; no account creation
+ *    or backup to restore on this screen.
  *  - Banner: server name, signed-in account.
- *  - What only concerns the PC (chat, messages, account, VPN, server
- *    settings) is hidden.
+ *  - Settings: "Server" (the servers of a PC) and VPN are hidden;
+ *    "This server" drives the server itself (this-server.js). The
+ *    account is changed here when the server is standalone, in the
+ *    app when an app is linked to it.
  */
 import { t } from '../i18n.js';
 import { WEB_HIDDEN_SETTINGS } from '../api.js';
+import { el, icon } from '../ui.js';
 import { webServer } from './backend.js';
+import { initThisServer, PAGE } from './this-server.js';
 
-const HIDDEN_LINKS = [
-    '[data-view-link="chat"]', '[data-view-link="messages"]',
-    ...WEB_HIDDEN_SETTINGS.map((id) => `[data-target="${id}"]`),
-];
+const HIDDEN_LINKS = WEB_HIDDEN_SETTINGS.map((id) => `[data-target="${id}"]`);
 
 export function initWebPage() {
     const root = document.documentElement;
     const server = webServer();
+    const standalone = server.mode === 'autonome';
     document.title = `Veldra Mesh · ${server.nom || t('web.server')}`;
+    document.head.append(el('link', { rel: 'stylesheet', href: 'css/web.css' }));
     const style = document.createElement('style');
-    style.textContent = `
-        html[data-web] #auth .tabs, html[data-web] #auth .form__hint, html[data-web] #auth [data-region-tab] { display: none !important; }
-        html[data-web] ${HIDDEN_LINKS.join(', html[data-web] ')} { display: none !important; }
-        .web-banner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 6px 16px; font-size: 0.82rem; color: var(--color-text-muted); background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface)); border-bottom: 1px solid var(--color-border); }
-        .web-banner strong { color: var(--color-text); }
-        .web-note { margin: 0; font-size: 0.85rem; color: var(--color-text-muted); }
-    `;
+    style.textContent = `html[data-web] ${HIDDEN_LINKS.join(', html[data-web] ')} { display: none !important; }`;
     document.head.append(style);
+
+    if (server.mode === 'vide') {
+        root.dataset.setup = '';
+        import('./setup.js').then(({ runSetup }) => runSetup());
+    }
 
     const banner = document.createElement('div');
     banner.className = 'web-banner';
@@ -53,7 +56,7 @@ export function initWebPage() {
     if (points) {
         ['#i-server', '#i-key', '#i-shield'].forEach((href, i) => points.querySelectorAll('use')[i]?.setAttribute('href', href));
         points.querySelectorAll('[data-i18n]').forEach((node, i) => {
-            const key = ['web.point1', 'web.point2', 'web.point3'][i];
+            const key = ['web.point1', standalone ? 'web.point2Standalone' : 'web.point2', 'web.point3'][i];
             if (key) {
                 node.removeAttribute('data-i18n');
                 node.textContent = t(key);
@@ -61,7 +64,7 @@ export function initWebPage() {
         });
     }
 
-    // Sign-in form: account username received from the app.
+    // Sign-in form: the server's account.
     const form = document.getElementById('form-login');
     if (form) {
         const pseudo = form.elements.pseudo;
@@ -73,7 +76,7 @@ export function initWebPage() {
         if (remember) remember.textContent = t('web.remember');
         const note = document.createElement('p');
         note.className = account ? 'web-note' : 'alert alert--warning';
-        note.textContent = account ? t('web.sameAccount') : t('web.noAccount');
+        note.textContent = account ? t(standalone ? 'web.sameAccountStandalone' : 'web.sameAccount') : t('web.noAccount');
         form.querySelector('button[type="submit"]')?.after(note);
         if (!account) form.querySelector('button[type="submit"]').disabled = true;
         form.addEventListener('submit', () => {
@@ -81,6 +84,43 @@ export function initWebPage() {
             if (button) button.textContent = t('web.proving');
         }, true);
     }
+
+    addThisServer();
+    adaptAccount(standalone);
+    initThisServer();
     root.addEventListener('veldra:web-shown', showWho);
     window.addEventListener('veldra:web-expired', () => { location.reload(); });
+}
+
+/** Settings › This server: menu entry and section, in place of "Server". */
+function addThisServer() {
+    const link = document.querySelector('.settings-nav__link[data-target="s-serveur"]');
+    const section = document.getElementById('s-serveur');
+    if (!link || !section) return;
+    link.after(el('a', { class: 'settings-nav__link', href: '#reglages', dataset: { target: PAGE } },
+        icon('server', 'icon--sm'), el('span', { text: t('web.self.title') })));
+    section.after(el('section', { class: 'card section', id: PAGE }));
+}
+
+/**
+ * Settings › Account on the page: no "remember me on this PC", no deletion
+ * nor restoring here. Linked to an app, the account is changed in the app.
+ */
+function adaptAccount(standalone) {
+    const section = document.getElementById('s-compte');
+    if (!section) return;
+    // A class, not `hidden`: the settings pages set `hidden` themselves.
+    const gone = (node) => node?.classList.add('web-gone');
+    gone(section.querySelector('[data-remember]')?.closest('.section__group'));
+    gone(document.querySelector('[data-form="delete"]')?.closest('section'));
+    document.querySelectorAll('[data-backup-open]').forEach((b) => gone(b.closest('.section__group')));
+    const text = section.querySelector('.section__head .section__text');
+    if (text) {
+        text.removeAttribute('data-i18n');
+        text.textContent = t(standalone ? 'web.account.standalone' : 'web.account.linked');
+    }
+    if (standalone) return;
+    for (const sel of ['[data-form="rename"]', '[data-form="password"]']) gone(section.querySelector(sel));
+    gone(document.querySelector('[data-backup]'));
+    section.append(el('p', { class: 'alert alert--info' }, icon('info', 'icon--sm'), el('span', { text: t('web.account.linkedNote') })));
 }
