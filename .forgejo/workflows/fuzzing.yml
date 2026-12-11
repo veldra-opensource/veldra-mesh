@@ -15,7 +15,7 @@ on:
 
 jobs:
   linux:
-    runs-on: linux
+    runs-on: wsl-debian
     timeout-minutes: 200
     steps:
       - name: Récupérer le code
@@ -29,6 +29,10 @@ jobs:
             "${{ forgejo.server_url }}/${{ forgejo.repository }}.git" "${{ forgejo.ref }}"
           git checkout -q --force FETCH_HEAD
           echo "Commit fuzzé : $(git rev-parse HEAD)"
+      - name: Wait for the machine (one heavy job at a time)
+        env:
+          LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
+        run: sh outils/circuit/machine-lock.sh take "$LOCK_WHO"
       - name: Fuzzing
         env:
           NUIT: ${{ forgejo.event_name == 'schedule' }}
@@ -36,3 +40,8 @@ jobs:
         run: |
           [ -n "${DUREE:-}" ] || unset DUREE
           sh outils/securite/fuzzing.sh
+      - name: Free the machine
+        if: ${{ always() }}
+        env:
+          LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
+        run: sh outils/circuit/machine-lock.sh give "$LOCK_WHO" || true

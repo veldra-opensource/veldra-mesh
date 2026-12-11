@@ -84,6 +84,10 @@ another job holds it. By hand, take it too before a heavy command:
 `outils\circuit\machine-lock.ps1 take -Who "by hand"`, then `give` with the
 same name.
 
+Every build and test runs on the test machine (Windows runner, or Debian and
+Ubuntu in WSL). The maintainer's Linux PC only hosts Forgejo and pushes: no
+runner, build or test there.
+
 ## Issues, labels and changelog
 
 - **One issue per task**, even a small one, so the roadmap stays current; the
