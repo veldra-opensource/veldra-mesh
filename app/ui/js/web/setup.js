@@ -292,7 +292,13 @@ export function runSetup() {
             el('p', { class: 'muted', text: t('web.setup.doneLead') })));
         foot.hidden = true;
         stepper.querySelectorAll('li').forEach((li) => li.classList.add('is-done'));
-        setTimeout(() => location.reload(), 2500);
+        // The relay restarts with its new settings: wait until it answers.
+        await new Promise((resolve) => { setTimeout(resolve, 3000); });
+        for (let i = 0; i < 40; i += 1) {
+            if (await webSetup.refresh().then(() => true, () => false)) break;
+            await new Promise((resolve) => { setTimeout(resolve, 1500); });
+        }
+        location.reload();
     }
 
     draw();

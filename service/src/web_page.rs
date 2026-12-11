@@ -593,6 +593,14 @@ fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
                 vec![header("Set-Cookie", &cookie)],
             );
         }
+        // First start and linking hand out the server: only from the local
+        // network, under a local name (no DNS rebinding through a web page
+        // of another site).
+        (Method::Post, "setup" | "relier") if !local_caller(&request, ip) => error(
+            request,
+            403,
+            "Premier démarrage et liaison : seulement depuis le réseau local, par l'adresse du serveur.",
+        ),
         // First start: no account yet (each route checks it).
         (Method::Post, "setup") => {
             if locked_out(ip) {
@@ -675,6 +683,39 @@ fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
         }
         _ => error(request, 404, "Route inconnue."),
     }
+}
+
+/// A caller on the local network that names the server by a local address
+/// or name. A page of another site that points its own name at this server
+/// (DNS rebinding) sends that name as `Host` and is refused.
+fn local_caller(request: &Request, ip: IpAddr) -> bool {
+    let host = request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Host"))
+        .map(|h| h.value.as_str().to_ascii_lowercase())
+        .unwrap_or_default();
+    crate::direct::local_address(ip) && local_host(&host)
+}
+
+/// `Host` value naming this server locally: an address, `localhost`, a name
+/// without a dot, a local suffix, or the server's own name.
+fn local_host(host: &str) -> bool {
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        rest.split(']').next().unwrap_or_default()
+    } else {
+        host.rsplit_once(':').map_or(host, |(h, _)| h)
+    };
+    if name.is_empty() {
+        return false;
+    }
+    name.parse::<IpAddr>().is_ok()
+        || name == "localhost"
+        || !name.contains('.')
+        || [".local", ".lan", ".home", ".internal", ".home.arpa", ".localhost", ".ts.net"]
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
+        || name.eq_ignore_ascii_case(&server_name())
 }
 
 /// Background work of the page on a relay: the server account's network
@@ -821,6 +862,16 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 10, "stylesheets not embedded");
+    }
+
+    #[test]
+    fn local_names_only() {
+        for host in ["192.168.1.30:47821", "[fd00::1]:47821", "localhost:47821", "nas", "nas.local:47821", "box.home.arpa"] {
+            assert!(local_host(host), "{host}");
+        }
+        for host in ["", "evil.example.com", "evil.example.com:47821", "192.168.1.30.evil.com"] {
+            assert!(!local_host(host), "{host}");
+        }
     }
 
     #[test]
