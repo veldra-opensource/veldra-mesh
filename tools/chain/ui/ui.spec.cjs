@@ -14,8 +14,8 @@ const path = require('path');
 const { test, expect } = require('@playwright/test');
 
 const PASSWORD = process.env.UI_PASSWORD;
-// What changes on every run (clock, dates, the moving mesh): hidden in the screenshots.
-const moving = (page) => [page.locator('[data-clock], .os-clock, time, [data-mesh-canvas]')];
+// What changes on every run (clock, dates, the moving mesh, build date and commit): hidden in the screenshots.
+const moving = (page) => [page.locator('[data-clock], .os-clock, time, [data-mesh-canvas], [data-moving]')];
 
 // Main pages, in menu order. "en-ligne" (people online) has no menu entry: reached by its address.
 const VIEWS = ['accueil', 'catalogue', 'demandes', 'chaines', 'telechargements', 'partages',
