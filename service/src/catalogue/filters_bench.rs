@@ -130,6 +130,31 @@ fn cases() -> Vec<(String, Value)> {
         q["offset"] = json!(5 * 48);
         cases.push((name.into(), q));
     }
+    // Text search: one word, a prefix, several words, nothing found
+    // (suggestion), with a filter and a sort.
+    for (name, q) in [
+        ("search: word", json!({ "query": "the" })),
+        ("search: prefix", json!({ "query": "mis" })),
+        ("search: 3 words", json!({ "query": "le seigneur des" })),
+        ("search: no match", json!({ "query": "zzqxw" })),
+        (
+            "search: word + film + titre",
+            json!({ "query": "the", "category": "film", "sort": "titre" }),
+        ),
+        (
+            "search: word + autres + 1080p",
+            json!({ "query": "the", "owner": "autres", "quality": ["1080p"] }),
+        ),
+    ] {
+        cases.push((name.into(), q));
+    }
+    // Deep scrolling ("Load more" 20 times) with each sort.
+    for sort in ["recent", "titre", "annee", "taille"] {
+        cases.push((
+            format!("page 21, sort={sort}"),
+            json!({ "sort": sort, "offset": 20 * 48 }),
+        ));
+    }
     // Each category tab with "Others" (counters per genre).
     for cat in [
         "film", "serie", "musique", "livre", "document", "logiciel", "jeu", "image", "autre",
@@ -183,6 +208,69 @@ fn filters_bench() {
         // A page is never longer than asked.
         assert!(found.items.len() <= 48, "{name}");
     }
+    // Genre pages (subcategories) of each category, first page.
+    for category in ["film", "serie", "musique", "livre", "jeu", "logiciel"] {
+        let mut q: SearchQuery =
+            serde_json::from_value(json!({ "category": category, "limit": 48 })).unwrap();
+        q.hide_adult = true;
+        q.hide_publishers = Some(super::reputation::BAD);
+        let genres = cat.search(&q).map(|r| r.genres).unwrap_or_default();
+        for (genre, _) in genres.into_iter().take(6) {
+            q.genre = Some(genre.clone());
+            let start = Instant::now();
+            let found = cat.search(&q).unwrap();
+            let ms = start.elapsed();
+            if ms > SLOW {
+                slow += 1;
+            }
+            let line = format!(
+                "genre {category}/{genre}\t{}\t-\t{}\t{}",
+                ms.as_millis(),
+                found.total,
+                found.items.len()
+            );
+            println!("{line}");
+            lines.push(line);
+        }
+    }
+    // What the grid does next: a thumbnail for each card, then opening listings.
+    let first: SearchQuery = serde_json::from_value(json!({ "limit": 48 })).unwrap();
+    let ids: Vec<String> = cat
+        .search(&first)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|i| i.id)
+        .collect();
+    let (mut total, mut worst) = (Duration::ZERO, Duration::ZERO);
+    for id in &ids {
+        let start = Instant::now();
+        let _ = cat.image(id).unwrap();
+        let ms = start.elapsed();
+        total += ms;
+        worst = worst.max(ms);
+    }
+    lines.push(format!(
+        "48 thumbnails\t{}\tmax {}\t{}\t-",
+        total.as_millis(),
+        worst.as_millis(),
+        ids.len()
+    ));
+    let (mut total, mut worst) = (Duration::ZERO, Duration::ZERO);
+    for id in ids.iter().take(12) {
+        let start = Instant::now();
+        let _ = cat.current_id(id).unwrap();
+        let _ = cat.get(id).unwrap();
+        let ms = start.elapsed();
+        total += ms;
+        worst = worst.max(ms);
+    }
+    lines.push(format!(
+        "open 12 listings\t{}\tmax {}\t-\t-",
+        total.as_millis(),
+        worst.as_millis()
+    ));
+    println!("{}\n{}", lines[lines.len() - 2], lines[lines.len() - 1]);
     lines.push(format!("slow (> {} s): {slow}", SLOW.as_secs()));
     if let Some(out) = std::env::var_os("VELDRA_BENCH_OUT") {
         std::fs::write(out, lines.join("\n") + "\n").unwrap();
