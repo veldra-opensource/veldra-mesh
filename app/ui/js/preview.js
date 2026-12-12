@@ -128,6 +128,9 @@ LISTINGS.push(
     { ...fiche('d2', 'film', 'Carnival of Souls', 1962, 'Herk Harvey', 1.1 * GB, { realisation: 'Herk Harvey', duree: '78 min' }, 'Après un accident, une organiste est hantée par une silhouette.'), origin: 'pair', publisher_name: 'Cinephile_42', publisher_fingerprint: '9A2C', magnet: `magnet:?xt=urn:btih:${'d2'.repeat(20)}&dn=Carnival.of.Souls.1962`, health: { peers: 4000, checked_at: Math.floor(Date.now() / 1000) - 300, alive_at: Math.floor(Date.now() / 1000) - 300, by_peer: true } },
     { ...fiche('c2', 'logiciel', 'Suite Pro 2026 activée', 2026, 'Version complète', 3 * GB, {}, 'Lancez setup.exe.'), publisher_name: 'Free_Soft', publisher_fingerprint: 'F7EE', publisher_rank: 'pieges' },
 );
+// Trust of the sharers (#29): every level, "Nouveau" by default.
+const RANKS = { a2: 'tres_fiable', a3: 'fiable', a4: 'neutre', a7: 'fiable', a9: 'tres_fiable', b2: 'fiable', b3: 'neutre' };
+for (const f of LISTINGS) f.publisher_rank ??= RANKS[f.id.slice(0, 2)] ?? 'nouveau';
 // Duplicates: the same work in other versions (spreading in the grid).
 LISTINGS.splice(1, 0, { ...LISTINGS[0], id: 'a1b'.padEnd(32, '0') });
 LISTINGS.splice(3, 0, { ...LISTINGS[0], id: 'a1c'.padEnd(32, '0') });
@@ -360,7 +363,8 @@ const commands = {
         const sorters = { titre: (a, b) => a.title.localeCompare(b.title), annee: (a, b) => b.year - a.year, taille: (a, b) => b.size_bytes - a.size_bytes };
         if (sorters[q.sort]) items.sort(sorters[q.sort]);
         // Dubious sharers: after all the others, like the service.
-        items.sort((a, b) => Number(Boolean(a.publisher_rank)) - Number(Boolean(b.publisher_rank)));
+        const low = (f) => Number(['douteux', 'pieges'].includes(f.publisher_rank));
+        items.sort((a, b) => low(a) - low(b));
         const eps = [{ season: 3, episode: null, complete: true }, { season: 1, episode: 5, complete: false }, { season: null, episode: null, complete: true }];
         const variants = ['1080p · MULTI · BluRay · x265', '720p · VOSTFR · WEB', '4K · VFF · WEB · HDR', null];
         const ratings = [{ average: 4.4, count: 12 }, null, { average: 3, count: 2 }];
@@ -416,6 +420,30 @@ const commands = {
     catalogue_masked: () => [{ publisher: 'b'.repeat(64), publisher_name: 'Spammeur', publisher_fingerprint: '9C1E', at: Math.floor(Date.now() / 1000) - 86400 }],
     catalogue_mask: () => ({ removed: 3 }),
     catalogue_unmask: () => ({ found: true }),
+    // Trust of a sharer (#29): Lecteur_77 ('c…') well rated, the others new.
+    publishers_reputation: ({ keys }) => Object.fromEntries(keys.map((k) => [k, k === 'c'.repeat(64)
+        ? { rank: 'fiable', score: 1.12, reviewers: 12 } : { rank: 'nouveau', score: 0, reviewers: 0 }])),
+    publisher_profile: ({ publisher }) => (publisher === 'c'.repeat(64) ? {
+        publisher, name: 'Lecteur_77', fingerprint: 'E41B', since: 1763078400, listings: 46, rated_listings: 31, reviews: 38, average: 4.3,
+        reputation: { rank: 'fiable', score: 1.12, reviewers: 12 },
+        breakdown: [
+            { kind: 'me', voices: 1, average: 5, share: 0.43, capped: false },
+            { kind: 'trusted', voices: 3, average: 4.6, share: 0.29, capped: false },
+            { kind: 'stamped', voices: 2, average: 4, share: 0.14, capped: false },
+            { kind: 'aged', voices: 4, average: 4.2, share: 0.1, capped: false },
+            { kind: 'new', voices: 2, average: 2.5, share: 0.04, capped: true },
+        ],
+        best: [
+            { id: 'a1'.padEnd(32, '0'), title: 'Nosferatu', variant: '1080p · MULTI', average: 4.9, count: 9 },
+            { id: 'a2'.padEnd(32, '0'), title: 'Le Voyage dans la Lune', average: 4.7, count: 6 },
+            { id: 'a3'.padEnd(32, '0'), title: 'Big Buck Bunny', average: 4.4, count: 5 },
+        ],
+        worst: [
+            { id: 'a4'.padEnd(32, '0'), title: 'Sintel', variant: '720p', average: 2.3, count: 3 },
+            { id: 'a6'.padEnd(32, '0'), title: 'Ghosts I–IV', average: 3, count: 2 },
+        ],
+        me: false,
+    } : { publisher, name: '', fingerprint: publisher.slice(0, 4).toUpperCase(), since: 0, listings: 2, rated_listings: 0, reviews: 0, reputation: { rank: 'nouveau', score: 0, reviewers: 0 }, breakdown: [], best: [], worst: [], me: false }),
     // Followed channels: two sharers already followed.
     library_get: () => libraryView(),
     library_set: ({ config }) => { libraryConfig = structuredClone(config); return libraryView(); },
@@ -752,8 +780,8 @@ commands.torrent_preview = ({ data }) => {
 // Fake messaging: two people online, one offline.
 const ME = 'e1'.repeat(32);
 const PEOPLE = [
-    { user: '5a7b'.repeat(16), pseudo: 'Margaux', online: true },
-    { user: '91c4'.repeat(16), pseudo: 'Tom_42', online: true },
+    { user: '5a7b'.repeat(16), pseudo: 'Margaux', online: true, publisher: 'c'.repeat(64) },
+    { user: '91c4'.repeat(16), pseudo: 'Tom_42', online: true, publisher: 'd'.repeat(64) },
     { user: '3e08'.repeat(16), pseudo: 'lucie.b', online: false },
 ];
 const chatRoomOf = () => (interfacePrefs.locale ?? 'fr').split('-')[0];

@@ -324,7 +324,11 @@ export const articles = [
 
             { h: "Ce que vous voyez" },
             { list: [
-                "Un badge sur les cartes du catalogue et une ligne dans la fiche quand un partageur est **douteux** ou signalé pour des **pièges**.",
+                "Une pastille bouclier **Confiance** avec une jauge de 5 crans donne le niveau du partageur : **Très fiable**, **Fiable**, **Correct**, **Nouveau**, **Douteux** ou **Pièges signalés**.",
+                "Sur les **cartes du catalogue**, elle n'apparaît que pour **Douteux** et **Pièges signalés**, pour ne pas encombrer. Elle est aussi dans la **vue liste**, dans le **chat** et dans la **liste des connectés**.",
+                "Sur la **fiche**, le bloc **Partageur** montre son niveau, « noté par N personnes » et un lien vers son profil.",
+                "Le **profil** du partageur explique d'où vient le niveau : la part de chaque type d'avis, ses fiches les mieux et les moins bien notées. La fenêtre **« Comment c'est calculé »** détaille le calcul.",
+                "Rappel : personne n'est noté directement, le niveau vient seulement des avis laissés sur ses fiches.",
                 "Les fiches des partageurs mal notés sont toujours rangées **en bas** du catalogue. Dans **Réglages › Catalogue**, vous choisissez de cacher ceux signalés comme pièges, les douteux aussi, ou rien.",
             ] },
             { go: "Ouvrir Réglages › Catalogue", view: 'reglages', page: 's-catalogue' },

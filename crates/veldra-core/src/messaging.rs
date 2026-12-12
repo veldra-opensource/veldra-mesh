@@ -44,6 +44,37 @@ pub struct Presence {
     pub node: String,
     pub expires: u64,
     pub sig: String,
+    /// Sharing key of the PC that publishes this user's listings, with its
+    /// signature: shows their level next to their username (#29). Outside
+    /// the presence signature, so older versions still accept the presence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<PublisherLink>,
+}
+
+/// "This user publishes with this sharing key", signed by the sharing key
+/// itself: nobody can borrow another's level.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublisherLink {
+    pub key: String,
+    pub sig: String,
+}
+
+impl PublisherLink {
+    pub fn new(share_key: &Identity, user: &str) -> Self {
+        let key = share_key.public_key_hex();
+        let sig = hex::encode(share_key.sign(&Self::signed_bytes(user, &key)).to_bytes());
+        Self { key, sig }
+    }
+
+    fn signed_bytes(user: &str, key: &str) -> Vec<u8> {
+        signed("presence-publisher", &(user, key))
+    }
+
+    /// The link is signed by its key, for this user.
+    pub fn is_valid_for(&self, user: &str) -> bool {
+        is_hex_key(&self.key)
+            && verify_hex(&self.key, &Self::signed_bytes(user, &self.key), &self.sig)
+    }
 }
 
 impl Presence {
@@ -55,6 +86,7 @@ impl Presence {
             node: node.to_owned(),
             expires: now + PRESENCE_TTL,
             sig: String::new(),
+            publisher: None,
         };
         p.sig = hex::encode(identity.sign(&p.signed_bytes()).to_bytes());
         p
@@ -80,6 +112,18 @@ impl Presence {
             && is_room(&self.room)
             && is_hex_key(&self.node)
             && verify_hex(&self.user, &self.signed_bytes(), &self.sig)
+    }
+
+    /// Drops a publisher link that is not signed for this user.
+    pub fn without_bad_link(mut self) -> Self {
+        if self
+            .publisher
+            .as_ref()
+            .is_some_and(|l| !l.is_valid_for(&self.user))
+        {
+            self.publisher = None;
+        }
+        self
     }
 }
 
@@ -345,6 +389,31 @@ fn signed<T: Serialize>(kind: &str, fields: &T) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn publisher_link_is_signed_for_its_user() {
+        let (user, share, other) = (
+            Identity::generate(),
+            Identity::generate(),
+            Identity::generate(),
+        );
+        let mut p = Presence::new(&user, "alice", "fr", &"ab".repeat(32), 1_000);
+        p.publisher = Some(PublisherLink::new(&share, &user.public_key_hex()));
+        // Outside the presence signature: still valid, and kept.
+        assert!(p.is_valid(1_000));
+        assert_eq!(p.clone().without_bad_link().publisher, p.publisher);
+        // Borrowed by another user: dropped, the presence stays.
+        let mut q = Presence::new(&other, "bob", "fr", &"ab".repeat(32), 1_000);
+        q.publisher = p.publisher.clone();
+        assert!(q.is_valid(1_000));
+        assert_eq!(q.without_bad_link().publisher, None);
+        // Older versions: a presence without a link reads and writes as before.
+        let plain = Presence::new(&user, "alice", "fr", &"ab".repeat(32), 1_000);
+        let json = serde_json::to_string(&plain).unwrap();
+        assert!(!json.contains("publisher"));
+        let read: Presence = serde_json::from_str(&json).unwrap();
+        assert_eq!(read, plain);
+    }
 
     const NOW: u64 = 1_800_000_000;
 

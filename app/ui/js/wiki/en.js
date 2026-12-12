@@ -323,7 +323,11 @@ export const articles = [
 
             { h: "What you see" },
             { list: [
-                "A badge on catalogue cards and a line on the listing when a sharer is **doubtful** or reported for **traps**.",
+                "A **Trust** shield badge with a 5-step gauge gives the sharer's level: **Very reliable**, **Reliable**, **Fair**, **New**, **Doubtful** or **Traps reported**.",
+                "On **catalogue cards**, it only shows for **Doubtful** and **Traps reported**, to keep them uncluttered. It also shows in the **list view**, in the **chat** and in the **list of connected people**.",
+                "On the **listing**, the **Sharer** block shows their level, \"rated by N people\" and a link to their profile.",
+                "The sharer's **profile** explains where the level comes from: the share of each kind of review, their best and worst rated listings. The **\"How it is computed\"** window details the computation.",
+                "Reminder: nobody is rated directly, the level only comes from the reviews left on their listings.",
                 "Listings from badly rated sharers always go to the **bottom** of the catalogue. In **Settings › Catalogue**, you choose to hide those reported for traps, the doubtful ones too, or nothing.",
             ] },
             { go: "Open Settings › Catalogue", view: 'reglages', page: 's-catalogue' },

@@ -162,6 +162,8 @@ fn main() {
             proxy::catalogue_masked,
             proxy::catalogue_mask,
             proxy::catalogue_unmask,
+            proxy::publisher_profile,
+            proxy::publishers_reputation,
             proxy::channels_list,
             proxy::channel_follow,
             proxy::channel_unfollow,

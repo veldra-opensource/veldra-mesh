@@ -7,6 +7,7 @@ import { api } from './api.js';
 import { t } from './i18n.js';
 import { el, formatBytes, icon } from './ui.js';
 import { ratingBadge } from './listing-reviews.js';
+import { trustChip } from './trust.js';
 
 export const CATEGORIES = ['film', 'serie', 'musique', 'livre', 'document', 'logiciel', 'jeu', 'image', 'autre'];
 /** Two versions of the same work are separated by at least this many cards. */
@@ -128,18 +129,21 @@ export function card(item, onOpen, images) {
             el('span', { class: 'poster-card__meta', text: meta }),
             el('span', { class: 'poster-card__extra' },
                 item.size_bytes > 0 && el('span', { text: formatBytes(item.size_bytes) }),
-                el('span', { text: `${item.publisher_name} · ${item.publisher_fingerprint}` }),
+                el('span', { class: 'poster-card__publisher' },
+                    `${item.publisher_name} · ${item.publisher_fingerprint}`,
+                    item.publisher_rank && trustChip(item.publisher_rank)),
                 originLabel(item.origin) && el('span', { text: originLabel(item.origin) }))));
 }
 
-/** Poorly rated sharer (reputation, #29): "Dubious sharer", "Traps reported". */
+/**
+ * Trust of the sharer (#29) on a card: shield and gauge, with the word only
+ * for a warning ("Doubtful", "Trap"). A sharer without reviews yet ("New")
+ * gets nothing: most of the catalogue, it would only be noise.
+ */
 export function rankBadge(rank) {
-    if (rank !== 'douteux' && rank !== 'pieges') return null;
-    return el('span', {
-        class: `rank-badge rank-badge--${rank}`,
-        text: t(`rep.badge.${rank}`),
-        title: t(`rep.help.${rank}`),
-    });
+    if (!rank || rank === 'nouveau') return null;
+    const warn = rank === 'douteux' || rank === 'pieges';
+    return trustChip(rank, { label: warn, short: true });
 }
 
 /** Series: "S03E05 · Episode", "S03 · Complete" (whole season) or "Complete series". */

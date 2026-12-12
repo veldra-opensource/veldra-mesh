@@ -283,6 +283,7 @@ fn run() -> std::io::Result<()> {
     )?));
     let messaging =
         messaging::Messaging::open(&data.join("node-key"), &data.join("messages.sqlite3"))?;
+    messaging.set_publisher(load_or_create(&data.join("share-key"))?);
     let shop = shop::Shop::new(
         shop::dir(),
         load_or_create(&data.join("share-key"))?,
