@@ -11,6 +11,8 @@
 //! ```
 //!
 //! `VELDRA_BENCH_OUT` also writes the table (tab-separated) to a file.
+//! `VELDRA_BENCH_INDEXES` first builds the list indexes of this version
+//! (on a copy of the database: it writes to it).
 //! A case over `HEAVY_LIMIT` would be cut by the service, so the interface
 //! would fall back to the disk read: the test fails.
 
@@ -171,6 +173,13 @@ fn cases() -> Vec<(String, Value)> {
 #[ignore = "by hand, on a real database (VELDRA_BENCH_DB)"]
 fn filters_bench() {
     let path = std::env::var_os("VELDRA_BENCH_DB").expect("VELDRA_BENCH_DB");
+    // On a copy: builds the list indexes of this version first, as the
+    // service does after its start (writes to the database).
+    if std::env::var_os("VELDRA_BENCH_INDEXES").is_some() {
+        let start = Instant::now();
+        super::view_indexes::build(&std::path::PathBuf::from(&path)).unwrap();
+        println!("indexes built in {} s", start.elapsed().as_secs());
+    }
     let cat = Catalogue::open_reader(std::path::Path::new(&path)).unwrap();
     let mut lines = vec!["case\tcold ms\twarm ms\ttotal\titems".to_owned()];
     let mut too_long = Vec::new();

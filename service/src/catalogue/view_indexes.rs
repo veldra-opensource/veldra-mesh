@@ -59,7 +59,7 @@ pub fn build_in_background(path: &Path) {
         });
 }
 
-fn build(path: &PathBuf) -> rusqlite::Result<()> {
+pub(super) fn build(path: &PathBuf) -> rusqlite::Result<()> {
     let db = Connection::open(path)?;
     // The import or a peer may write at the same time: we wait our turn.
     db.busy_timeout(std::time::Duration::from_secs(120))?;
