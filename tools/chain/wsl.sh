@@ -67,8 +67,13 @@ build)
     as_ci "set -eu
         cd '$CODE'
         export CARGO_TARGET_DIR=$HOME_CI/target-veldra CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
-        [ -x /usr/local/bin/sccache ] && export RUSTC_WRAPPER=/usr/local/bin/sccache SCCACHE_CACHE_SIZE=8G
-        cargo build --release --locked -p veldrad -p veldra-e2e
+        # A damaged shared target dir (missing .rmeta that cargo thinks are
+        # fresh) fails the build: clean it once and retry.
+        cargo build --release --locked -p veldrad -p veldra-e2e || {
+            echo 'Build failed: cleaning target-veldra/release and retrying once.'
+            cargo clean --release
+            cargo build --release --locked -p veldrad -p veldra-e2e
+        }
         rm -rf '$BIN' && mkdir -p '$BIN'
         cp \$CARGO_TARGET_DIR/release/veldrad \$CARGO_TARGET_DIR/release/veldra-e2e '$BIN/'
         # CHAIN_LIGHT=1 (visual test): no app, no 100,000-listing catalogue.

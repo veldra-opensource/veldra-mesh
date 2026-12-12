@@ -27,8 +27,6 @@ jobs:
     env:
       CARGO_TARGET_DIR: /home/ci/target-veldra
       CARGO_BUILD_JOBS: "2"
-      RUSTC_WRAPPER: /usr/local/bin/sccache
-      SCCACHE_CACHE_SIZE: 8G
       CARGO_INCREMENTAL: "0"
     steps:
       - name: Fetch the code
@@ -58,9 +56,6 @@ jobs:
       - name: cargo test (veldra-core + veldrad)
         if: steps.tri.outputs.tester != 'non'
         run: |
-          # The sccache server outlives jobs and keeps the deleted work
-          # directory of the previous one: start a fresh one.
-          "$RUSTC_WRAPPER" --stop-server >/dev/null 2>&1 || true
           cargo test --locked -p veldra-core -p veldrad --no-fail-fast
 
   # Commit messages follow Conventional Commits (CONTRIBUTING.md).

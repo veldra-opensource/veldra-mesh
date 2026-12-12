@@ -3,7 +3,8 @@
 # app build on Ubuntu.
 # Heavy work: nightly only (01:00 UTC, on dev), or by hand. The test machine
 # has 8 GB: WSL is capped at 2.5 GB, 2 parallel compile jobs, one job at a
-# time, sccache cache and target directory kept between runs.
+# time, target directory kept between runs (no sccache: with
+# cargo's new build-dir layout it left .rmeta files missing).
 # See docs/HOW-WE-WORK.md.
 name: Linux (WSL)
 on:
@@ -18,8 +19,6 @@ jobs:
     env:
       CARGO_TARGET_DIR: /home/ci/target-veldra
       CARGO_BUILD_JOBS: "2"
-      RUSTC_WRAPPER: /usr/local/bin/sccache
-      SCCACHE_CACHE_SIZE: 8G
       CARGO_INCREMENTAL: "0"
     steps:
       - name: Fetch the code
@@ -38,9 +37,6 @@ jobs:
         run: sh code/outils/circuit/machine-lock.sh take "$LOCK_WHO"
       - name: cargo test (veldra-core + veldrad)
         run: |
-          # The sccache server outlives jobs and keeps the deleted work
-          # directory of the previous one: start a fresh one.
-          "$RUSTC_WRAPPER" --stop-server >/dev/null 2>&1 || true
           cd code && cargo test --locked -p veldra-core -p veldrad --no-fail-fast
       - name: Free the machine
         if: ${{ always() }}
@@ -56,8 +52,6 @@ jobs:
     env:
       CARGO_TARGET_DIR: /home/ci/target-veldra
       CARGO_BUILD_JOBS: "2"
-      RUSTC_WRAPPER: /usr/local/bin/sccache
-      SCCACHE_CACHE_SIZE: 8G
       CARGO_INCREMENTAL: "0"
     steps:
       - name: Fetch the code
@@ -76,9 +70,6 @@ jobs:
         run: sh code/outils/circuit/machine-lock.sh take "$LOCK_WHO"
       - name: Linux desktop app (veldra + veldrad)
         run: |
-          # The sccache server outlives jobs and keeps the deleted work
-          # directory of the previous one: start a fresh one.
-          "$RUSTC_WRAPPER" --stop-server >/dev/null 2>&1 || true
           cd code && cargo build --locked -p veldra -p veldrad
       - name: Free the machine
         if: ${{ always() }}
