@@ -31,7 +31,7 @@ mod rooms;
 mod store;
 mod torrent_file;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -158,7 +158,15 @@ pub struct Messaging {
     /// Sharing key of this PC: links each local user to the listings they
     /// publish, to show their level in the chat (#29).
     publisher: std::sync::OnceLock<veldra_core::Identity>,
+    /// Signed presences of this PC's users, kept across a restart so that
+    /// the others still see the service running with the application closed.
+    presence_file: Option<PathBuf>,
+    /// What `presence_file` holds: user and expiry hour.
+    saved_presences: Mutex<Vec<(String, u64)>>,
 }
+
+/// Name of the file next to the message database (never renamed).
+const PRESENCE_FILE: &str = "local-presences.json";
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -171,7 +179,58 @@ impl Messaging {
     pub fn open(node_key: &Path, database: &Path) -> std::io::Result<Arc<Self>> {
         let node = veldra_core::identity::load_or_create(node_key)?.box_key();
         let store = Store::open(database).map_err(std::io::Error::other)?;
-        Ok(Arc::new(Self::with(node, store)))
+        let mut m = Self::with(node, store);
+        m.presence_file = Some(database.with_file_name(PRESENCE_FILE));
+        m.restore_presences();
+        Ok(Arc::new(m))
+    }
+
+    /// Announces again, as signed in but chat closed, the users of this PC
+    /// whose presence is still valid: the service runs without the window.
+    fn restore_presences(&mut self) {
+        let Some(path) = &self.presence_file else {
+            return;
+        };
+        let Ok(raw) = std::fs::read(path) else {
+            return;
+        };
+        let now = now();
+        let kept: Vec<Presence> = serde_json::from_slice::<Vec<Presence>>(&raw)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| p.node == self.node_hex && p.is_valid(now))
+            .collect();
+        if let Ok(d) = self.directory.get_mut() {
+            for p in kept {
+                d.set_local(p, false, now);
+            }
+        }
+    }
+
+    /// Writes the presences of this PC's users when they change (at most
+    /// about once an hour per user: a heartbeat only pushes the expiry).
+    fn keep_presences(&self) {
+        let Some(path) = &self.presence_file else {
+            return;
+        };
+        let Ok(list) = self.directory.lock().map(|d| d.local_presences()) else {
+            return;
+        };
+        let key: Vec<(String, u64)> = list
+            .iter()
+            .map(|p| (p.user.clone(), p.expires / 3600))
+            .collect();
+        let Ok(mut saved) = self.saved_presences.lock() else {
+            return;
+        };
+        if *saved == key {
+            return;
+        }
+        if let Ok(json) = serde_json::to_vec(&list) {
+            if veldra_core::fsutil::write_private(path, &json).is_ok() {
+                *saved = key;
+            }
+        }
     }
 
     fn with(node: BoxKey, store: Store) -> Self {
@@ -188,6 +247,8 @@ impl Messaging {
             exchange_now: tokio::sync::Notify::new(),
             allow_local: false,
             publisher: std::sync::OnceLock::new(),
+            presence_file: None,
+            saved_presences: Mutex::default(),
         }
     }
 
@@ -413,6 +474,7 @@ impl Messaging {
             .lock()
             .map_err(|_| "Erreur interne.")?
             .set_local(presence, online, now);
+        self.keep_presences();
         // Mail may have been waiting for this user.
         self.wake.notify_one();
         Ok(())
@@ -490,6 +552,30 @@ mod tests {
         let alice = Identity::generate();
         let p = Presence::new(&alice, "alice", "fr", &"ab".repeat(32), now());
         assert!(m.set_presence(p, true).is_err());
+    }
+
+    #[test]
+    fn presences_survive_a_restart_of_the_service() {
+        let dir = tempfile::tempdir().unwrap();
+        let (key, db) = (
+            dir.path().join("node-key"),
+            dir.path().join("messages.sqlite3"),
+        );
+        let alice = Identity::generate();
+        let m = Messaging::open(&key, &db).unwrap();
+        let p = Presence::new(&alice, "alice", "fr", m.node_hex(), now());
+        m.set_presence(p, true).unwrap();
+        drop(m);
+        // The service restarts, the application stays closed.
+        let m = Messaging::open(&key, &db).unwrap();
+        let people = m.directory.lock().unwrap().people();
+        assert_eq!(people.len(), 1);
+        assert!(people[0].local && people[0].service && !people[0].online);
+        assert_eq!(
+            m.presences(0).users.len(),
+            1,
+            "still announced to the others"
+        );
     }
 
     #[test]

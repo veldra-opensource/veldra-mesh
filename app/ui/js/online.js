@@ -1,10 +1,10 @@
 /**
- * "Online" page: all connected people, without limit, with a
- * search by username. It is reached from "Contacts online" on the right.
+ * "Online" page: all connected people (chat open, or only their service
+ * running), without limit, with a search by username. It is reached from "Contacts online" on the right.
  */
 import { api } from './api.js';
 import { t } from './i18n.js';
-import { personRow } from './talk.js';
+import { personRow, runningPeople } from './talk.js';
 
 const EVERY = 10_000;
 
@@ -35,9 +35,7 @@ export function initOnline({ onWriteTo }) {
         }
         try {
             const me = (await api.messagingHeartbeat(true))?.me;
-            people = (await api.messagingPeople())
-                .filter((p) => p.online && p.user !== me)
-                .sort((a, b) => a.pseudo.localeCompare(b.pseudo));
+            people = runningPeople(await api.messagingPeople(), me);
             render();
         } catch {
             /* service unavailable: retry on the next tick */

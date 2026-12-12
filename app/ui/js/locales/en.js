@@ -755,6 +755,7 @@ export const en = {
     'mesh.alone': "Nobody else is connected right now. Others will show up here as soon as they arrive.",
     'online.title': "Online",
     'online.sub': "Everyone connected right now, in every room.",
+    'people.serviceOnly': "Veldra on, chat closed",
     'online.search': "Search a username…",
     'online.noMatch': "Nobody online is called “{q}”.",
     'online.nobody': "Nobody else is online right now.",

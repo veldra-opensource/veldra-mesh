@@ -685,6 +685,7 @@ export const fr = {
     'mesh.alone': "Personne d'autre n'est connecté pour l'instant. Les autres apparaîtront ici dès qu'ils arrivent.",
     'online.title': "En ligne",
     'online.sub': "Toutes les personnes connectées en ce moment, tous salons confondus.",
+    'people.serviceOnly': "Veldra allumé, chat fermé",
     'online.search': "Rechercher un pseudo…",
     'online.noMatch': "Personne en ligne ne s'appelle « {q} ».",
     'online.nobody': "Personne d'autre n'est en ligne pour l'instant.",

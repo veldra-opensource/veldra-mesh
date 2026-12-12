@@ -693,6 +693,7 @@ export const it = {
     'mesh.alone': 'Nessun altro è connesso adesso. Gli altri compariranno qui appena arrivano.',
     'online.title': 'Online',
     'online.sub': 'Tutte le persone connesse adesso, in tutte le stanze.',
+    'people.serviceOnly': 'Veldra acceso, chat chiusa',
     'online.search': 'Cerca un nome utente…',
     'online.noMatch': 'Nessuno online si chiama «{q}».',
     'online.nobody': 'Nessun altro è online adesso.',
