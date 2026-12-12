@@ -21,7 +21,7 @@ batch just like a red test ([workflow](ORGANISATION.en.md)).
 | Rust code (strict lints, warnings are errors) | `clippy` | Windows test machine | every push |
 | Static analysis (injections, paths, crypto, secrets…) of the Rust code and the UI JavaScript | CodeQL | test machine every night (JavaScript, then Rust alone on the machine); GitHub for every PR (Security tab) | nightly; every PR |
 | Docker image: Dockerfile, configuration, vulnerabilities, secrets in the repository | `hadolint`, `trivy` | Windows test machine | every push; Debian base image nightly |
-| Fuzzing of network inputs | `cargo-fuzz` (libFuzzer) | Linux | nightly, 20 min per target |
+| Fuzzing of network inputs | `cargo-fuzz` (libFuzzer) | Linux | nightly, 10 min per target |
 
 ## Fuzzing
 
