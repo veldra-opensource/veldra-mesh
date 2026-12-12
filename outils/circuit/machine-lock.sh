@@ -2,10 +2,12 @@
 # Same lock as machine-lock.ps1, for the WSL runners of the Windows test
 # machine: one heavy job at a time on the whole machine.
 #   sh machine-lock.sh take "<who>" [max minutes]   ...   sh machine-lock.sh give "<who>"
-# The lock expires on its own: `take` writes "<who>|<start>|<max minutes>"
-# (the job's timeout-minutes + 10, 130 by default), and another `take` takes
-# over a lock held longer than that. A job stopped by its timeout or
-# cancelled may never run its final `give` step.
+# The lock expires on its own: `take` writes "<who>|<start>" in `owner` and
+# the job's longest duration (its timeout-minutes + 10, 130 by default) in
+# `max`; another `take` takes over a lock held longer than that. A job
+# stopped by its timeout or cancelled may never run its final `give` step.
+# `owner` keeps the start time as its LAST field, for the older copies of
+# this script run by jobs testing an older commit (#218).
 # LOCK_DIR overrides the lock folder and LOCK_POLL the wait between tries
 # (tests: tools/ci/test-machine-lock.sh).
 set -u
@@ -14,6 +16,7 @@ who=$2
 max=${3:-130}
 lock=${LOCK_DIR:-/mnt/c/ci/machine-lock}
 owner=$lock/owner
+max_file=$lock/max
 wait_max=${WAIT_MAX:-300}      # minutes
 stale=$(( ${STALE_HOURS:-6} * 60 ))  # minutes, for a lock without a duration
 
@@ -30,7 +33,8 @@ deadline=$(( $(date +%s) + wait_max * 60 ))
 said=
 while :; do
     if mkdir "$lock" 2>/dev/null; then
-        printf '%s|%s|%s' "$who" "$(date +%s)" "$max" > "$owner"
+        printf '%s' "$max" > "$max_file"
+        printf '%s|%s' "$who" "$(date +%s)" > "$owner"
         echo "Machine lock taken: $who"
         # Fresh sccache server for each job: one left by an earlier job can
         # keep a deleted work directory and fail every compile.
@@ -43,8 +47,9 @@ while :; do
         exit 0
     fi
     current=$(tr -d '\r' < "$owner" 2>/dev/null || true)
-    # "<who>|<start>|<max>" or, from an older script, "<who>|<start>".
-    limit=$stale
+    # "<who>|<start>" with the duration in `max`; "<who>|<start>|<max>"
+    # was written for a few days (#218) and is still read.
+    limit=$( { tr -d '\r\n ' < "$max_file"; } 2>/dev/null || true)
     rest=${current#*|}
     since=${rest%%|*}
     case "$rest" in *'|'*) limit=${rest#*|} ;; esac
