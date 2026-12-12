@@ -126,16 +126,17 @@ pub fn code_left() -> Option<u64> {
 /// the code typed by the user: the direct connection's token, and what the
 /// application needs to choose the account to keep.
 pub fn link(body: &Value) -> Result<Value, Failure> {
-    let code = body["code"].as_str().unwrap_or_default();
-    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) || !take_code(code) {
-        return Err(refused(401, "Code invalide ou expiré : affichez-en un nouveau sur la page web du serveur."));
-    }
+    // Checked first: the code is kept for when the direct connection is on.
     let Some(port) = crate::direct::listen::port() else {
         return Err(refused(
             409,
             "La connexion directe de ce serveur est coupée (VELDRA_CONNEXION_DIRECTE).",
         ));
     };
+    let code = body["code"].as_str().unwrap_or_default();
+    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) || !take_code(code) {
+        return Err(refused(401, "Code invalide ou expiré : affichez-en un nouveau sur la page web du serveur."));
+    }
     let token = crate::direct::listen::link_token().map_err(|e| (500, e.to_string()))?;
     eprintln!("web page: an application was linked with a code");
     Ok(json!({

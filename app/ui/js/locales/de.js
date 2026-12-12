@@ -2467,6 +2467,7 @@ export const de = {
     'web.link.step3': 'Gib den hier angezeigten 6-stelligen Code ein. Er gilt einmal, 10 Minuten lang.',
     'web.link.left': 'Gültig noch {min}:{sec}',
     'web.link.expired': 'Code abgelaufen: Zeige einen neuen an.',
+    'web.link.noDirect': "Die Direktverbindung dieses Servers ist aus (VELDRA_CONNEXION_DIRECTE=0): Keine App kann sich mit ihm verbinden.",
     'web.hook.title': 'Warnungen auch woanders',
     'web.hook.lead': 'Der Server kann seine Warnungen auch an dein Handy oder deinen Chat senden: ntfy, Gotify, Discord oder Telegram.',
     'web.hook.switch': 'Warnungen an einen Webhook senden',

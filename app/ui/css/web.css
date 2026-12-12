@@ -41,3 +41,8 @@ html[data-setup] #auth { visibility: hidden; }
 .web-folders__list { display: grid; gap: 2px; max-height: 50vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
 .web-folders__item { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); border: 0; background: none; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
 .web-folders__item:hover, .web-folders__item:focus-visible { background-color: var(--color-surface-raised); }
+
+/* Settings › This server: the same narrow-width layout as Settings › Server
+   (server.css stacks its cards under 820 px of section width). */
+#s-ce-serveur { container-type: inline-size; }
+.settings-sections:has(> #s-ce-serveur:not([hidden])) { max-width: 1320px; }

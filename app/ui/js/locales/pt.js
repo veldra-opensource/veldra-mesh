@@ -2467,6 +2467,7 @@ export const pt = {
     'web.link.step3': 'Digite o código de 6 dígitos mostrado aqui. Ele vale uma só vez, por 10 minutos.',
     'web.link.left': 'Válido por {min}:{sec}',
     'web.link.expired': 'Código expirado: mostre um novo.',
+    'web.link.noDirect': "A ligação direta deste servidor está desligada (VELDRA_CONNEXION_DIRECTE=0): nenhuma app se pode ligar a ele.",
     'web.hook.title': 'Alertas também em outros lugares',
     'web.hook.lead': 'O servidor também pode enviar seus alertas para o seu celular ou o seu chat: ntfy, Gotify, Discord ou Telegram.',
     'web.hook.switch': 'Enviar os alertas para um webhook',
