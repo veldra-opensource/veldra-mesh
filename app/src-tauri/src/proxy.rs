@@ -491,13 +491,19 @@ pub async fn torrent_add(magnet: String) -> CommandResult<Value> {
 /// Files of the torrent of a listing and executables spotted, without
 /// downloading anything: to call again as long as the answer is `{"state":"recherche"}`.
 #[tauri::command]
-pub async fn torrent_contents(magnet: String) -> CommandResult<Value> {
+pub async fn torrent_contents(magnet: String, fiche: Option<String>) -> CommandResult<Value> {
     service(
         "POST",
         "/v1/torrents/contenu".into(),
-        Some(json!({ "magnet": magnet })),
+        Some(json!({ "magnet": magnet, "fiche": fiche })),
     )
     .await
+}
+
+/// Settings › Protection: antivirus found on this PC.
+#[tauri::command]
+pub async fn protection_status() -> CommandResult<Value> {
+    service("GET", "/v1/protection".into(), None).await
 }
 
 /// Share duration of a download: `days` days after the end, or

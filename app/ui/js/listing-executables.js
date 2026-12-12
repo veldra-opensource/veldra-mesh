@@ -53,7 +53,7 @@ function hashOf(magnet) {
  * If this torrent is already in the downloads, the alert is displayed right
  * away.
  */
-export function executablesCheck(f) {
+export function executablesCheck(f, { onReady } = {}) {
     const result = el('div', { class: 'listing__exe' });
     const label = el('span', { text: t('exe.check') });
     const button = el('button', { class: 'btn btn--ghost btn--block', type: 'button', title: t('exe.checkHelp') },
@@ -84,13 +84,16 @@ export function executablesCheck(f) {
         label.textContent = t('exe.checking');
         try {
             for (;;) {
-                const r = await api.torrentContents(f.magnet);
+                const r = await api.torrentContents(f.magnet, f.id);
                 if (r.state === 'recherche') {
                     if (!button.isConnected) return;
                     await new Promise((resolve) => { setTimeout(resolve, POLL_MS); });
                     continue;
                 }
-                if (r.state === 'pret') show(r, r.files);
+                if (r.state === 'pret') {
+                    show(r, r.files);
+                    onReady?.(r);
+                }
                 else if (r.state === 'erreur') {
                     const known = KNOWN_ERRORS.includes(r.code);
                     toast(known ? t(`exe.error.${r.code}`) : t('exe.error.moteur', { detail: r.detail || '' }), 'error');

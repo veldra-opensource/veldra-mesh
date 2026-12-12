@@ -175,6 +175,8 @@ async fn save(app: &AppHandle, found: Vec<(ApiKey, String)>) -> CommandResult<bo
         ApiKey::OpenSubtitles => {
             keycheck::opensubtitles(&client, value(ApiKey::OpenSubtitles)).await?
         }
+        ApiKey::VirusTotal => keycheck::virustotal(&client, value(ApiKey::VirusTotal)).await?,
+        ApiKey::AbuseCh => keycheck::abusech(&client, value(ApiKey::AbuseCh)).await?,
         ApiKey::IgdbClientId | ApiKey::IgdbClientSecret => {
             let (id, secret) = (value(ApiKey::IgdbClientId), value(ApiKey::IgdbClientSecret));
             keycheck::twitch(&client, id, secret).await?
@@ -219,6 +221,9 @@ fn plausible(key: ApiKey, v: &str) -> bool {
         }
         ApiKey::IgdbClientId | ApiKey::IgdbClientSecret => token(20, 64),
         ApiKey::OpenSubtitles => token(16, 64),
+        // VirusTotal: 64 hexadecimal characters.
+        ApiKey::VirusTotal => v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()),
+        ApiKey::AbuseCh => token(20, 80),
     }
 }
 

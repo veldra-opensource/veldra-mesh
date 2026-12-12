@@ -116,6 +116,31 @@ impl Catalogue {
             .optional()
     }
 
+    /// Biggest size announced by the listings of a torrent (trap of the
+    /// tiny program in a torrent announced as huge, see `protection`).
+    pub fn announced_size_of_hash(&self, hash: &str) -> rusqlite::Result<Option<u64>> {
+        self.db
+            .query_row(
+                "SELECT MAX(f.size_bytes) FROM fiche_hashes h JOIN fiches f ON f.id = h.id
+                 WHERE h.hash = ?1",
+                [hash.to_lowercase()],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .map(|v| v.and_then(|v| u64::try_from(v).ok()))
+    }
+
+    /// Category and announced size of a listing.
+    pub fn category_and_size(&self, id: &str) -> rusqlite::Result<Option<(String, u64)>> {
+        self.db
+            .query_row(
+                "SELECT category, size_bytes FROM fiches WHERE id = ?1",
+                [id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .optional()
+            .map(|v| v.map(|(c, z)| (c, u64::try_from(z).unwrap_or(0))))
+    }
+
     /// Magnet link of a listing.
     pub fn magnet_of(&self, id: &str) -> rusqlite::Result<Option<String>> {
         self.db

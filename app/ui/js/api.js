@@ -10,7 +10,7 @@ let backend = tauri ? { call: (cmd, args) => tauri.invoke(cmd, args) } : null;
 /** Web page of a Docker or NAS server (marked by the server). */
 export const WEB = !tauri && document.documentElement.dataset.web === '1';
 /** Settings sections that only concern the PC: hidden on the web page. */
-export const WEB_HIDDEN_SETTINGS = WEB ? ['s-compte', 's-serveur', 's-vpn', 's-cles'] : [];
+export const WEB_HIDDEN_SETTINGS = WEB ? ['s-compte', 's-serveur', 's-vpn', 's-cles', 's-protection'] : [];
 
 async function getBackend() {
     if (!backend && WEB) {
@@ -144,7 +144,8 @@ export const api = {
     torrentsHealth: () => call('torrents_health'),
     torrentAdd: (magnet) => call('torrent_add', { magnet }),
     torrentFile: (magnet) => call('torrent_file', { magnet }),
-    torrentContents: (magnet) => call('torrent_contents', { magnet }),
+    torrentContents: (magnet, fiche) => call('torrent_contents', { magnet, fiche }),
+    protectionStatus: () => call('protection_status'),
     torrentAction: (id, action) => call('torrent_action', { id, action }),
     torrentSeedTime: (id, days, until) => call('torrent_seed_time', { id, days: days ?? null, until: until ?? null }),
     torrentFiles: (id) => call('torrent_files', { id }),

@@ -14,6 +14,9 @@ const KEYS = [
     { id: 'igdb_client_secret', site: 'dev.twitch.tv/console/apps', provider: 'igdb' },
     { id: 'google_books', site: 'console.cloud.google.com/apis/library/books.googleapis.com', provider: 'openlibrary' },
     { id: 'opensubtitles', site: 'opensubtitles.com/consumers', provider: 'opensubtitles', helper: false },
+    // Settings › Protection (#212): each user brings their own key.
+    { id: 'virustotal', site: 'virustotal.com/gui/my-apikey', provider: 'virustotal', helper: false },
+    { id: 'abusech', site: 'auth.abuse.ch', provider: 'abusech', helper: false },
 ];
 
 /** Texts of the banner placed on the TMDB site ("Create my key" window). */
@@ -41,7 +44,8 @@ export async function renderApiKeys(container) {
     container.replaceChildren(...KEYS.map((key) => keyBlock(key, hint.get(key.id), () => renderApiKeys(container))));
 }
 
-function keyBlock(key, hint, reload) {
+/** Block of one key; also used by Settings › Protection. */
+export function keyBlock(key, hint, reload) {
     const input = el('input', {
         class: 'input', type: 'password', autocomplete: 'off', spellcheck: 'false',
         placeholder: hint ? `•••• ${hint}` : t('keys.empty'),

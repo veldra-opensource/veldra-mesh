@@ -344,6 +344,8 @@ pub enum Contents {
         files: u32,
         #[serde(flatten)]
         found: Found,
+        /// Trap hints (issue #212), from the names and sizes.
+        traps: Vec<crate::protection::traps::Trap>,
     },
     #[serde(rename = "erreur")]
     Error {
@@ -356,7 +358,9 @@ impl Engine {
     /// Files of a magnet's torrent, without downloading anything. To ask again
     /// as long as the answer is "recherche" (same search as
     /// "Generate a .torrent").
-    pub fn torrent_contents(&self, magnet: &str) -> Contents {
+    /// `listing`: category and announced size of the listing, for the
+    /// trap hints.
+    pub fn torrent_contents(&self, magnet: &str, listing: (Option<&str>, Option<u64>)) -> Contents {
         match self.export_torrent(magnet) {
             Export::Search => Contents::Search,
             Export::Error { code, detail } => Contents::Error { code, detail },
@@ -364,12 +368,13 @@ impl Engine {
                 let listed = base64::engine::general_purpose::STANDARD
                     .decode(torrent)
                     .map_err(anyhow::Error::from)
-                    .and_then(|raw| files_in_torrent(&raw));
+                    .and_then(|raw| items_in_torrent(&raw));
                 match listed {
-                    Ok(paths) => Contents::Ready {
+                    Ok(items) => Contents::Ready {
                         name,
-                        files: paths.len() as u32,
-                        found: Found::of(paths),
+                        files: items.len() as u32,
+                        traps: crate::protection::traps::spot(&items, listing.0, listing.1),
+                        found: Found::of(items.into_iter().map(|i| (i.path, i.executable))),
                     },
                     Err(e) => Contents::Error {
                         code: "moteur",
@@ -388,7 +393,17 @@ fn attr_has(d: &BTreeMap<Vec<u8>, Value>, flag: u8) -> bool {
 
 /// Files of a .torrent (a single file: its name), with the
 /// "executable" attribute. Padding files are ignored.
+#[cfg(test)]
 pub fn files_in_torrent(raw: &[u8]) -> anyhow::Result<Vec<Entry>> {
+    Ok(items_in_torrent(raw)?
+        .into_iter()
+        .map(|i| (i.path, i.executable))
+        .collect())
+}
+
+/// Same, with the size of each file.
+pub fn items_in_torrent(raw: &[u8]) -> anyhow::Result<Vec<crate::protection::traps::Item>> {
+    use crate::protection::traps::Item;
     let Value::Dict(root) = bencode::decode(raw)? else {
         anyhow::bail!(".torrent illisible");
     };
@@ -403,8 +418,16 @@ pub fn files_in_torrent(raw: &[u8]) -> anyhow::Result<Vec<Entry>> {
         .get(b"name".as_slice())
         .and_then(text)
         .unwrap_or_default();
+    let length = |d: &BTreeMap<Vec<u8>, Value>| match d.get(b"length".as_slice()) {
+        Some(Value::Int(n)) => u64::try_from(*n).unwrap_or(0),
+        _ => 0,
+    };
     let Some(Value::List(files)) = info.get(b"files".as_slice()) else {
-        return Ok(vec![(name, attr_has(info, b'x'))]);
+        return Ok(vec![Item {
+            path: name,
+            size: length(info),
+            executable: attr_has(info, b'x'),
+        }]);
     };
     Ok(files
         .iter()
@@ -413,7 +436,11 @@ pub fn files_in_torrent(raw: &[u8]) -> anyhow::Result<Vec<Entry>> {
             Value::Dict(f) => match f.get(b"path".as_slice()) {
                 Some(Value::List(parts)) => {
                     let parts: Vec<String> = parts.iter().filter_map(text).collect();
-                    Some((format!("{name}/{}", parts.join("/")), attr_has(f, b'x')))
+                    Some(Item {
+                        path: format!("{name}/{}", parts.join("/")),
+                        size: length(f),
+                        executable: attr_has(f, b'x'),
+                    })
                 }
                 _ => None,
             },
@@ -616,7 +643,7 @@ mod tests {
         assert_eq!(other.list()[0].state, "pause");
 
         // "View files": metadata already in the engine.
-        match other.torrent_contents(&magnet) {
+        match other.torrent_contents(&magnet, (None, None)) {
             Contents::Ready { files, found, .. } => {
                 assert_eq!(files, 2);
                 assert_eq!(found.total, 1);

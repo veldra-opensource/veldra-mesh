@@ -43,6 +43,7 @@ mod peer_search;
 mod peers;
 mod pick;
 mod portmap;
+mod protection;
 mod proposals;
 mod pseudos;
 mod quic;
@@ -410,6 +411,11 @@ fn run() -> std::io::Result<()> {
     }
     torrent::planning::start(engine.clone(), settings.clone());
     torrent::executables::start(engine.clone(), readers.clone(), settings.clone());
+    protection::start(protection::Context {
+        engine: engine.clone(),
+        readers: readers.clone(),
+        settings: settings.clone(),
+    });
 
     let home = home::Home::start(
         &data,

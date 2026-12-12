@@ -103,3 +103,43 @@ pub async fn twitch(client: &reqwest::Client, id: &str, secret: &str) -> Command
         .status();
     Ok(status.is_success())
 }
+
+/// Harmless test file (EICAR) known by every service: its fingerprint
+/// checks a key without sending anything about the user.
+const EICAR_SHA256: &str = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f";
+
+/// True if VirusTotal accepts this key (a rejected key gives 401). The key
+/// goes in the intended header, never in the address.
+pub async fn virustotal(client: &reqwest::Client, value: &str) -> CommandResult<bool> {
+    let status = client
+        .get(format!("https://www.virustotal.com/api/v3/files/{EICAR_SHA256}"))
+        .header("x-apikey", value)
+        .send()
+        .await
+        .map_err(offline)?
+        .status();
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err("VirusTotal : quota de la clé atteint pour l'instant, réessayez plus tard.".into());
+    }
+    Ok(status.is_success() || status == reqwest::StatusCode::NOT_FOUND)
+}
+
+/// True if abuse.ch (MalwareBazaar) accepts this key.
+pub async fn abusech(client: &reqwest::Client, value: &str) -> CommandResult<bool> {
+    let response = client
+        .post("https://mb-api.abuse.ch/api/v1/")
+        .header("Auth-Key", value)
+        .form(&[("query", "get_info"), ("hash", EICAR_SHA256)])
+        .send()
+        .await
+        .map_err(offline)?;
+    if !response.status().is_success() {
+        return Ok(false);
+    }
+    let body = response.bytes().await.map_err(offline)?;
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    Ok(matches!(
+        json["query_status"].as_str(),
+        Some("ok" | "hash_not_found")
+    ))
+}
