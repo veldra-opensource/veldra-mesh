@@ -101,12 +101,21 @@ export function linkCard() {
         }
     });
 
+    // Linking goes through the direct connection: say so when it is off.
+    const off = el('p', { class: 'field__help', hidden: true, text: t('web.link.noDirect') });
+    fetch('/web/etat').then((r) => r.json()).then((s) => {
+        if (s.direct === false) {
+            button.disabled = true;
+            off.hidden = false;
+        }
+    }).catch(() => {});
+
     const root = card('key', t('web.link.title'), t('web.link.lead'),
         el('ol', { class: 'web-steps' },
             el('li', { text: t('web.link.step1') }),
             el('li', { text: t('web.link.step2', { address: location.host }) }),
             el('li', { text: t('web.link.step3') })),
-        el('div', { class: 'row' }, button), box);
+        el('div', { class: 'row' }, button), off, box);
     return { root, stop: () => clearInterval(timer) };
 }
 
@@ -237,7 +246,12 @@ function accountCard() {
 
     async function load() {
         try {
-            const a = await api.thisServerAccount();
+            let a = await api.thisServerAccount();
+            if (!a?.pseudo) {
+                // Account of an app that keeps its key: the sign-in account says who.
+                const page = await fetch('/web/etat').then((r) => r.json()).catch(() => ({}));
+                a = { ...(page.compte ?? {}), mode: a?.mode ?? page.mode, created_at: a?.created_at };
+            }
             pseudo.textContent = a.pseudo ?? '—';
             fingerprint.textContent = a.fingerprint ?? '—';
             const standalone = a.mode === 'autonome';

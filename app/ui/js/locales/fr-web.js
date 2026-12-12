@@ -33,6 +33,7 @@ export const frWeb = {
     'web.link.step3': "Tapez le code à 6 chiffres affiché ici. Il sert une seule fois, pendant 10 minutes.",
     'web.link.left': "Valable encore {min}:{sec}",
     'web.link.expired': "Code expiré : affichez-en un nouveau.",
+    'web.link.noDirect': "La connexion directe de ce serveur est coupée (VELDRA_CONNEXION_DIRECTE=0) : aucune appli ne peut s'y relier.",
 
     'web.hook.title': "Les alertes ailleurs aussi",
     'web.hook.lead': "Le serveur peut aussi envoyer ses alertes sur votre téléphone ou votre messagerie : ntfy, Gotify, Discord ou Telegram.",

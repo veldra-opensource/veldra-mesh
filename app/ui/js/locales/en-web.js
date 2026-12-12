@@ -35,6 +35,7 @@ export const enWeb = {
     'web.link.step3': "Type the 6-digit code shown here. It works once, for 10 minutes.",
     'web.link.left': "Valid for {min}:{sec}",
     'web.link.expired': "Code expired: show a new one.",
+    'web.link.noDirect': 'The direct connection of this server is off (VELDRA_CONNEXION_DIRECTE=0): an app cannot link to it.',
 
     // Webhook.
     'web.hook.title': "Alerts elsewhere too",
