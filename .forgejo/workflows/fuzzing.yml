@@ -1,11 +1,15 @@
 # Fuzzing des entrées réseau (fuzz/fuzz_targets), sous Linux, chaque nuit à
-# 3 h 30 UTC : 20 min par cible, avec un corpus gardé d'une nuit à l'autre.
+# 2 h UTC : 10 min par cible, avec un corpus gardé d'une nuit à l'autre.
+# The job holds the test machine lock: 7 targets x 10 min + build stays
+# under 90 min, so the other jobs of the night are not blocked for hours.
+# At 02:00 UTC, after Linux (WSL) at 01:00 and before the night security
+# checks at 03:00: it ends well before 05:00.
 # À la main (Actions › Fuzzing) : 1 min par cible, ou la durée demandée.
 # Détail : docs/SECURITE.md.
 name: Fuzzing
 on:
   schedule:
-    - cron: "30 3 * * *"
+    - cron: "0 2 * * *"
   workflow_dispatch:
     inputs:
       duree:
@@ -16,7 +20,7 @@ on:
 jobs:
   linux:
     runs-on: wsl-debian
-    timeout-minutes: 200
+    timeout-minutes: 90
     steps:
       - name: Récupérer le code
         env:
