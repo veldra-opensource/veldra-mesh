@@ -274,7 +274,7 @@ impl Messaging {
         &self.node_hex
     }
 
-    /// Users of other PCs online right now (recent presence):
+    /// Users of other PCs whose service runs right now (chat open or not):
     /// the dots on the "Mesh" page, excluding relays and this PC.
     pub fn online_others(&self) -> u32 {
         self.directory

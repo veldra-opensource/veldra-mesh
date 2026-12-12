@@ -128,11 +128,11 @@ impl Directory {
         }
     }
 
-    /// Online users of other PCs.
+    /// Users of other PCs whose service runs right now, chat open or not.
     pub fn online_remote(&self) -> usize {
         self.entries
             .values()
-            .filter(|e| e.online && e.route != Route::Local)
+            .filter(|e| e.service && e.route != Route::Local)
             .count()
     }
 
