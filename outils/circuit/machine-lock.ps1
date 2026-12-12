@@ -20,6 +20,21 @@ function Get-Owner {
     try { (Get-Content -Raw -Encoding UTF8 $owner -ErrorAction Stop).Trim() } catch { '' }
 }
 
+# The sccache server outlives the jobs; one left in a bad state made every
+# compile of later jobs fail ("server closed the connection"). Each job that
+# takes the lock starts a fresh one, with its errors in C:\ci\sccache-errors.log.
+function Restart-Sccache {
+    $w = $env:RUSTC_WRAPPER
+    if (-not $w -or -not (Test-Path $w)) { return }
+    & $w --stop-server *> $null
+    Get-Process sccache -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    $env:SCCACHE_ERROR_LOG = 'C:\ci\sccache-errors.log'
+    $env:SCCACHE_LOG = 'warn'
+    & $w --start-server *> $null
+    Remove-Item Env:SCCACHE_ERROR_LOG, Env:SCCACHE_LOG -ErrorAction SilentlyContinue
+    if ($LASTEXITCODE -eq 0) { 'sccache server restarted.' } else { "sccache server did not start (code $LASTEXITCODE)." }
+}
+
 if ($Action -eq 'give') {
     $current = Get-Owner
     if ($current -and -not $current.StartsWith("$Who|")) {
@@ -39,6 +54,7 @@ while ($true) {
         $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         [IO.File]::WriteAllText($owner, "$Who|$stamp")
         "Machine lock taken: $Who"
+        Restart-Sccache
         exit 0
     } catch {
         $current = Get-Owner

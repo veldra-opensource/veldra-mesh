@@ -25,6 +25,14 @@ while :; do
     if mkdir "$lock" 2>/dev/null; then
         printf '%s|%s' "$who" "$(date +%s)" > "$owner"
         echo "Machine lock taken: $who"
+        # Fresh sccache server for each job: one left by an earlier job can
+        # keep a deleted work directory and fail every compile.
+        if [ -n "${RUSTC_WRAPPER:-}" ] && [ -x "$RUSTC_WRAPPER" ]; then
+            "$RUSTC_WRAPPER" --stop-server >/dev/null 2>&1 || true
+            SCCACHE_ERROR_LOG=/tmp/sccache-errors.log SCCACHE_LOG=warn \
+                "$RUSTC_WRAPPER" --start-server >/dev/null 2>&1 \
+                && echo "sccache server restarted." || echo "sccache server did not start."
+        fi
         exit 0
     fi
     current=$(tr -d '\r' < "$owner" 2>/dev/null || true)

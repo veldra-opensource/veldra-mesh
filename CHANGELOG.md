@@ -22,6 +22,8 @@ On release, that block becomes the version heading.
 - 🇬🇧 Interface: the chat, the "Catalogue sources" card and the UPnP / update source choices are no longer squeezed next to the right panel; on a server's web page, Torznab shows after signing in instead of "Session expired" (#205, #206).
 
 ### Projet · Project
+- 🇫🇷 Tests : tous les tests Linux tournent sur la machine de test (Debian sous WSL), un gros travail à la fois ; le cache de compilation repart à neuf à chaque travail, ce qui supprime les échecs « sccache server closed the connection ».
+- 🇬🇧 Tests: every Linux test runs on the test machine (Debian in WSL), one heavy job at a time; the compile cache restarts with each job, which ends the "sccache server closed the connection" failures.
 - 🇫🇷 Test visuel obligatoire avant toute fusion et toute version : toutes les pages et sections des réglages, en sombre et en clair, fenêtre large et étroite, comparées à des captures de référence relues, avec contrôle de la mise en page (panneau de droite, blocs CSS perdus) (#204).
 - 🇬🇧 Required visual test before any merge and any release: every page and settings section, dark and light, wide and narrow window, compared with reviewed reference screenshots, with layout checks (right panel, lost CSS blocks) (#204).
 - 🇫🇷 Chaîne de tests sur le PC de tests, une étape à la fois, chacune seulement si la précédente est verte : code et sécurité, installation et mise à jour, maillage de bout en bout (3 nœuds isolés d'Internet qui s'échangent fiche, messages et torrent), interface (Playwright, captures comparées), charge (100 000 fiches), Torznab contre un vrai Prowlarr, Linux réel (Debian, Ubuntu) ([tools/chain](tools/chain/README.md), #199).
