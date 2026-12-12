@@ -52,7 +52,7 @@ jobs:
         if: steps.tri.outputs.tester != 'non'
         env:
           LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
-        run: sh outils/circuit/machine-lock.sh take "$LOCK_WHO"
+        run: sh outils/circuit/machine-lock.sh take "$LOCK_WHO" 100
       - name: cargo test (veldra-core + veldrad)
         if: steps.tri.outputs.tester != 'non'
         run: |
@@ -83,6 +83,8 @@ jobs:
       - name: Check commit messages
         run: |
           sh tools/ci/check-commits.sh origin/dev
+      - name: Check the machine lock script
+        run: sh tools/ci/test-machine-lock.sh
 
   # Line coverage, fails under COVERAGE_MIN.
   coverage:
@@ -111,7 +113,7 @@ jobs:
         if: steps.tri.outputs.tester != 'non'
         env:
           LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
-        run: sh outils/circuit/machine-lock.sh take "$LOCK_WHO"
+        run: sh outils/circuit/machine-lock.sh take "$LOCK_WHO" 130
       - name: cargo llvm-cov (veldra-core + veldrad)
         if: steps.tri.outputs.tester != 'non'
         run: |
@@ -164,7 +166,7 @@ jobs:
       - name: Wait for the machine (one heavy job at a time)
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
         run: |
-          & 'C:\ci\veldra-mesh\outils\circuit\machine-lock.ps1' take -Who '${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}'
+          & 'C:\ci\veldra-mesh\outils\circuit\machine-lock.ps1' take -Who '${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}' -MaxMinutes 130
           exit $LASTEXITCODE
       - name: Do we need to test?
         id: tri

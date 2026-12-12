@@ -34,7 +34,7 @@ jobs:
       - name: Wait for the machine (one heavy job at a time)
         env:
           LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
-        run: sh code/outils/circuit/machine-lock.sh take "$LOCK_WHO"
+        run: sh code/outils/circuit/machine-lock.sh take "$LOCK_WHO" 130
       - name: cargo test (veldra-core + veldrad)
         run: |
           cd code && cargo test --locked -p veldra-core -p veldrad --no-fail-fast
@@ -67,7 +67,7 @@ jobs:
       - name: Wait for the machine (one heavy job at a time)
         env:
           LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
-        run: sh code/outils/circuit/machine-lock.sh take "$LOCK_WHO"
+        run: sh code/outils/circuit/machine-lock.sh take "$LOCK_WHO" 130
       - name: Linux desktop app (veldra + veldrad)
         run: |
           cd code && cargo build --locked -p veldra -p veldrad
