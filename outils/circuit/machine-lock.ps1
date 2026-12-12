@@ -4,12 +4,18 @@
 # taken waits. The WSL runners use the same lock (machine-lock.sh), through
 # /mnt/c. By hand: take it before a heavy command, give it back after.
 #   machine-lock.ps1 take -Who "by hand"   ...   machine-lock.ps1 give -Who "by hand"
+# The lock expires on its own: `take` writes "<who>|<start>|<max minutes>"
+# (the job's timeout-minutes + 10), and another `take` takes over a lock held
+# longer than that. A job stopped by its timeout or cancelled may never run
+# its final `give` step (a cancelled job once kept the machine 3 h).
 param(
     [Parameter(Mandatory)][ValidateSet('take', 'give')][string]$Action,
     [Parameter(Mandatory)][string]$Who,
     # Longest wait for the lock, in minutes.
     [int]$WaitMax = 300,
-    # A lock older than this (hours) was left by a job that died: taken over.
+    # Longest time this job may hold the lock, in minutes (its timeout + 10).
+    [int]$MaxMinutes = 130,
+    # Lock written without a duration (older script): taken over after this.
     [int]$StaleHours = 6
 )
 
@@ -52,18 +58,20 @@ while ($true) {
     try {
         New-Item -ItemType Directory -Path $lock -ErrorAction Stop | Out-Null
         $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        [IO.File]::WriteAllText($owner, "$Who|$stamp")
+        [IO.File]::WriteAllText($owner, "$Who|$stamp|$MaxMinutes")
         "Machine lock taken: $Who"
         Restart-Sccache
         exit 0
     } catch {
         $current = Get-Owner
         $since = 0
-        if ($current -match '\|(\d+)$') { $since = [int64]$Matches[1] }
+        $limit = $StaleHours * 60
+        if ($current -match '\|(\d+)\|(\d+)$') { $since = [int64]$Matches[1]; $limit = [int]$Matches[2] }
+        elseif ($current -match '\|(\d+)$') { $since = [int64]$Matches[1] }
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $age = if ($since) { $now - $since } else { (New-TimeSpan (Get-Item $lock).CreationTimeUtc ([DateTime]::UtcNow)).TotalSeconds }
-        if ($age -gt $StaleHours * 3600) {
-            "Stale lock ($current), taken over."
+        if ($age -gt $limit * 60) {
+            "Stale lock ($current, held $([int]($age / 60)) min, limit $limit min), taken over."
             Remove-Item -Recurse -Force $lock -ErrorAction SilentlyContinue
             continue
         }
@@ -71,7 +79,7 @@ while ($true) {
             "Machine still busy after $WaitMax min ($current)."
             exit 1
         }
-        if ($said -ne $current) { "Machine busy ($($current -replace '\|\d+$', '')): waiting."; $said = $current }
+        if ($said -ne $current) { "Machine busy ($($current -replace '(\|\d+)+$', '')): waiting."; $said = $current }
         Start-Sleep -Seconds 30
     }
 }
