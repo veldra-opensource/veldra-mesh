@@ -34,7 +34,7 @@ export function initAbout() {
     const section = document.getElementById(PAGE);
     if (!section) return;
     const rows = el('dl', { class: 'kv' });
-    const report = el('pre', { class: 'about__report' });
+    const report = el('pre', { class: 'about__report', dataset: { moving: '' } });
     const copy = el('button', { class: 'btn btn--ghost btn--sm', type: 'button' }, icon('copy', 'icon--sm'), el('span', { text: t('about.copy') }));
     const check = el('button', { class: 'btn btn--primary btn--sm', type: 'button' }, icon('refresh', 'icon--sm'), el('span', { text: t('about.check') }));
     const checkStatus = el('p', { class: 'field__help', role: 'status' });
@@ -56,6 +56,8 @@ export function initAbout() {
     let info = null;
 
     const row = (key, value) => [el('dt', { text: t(key) }), el('dd', { class: 'break' }, value)];
+    // Changes with every build: hidden in the interface check's screenshots.
+    const moving = (key, value) => [el('dt', { text: t(key) }), el('dd', { class: 'break', dataset: { moving: '' } }, value)];
     const mono = (text) => el('code', { class: 'code', text });
 
     function open(url) {
@@ -98,8 +100,8 @@ export function initAbout() {
                 : [...row('about.version', info.version), ...row('about.service', info.service ?? '—'),
                     ...(info.linked ? row('about.linked', info.linked) : [])]),
             ...row('about.channel', info.channel ?? '—'),
-            ...row('about.built', info.build ? formatDate(info.build) : '—'),
-            ...row('about.commit', mono(info.commit || '—')),
+            ...moving('about.built', info.build ? formatDate(info.build) : '—'),
+            ...moving('about.commit', mono(info.commit || '—')),
             ...row('about.system', `${info.os ?? ''} · ${info.arch ?? ''}${info.kind ? ` · ${t(`srv.type.${info.kind}`)}` : ''}`),
             ...row('about.licence', t('about.licenceValue')),
             ...row('about.network', t('about.networkValue')));
