@@ -243,15 +243,21 @@ fn escape_like(text: &str) -> String {
 /// published on this PC (`origin = 'moi'`) or signed by one of my `own` keys:
 /// my listings coming back from peers (other PC, old install,
 /// seedbox) have `origin = 'pair'` and used to count under "Others".
+///
+/// `publisher` is in none of the list indexes (see `view_indexes`): testing
+/// it on `f` made SQLite re-read every listing with its image, so "Others"
+/// took minutes on a large database and the interface fell back to the
+/// disk read ("the Veldra service does not answer"). My listings are found
+/// instead through `fiches_propres(publisher, …)`, by rowid, which every
+/// index carries.
 pub fn push_owner(a: &Advanced, own: &[String], filters: &mut Vec<String>, args: &mut Vec<Value>) {
     let keys = vec!["?"; own.len()].join(", ");
+    let mine = format!("SELECT rowid FROM fiches WHERE publisher IN ({keys})");
     match a.owner.as_deref() {
         Some("moi") if own.is_empty() => filters.push("f.origin = 'moi'".into()),
-        Some("moi") => filters.push(format!("(f.origin = 'moi' OR f.publisher IN ({keys}))")),
+        Some("moi") => filters.push(format!("(f.origin = 'moi' OR f.rowid IN ({mine}))")),
         Some("autres") if own.is_empty() => filters.push("f.origin != 'moi'".into()),
-        Some("autres") => {
-            filters.push(format!("f.origin != 'moi' AND f.publisher NOT IN ({keys})"))
-        }
+        Some("autres") => filters.push(format!("f.origin != 'moi' AND f.rowid NOT IN ({mine})")),
         _ => return,
     }
     args.extend(own.iter().map(|k| Value::from(k.clone())));
@@ -300,7 +306,10 @@ mod tests {
         };
         let (mut f, mut args) = (Vec::new(), Vec::new());
         push_owner(&a, &["k1".into(), "k2".into()], &mut f, &mut args);
-        assert_eq!(f, ["f.origin != 'moi' AND f.publisher NOT IN (?, ?)"]);
+        assert_eq!(
+            f,
+            ["f.origin != 'moi' AND f.rowid NOT IN (SELECT rowid FROM fiches WHERE publisher IN (?, ?))"]
+        );
         assert_eq!(args.len(), 2);
     }
 

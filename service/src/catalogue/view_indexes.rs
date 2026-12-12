@@ -14,10 +14,13 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 const INDEXES: &[(&str, &str)] = &[
+    // `size_bytes` is read by the "same file published several times" rule
+    // (`copies`) for every listing of the list: without it here, the
+    // counters re-read every listing again. Replaces `fiches_vue` (see `OLD`).
     (
-        "fiches_vue",
-        "CREATE INDEX IF NOT EXISTS fiches_vue
-             ON fiches(category, adult, added_at, id, origin)",
+        "fiches_vue_taille",
+        "CREATE INDEX IF NOT EXISTS fiches_vue_taille
+             ON fiches(category, adult, added_at, id, origin, size_bytes)",
     ),
     (
         "fiches_par_id",
@@ -40,6 +43,9 @@ const INDEXES: &[(&str, &str)] = &[
         "CREATE INDEX IF NOT EXISTS fiches_propres ON fiches(publisher, origin, demo)",
     ),
 ];
+
+/// Indexes replaced by a larger one above, dropped once it is built.
+const OLD: &[&str] = &["fiches_vue"];
 
 /// Starts building the missing indexes on their own thread.
 pub fn build_in_background(path: &Path) {
@@ -74,6 +80,9 @@ fn build(path: &PathBuf) -> rusqlite::Result<()> {
             start.elapsed().as_secs()
         );
         built = true;
+    }
+    for name in OLD {
+        db.execute_batch(&format!("DROP INDEX IF EXISTS {name}"))?;
     }
     if built {
         // Quick statistics (sample): without them, SQLite does not always choose
@@ -139,6 +148,59 @@ mod tests {
                 plan.iter()
                     .any(|p| p.contains("COVERING INDEX fiches_par_id_tri")),
                 "{order} : {plan:?}"
+            );
+        }
+    }
+
+    /// Counters of the catalogue, and of "Show › Others" with my keys:
+    /// counted on the indexes alone. Testing `f.publisher`, or `f.size_bytes`
+    /// for the copies, re-read every listing (minutes on a large database).
+    #[test]
+    fn counters_without_reading_listings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.sqlite3");
+        drop(Catalogue::open(&path).unwrap());
+        build(&path).unwrap();
+        let db = Connection::open(&path).unwrap();
+        // No owner: the catalogue as it opens. "My listings" only reads my
+        // few listings (multi-index OR), it is not checked here.
+        for owner in [None, Some("autres")] {
+            let a = crate::catalogue::filters::Advanced {
+                owner: owner.map(Into::into),
+                ..Default::default()
+            };
+            let (mut filters, mut args): (Vec<String>, Vec<rusqlite::types::Value>) = (
+                vec![
+                    "f.adult = 0".to_owned(),
+                    veldra_core::catalogue_sql::HIDE_DEAD.into(),
+                    veldra_core::catalogue_sql::hide_lesser(),
+                ],
+                vec![veldra_core::catalogue_sql::DOUBTFUL.into()],
+            );
+            crate::catalogue::filters::push_owner(
+                &a,
+                &["k1".into(), "k2".into()],
+                &mut filters,
+                &mut args,
+            );
+            let sql = format!(
+                "EXPLAIN QUERY PLAN SELECT f.category, COUNT(*) FROM fiches f
+                 WHERE {} GROUP BY f.category",
+                filters.join(" AND ")
+            );
+            let plan: Vec<String> = db
+                .prepare(&sql)
+                .unwrap()
+                .query_map(rusqlite::params_from_iter(args.iter()), |r| {
+                    r.get::<_, String>(3)
+                })
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            // The main loop on `f` (first line) never re-reads the listing.
+            assert!(
+                plan[0].starts_with("SCAN f USING COVERING INDEX"),
+                "{owner:?}: {plan:?}"
             );
         }
     }

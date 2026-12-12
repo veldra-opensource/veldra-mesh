@@ -19,6 +19,8 @@ mod complements;
 pub mod copies;
 mod enrich;
 mod filters;
+#[cfg(test)]
+mod filters_bench;
 mod fts;
 pub mod hashes;
 pub mod health;
