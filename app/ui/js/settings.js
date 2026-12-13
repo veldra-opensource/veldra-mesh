@@ -21,6 +21,7 @@ import { initDestination } from './destination.js';
 import { initSources } from './sources.js';
 import { initRescan } from './rescan.js';
 import { bindSpeedPlan } from './speed-plan.js';
+import { initProtectionSettings } from './protection.js';
 import { errorMessage, formatBytes, prefs, toast } from './ui.js';
 
 /** Last saved appearance, applied before the service answers. */
@@ -38,6 +39,7 @@ export function initSettings({ onRenamed, onDeleted }) {
             sources.fill(current);
             cache.fill(current);
             plan.fill(current);
+            protection.fill(current);
             document.dispatchEvent(new CustomEvent('settings:changed', { detail: current }));
         } catch (err) {
             toast(errorMessage(err), 'error');
@@ -45,9 +47,11 @@ export function initSettings({ onRenamed, onDeleted }) {
             sources.fill(current);
             cache.fill(current);
             plan.fill(current);
+            protection.fill(current);
         }
     }
     const sources = initSources(view.querySelector('#s-sources'), save);
+    const protection = initProtectionSettings(view.querySelector('#s-protection'), save);
     const rescan = initRescan(view.querySelector('[data-rescan]'));
     initVpn();
     initServer();
@@ -61,6 +65,7 @@ export function initSettings({ onRenamed, onDeleted }) {
         sources.fill(current);
         cache.fill(current);
         plan.fill(current);
+        protection.fill(current);
     });
 
     // Table of contents: each section has its own page.
@@ -179,6 +184,7 @@ export function initSettings({ onRenamed, onDeleted }) {
                 sources.fill(current);
                 cache.fill(current);
                 plan.fill(current);
+                protection.fill(current);
                 ports.fill(current, true);
                 api.catalogueSources().then((r) => cache.disk(r)).catch(() => { /* unknown space: nothing displayed */ });
                 masked.refresh();

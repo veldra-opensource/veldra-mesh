@@ -7,6 +7,7 @@
  */
 import { attachmentNode, prepare } from './attach.js';
 import { locale, t } from './i18n.js';
+import { trustChip } from './trust.js';
 import { el, errorMessage, icon, toast } from './ui.js';
 
 /** Groups the messages of the same author written less than 5 minutes apart. */
@@ -82,7 +83,11 @@ function follow(list) {
  * hidden); if we are reading higher up, the view does not move and a
  * "New messages ↓" button appears.
  */
-export function renderMessages(list, messages, { me, onReply, onHide = null, onPerson = null, toBottom = false }) {
+/**
+ * `trust`: user → level of the sharer behind them (#29), shown next to their
+ * username; their own messages never carry one.
+ */
+export function renderMessages(list, messages, { me, onReply, onHide = null, onPerson = null, toBottom = false, trust = null }) {
     const scroller = list;
     const { jump } = follow(list);
     // Hidden list: no measurement possible, we keep what we knew (at the bottom by default).
@@ -108,6 +113,7 @@ export function renderMessages(list, messages, { me, onReply, onHide = null, onP
             el('div', { class: 'msg__body' },
                 grouped ? null : el('p', { class: 'msg__meta' },
                     clickable ? personButton('msg__who', ...author) : author,
+                    m.from !== me && trust?.[m.from] ? trustChip(trust[m.from]) : null,
                     el('time', { class: 'msg__time', text: formatTime(m.sent_at) })),
                 m.reply_to ? el('p', { class: 'msg__quote', text: quoted ? `${quoted.pseudo} : ${excerpt(summary(quoted))}` : t('chat.quoteMissing') }) : null,
                 m.text ? el('p', { class: 'msg__text', text: m.text }) : null,
@@ -211,15 +217,28 @@ export function bindComposer(form, send) {
     return { setReply, focus: () => input.focus() };
 }
 
+/**
+ * People to show as contacts: everyone whose Veldra Mesh is running (chat open
+ * or not, no difference is shown), without oneself nor the other accounts of
+ * this PC that are signed out, sorted by username.
+ */
+export function runningPeople(people, me) {
+    return people
+        .filter((p) => p.user !== me && (p.online || (p.service && !p.local)))
+        .sort((a, b) => a.pseudo.localeCompare(b.pseudo));
+}
+
 /** Row of a person (directory, conversations). */
-export function personRow(person, { action, onClick, extra = null, unread = 0 }) {
+export function personRow(person, { action, onClick, extra = null, unread = 0, trust = null }) {
+    const state = person.online || person.service ? 'true' : 'false';
     return el('li', { class: 'person' },
         el('button', { class: 'person__main', type: 'button', onclick: onClick, title: action },
             el('span', { class: 'avatar person__avatar', 'aria-hidden': 'true', text: avatarLetter(person.pseudo) },
-                el('span', { class: 'person__dot', dataset: { online: String(Boolean(person.online)) } })),
+                el('span', { class: 'person__dot', dataset: { online: state } })),
             el('span', { class: 'person__name' },
                 el('strong', { text: person.pseudo }),
-                el('span', { class: 'msg__fp', text: `·${fingerprint(person.user)}` })),
+                el('span', { class: 'msg__fp', text: `·${fingerprint(person.user)}` }),
+                trust ? el('span', { class: 'trust-person' }, trustChip(trust)) : null),
             extra,
             unread ? el('span', { class: 'badge person__unread', text: String(unread) }) : null));
 }

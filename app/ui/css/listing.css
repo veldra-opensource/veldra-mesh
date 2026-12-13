@@ -37,11 +37,6 @@
 
 .fp-publisher { display: grid; gap: var(--space-3); }
 .fp-publisher__who { display: flex; gap: var(--space-3); align-items: center; }
-.fp-rank { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 0.8rem; font-weight: 600; }
-.fp-rank--ok { color: var(--color-success); }
-.fp-rank--warn { color: var(--color-warning); }
-.fp-rank--bad { color: var(--color-danger); }
-.fp-rank--muted { color: var(--color-text-muted); }
 
 .fp-rating { display: grid; grid-template-columns: auto 1fr; gap: var(--space-5); align-items: center; }
 .fp-rating__big { display: grid; justify-items: center; gap: 2px; }

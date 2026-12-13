@@ -6,6 +6,9 @@
 //! codec, audio, language, release flags) and the trailing group. We detect
 //! the year and the series marks (S01E02, S01, 1x02, "Saison 2",
 //! "Season 2", "Intégrale"), even if the listing is filed under movies.
+//! Long-running anime are numbered from the first episode, without a
+//! season: "One.Piece.E1175", "Detective Conan - 1150", "Naruto Episode 12".
+//! That number is kept in `episode` with no `season`.
 
 /// What can be extracted from a release name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -271,6 +274,12 @@ pub fn parse(raw: &str) -> Release {
             out.season = out.season.or(Some(season));
             out.episode = out.episode.or(episode);
             title_done = true;
+        } else if let Some((episode, used)) = absolute_episode(&tokens[i..], !title.is_empty()) {
+            // "One.Piece.E1175": episode counted from the start, no season.
+            out.series = true;
+            out.episode = out.episode.or(Some(episode));
+            title_done = true;
+            i += used - 1;
         } else if matches!(base, "saison" | "season" | "series" | "temporada")
             && tokens
                 .get(i + 1)
@@ -525,6 +534,34 @@ fn season_marker(low: &str) -> Option<(u16, Option<u16>)> {
     (ok(s) && ok(e) && e.len() >= 2).then(|| (s.parse().unwrap_or(0), e.parse().ok()))
 }
 
+/// Absolute episode number (anime counted from the first episode):
+/// "E1175", "EP1175", "Episode 1175", "Ep 12", or "- 1175" right after
+/// the title ("[SubsPlease] One Piece - 1175 (1080p)"). Returns the
+/// number and how many words it took. `after_title`: a title was already
+/// read (a name never starts with its episode number).
+fn absolute_episode(tokens: &[&str], after_title: bool) -> Option<(u16, usize)> {
+    if !after_title {
+        return None;
+    }
+    let number = |s: &str| {
+        (1..=4).contains(&s.len()) && s.chars().all(|c| c.is_ascii_digit()) && !is_year(s)
+    };
+    let low = tokens.first()?.to_lowercase();
+    let next = tokens.get(1).copied().unwrap_or_default();
+    for prefix in ["episode", "épisode", "ep", "e"] {
+        if let Some(rest) = low.strip_prefix(prefix) {
+            if !rest.is_empty() && number(rest) {
+                return Some((rest.parse().ok()?, 1));
+            }
+            if rest.is_empty() && prefix != "e" && number(next) {
+                return Some((next.parse().ok()?, 2));
+            }
+        }
+    }
+    // "Title - 1175": two digits at least ("Title - 2" can be a sequel).
+    (low == "-" && next.len() >= 2 && number(next)).then(|| Some((next.parse().ok()?, 2)))?
+}
+
 fn glued_complete(tok: &str) -> Option<&str> {
     let low = tok.to_lowercase();
     let cut = low.len().checked_sub("integrale".len())?;
@@ -725,6 +762,59 @@ mod tests {
         }
         let r = parse("Shogun.2024.S01E01E02.MULTi.2160p");
         assert_eq!(r.year, Some(2024));
+    }
+
+    #[test]
+    fn absolute_episodes() {
+        let cases: &[(&str, &str, u16)] = &[
+            (
+                "One.Piece.E1175.VOSTFR.1080p.WEBRiP.x265-KAF.mkv",
+                "One Piece",
+                1175,
+            ),
+            ("One Piece E1175", "One Piece", 1175),
+            (
+                "[SubsPlease] One Piece - 1175 (1080p) [A1B2C3D4].mkv",
+                "One Piece",
+                1175,
+            ),
+            (
+                "[Erai-raws] Detective Conan - 1150 [1080p][Multiple Subtitle].mkv",
+                "Detective Conan",
+                1150,
+            ),
+            (
+                "Detective.Conan.EP1150.VOSTFR.720p",
+                "Detective Conan",
+                1150,
+            ),
+            ("Naruto Shippuden Episode 12 VOSTFR", "Naruto Shippuden", 12),
+            ("Boruto.Ep.293.VOSTFR.1080p", "Boruto", 293),
+            ("Dragon.Ball.Super.E05.FRENCH.720p", "Dragon Ball Super", 5),
+        ];
+        for (raw, title, episode) in cases {
+            let r = parse(raw);
+            assert!(r.series, "{raw}");
+            assert_eq!(
+                (r.title.as_str(), r.season, r.episode),
+                (*title, None, Some(*episode)),
+                "{raw}"
+            );
+        }
+        // A season mark stays first.
+        let r = parse("One.Piece.S22E1175.VOSTFR");
+        assert_eq!((r.season, r.episode), (Some(22), Some(1175)));
+        // Not episodes: a year after a dash, a sequel number, a title
+        // starting with E, the E-AC3 codec.
+        for raw in [
+            "Blade Runner - 2049",
+            "Rocky - 2",
+            "E.T.1982.1080p",
+            "Dune.2021.1080p.E-AC3.x265",
+            "Seven.1995.1080p",
+        ] {
+            assert!(!parse(raw).series, "{raw}");
+        }
     }
 
     #[test]

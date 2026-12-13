@@ -148,6 +148,18 @@ test('visual: every main page, light and dark, wide and narrow', async ({ page }
         if (await openView(page, 'en-ligne')) await shot(page, 'v-en-ligne');
     });
 
+    await test.step('Home: dashboard, then the desktop and back', async () => {
+        expect(await openView(page, 'accueil')).toBe(true);
+        await expect(page.locator('[data-dash]')).toBeVisible();
+        await page.click('.dash-card__desk');
+        await expect(page.locator('[data-os]')).toBeVisible();
+        await expect(page.locator('[data-dash]')).toBeHidden();
+        await page.waitForTimeout(800);
+        await shot(page, 'v-bureau');
+        await page.click('[data-os-back]');
+        await expect(page.locator('[data-dash]')).toBeVisible();
+    });
+
     await test.step('settings sections', async () => {
         expect(await openView(page, 'reglages')).toBe(true);
         // Sections hidden on this server (account, for example) are left out.

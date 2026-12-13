@@ -19,6 +19,8 @@ mod complements;
 pub mod copies;
 mod enrich;
 mod filters;
+#[cfg(test)]
+mod filters_bench;
 mod fts;
 pub mod hashes;
 pub mod health;
@@ -137,7 +139,8 @@ pub struct ListingSummary {
     /// Average of the ratings left by the community.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rating: Option<reviews::Rating>,
-    /// "douteux" or "pieges" for a badly rated sharer (see `reputation`).
+    /// Level of the sharer, from the reviews on their listings (see
+    /// `reputation::rank`); absent for my own shares.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publisher_rank: Option<&'static str>,
     /// Same file published several times: number of copies (see `copies`).
@@ -1059,11 +1062,14 @@ impl Catalogue {
             args.push(fts.clone().into());
         }
         if let Some(min) = q.year_min {
-            filters.push("f.year >= ?".into());
+            // `+`: tested on the list index being walked (see `view_indexes`).
+            // Through the year index, SQLite re-read every listing of the
+            // range (#200, #217).
+            filters.push("+f.year >= ?".into());
             args.push(i64::from(min).into());
         }
         if let Some(max) = q.year_max {
-            filters.push("f.year <= ?".into());
+            filters.push("+f.year <= ?".into());
             args.push(i64::from(max).into());
         }
         if q.hide_adult {
@@ -1180,20 +1186,6 @@ impl Catalogue {
             _ => order,
         };
         let limit = q.limit.clamp(1, PAGE_MAX);
-        // Sorted by title without searched words: the page walks the title
-        // index and stops at `limit` listings. Through the year index, SQLite
-        // tested the copies (`copies`) of every listing of the range before
-        // sorting them (1 s for 1980-1999 on 100,000 listings, #200). The `+`
-        // only changes the page: the counters keep the year index.
-        let by_title = fts.is_none() && matches!(q.sort.as_str(), "titre" | "titre_desc");
-        let for_page = |w: &str| {
-            if by_title {
-                w.replace("f.year >= ?", "+f.year >= ?")
-                    .replace("f.year <= ?", "+f.year <= ?")
-            } else {
-                w.to_owned()
-            }
-        };
         // The listings of dubious sharers come after all the others
         // (see `reputation`): two lists one after the other, each in
         // the requested order. Without a dubious sharer, a single one.
@@ -1224,7 +1216,7 @@ impl Catalogue {
             let mut items = Vec::new();
             if q.offset < high_total {
                 items = self.page(
-                    &for_page(&where_clause(&high)),
+                    &where_clause(&high),
                     &high_args,
                     order,
                     limit,
@@ -1234,12 +1226,12 @@ impl Catalogue {
             let room = limit.saturating_sub(items.len() as u32);
             if room > 0 && low_total > 0 {
                 let skip = q.offset.saturating_sub(high_total);
-                items.extend(self.page(&for_page(&low_where), &low_args, order, room, skip)?);
+                items.extend(self.page(&low_where, &low_args, order, room, skip)?);
             }
             items
         } else {
             tracker.passed(steps::Step::Page);
-            self.page(&for_page(&full_where), &args, order, limit, q.offset)?
+            self.page(&full_where, &args, order, limit, q.offset)?
         };
 
         let suggestion = if total == 0 && fts.is_some() {
@@ -1276,7 +1268,8 @@ impl Catalogue {
                     f.origin, json_extract(f.json, '$.details.torrent'),
                     (SELECT group_concat(genre) FROM fiche_genres g WHERE g.id = f.id),
                     {rating},
-                    (SELECT score FROM fiches_reputation r WHERE r.id = f.id),
+                    (SELECT printf('%.4f|%.4f', score, weight) FROM publisher_reputation p
+                     WHERE p.publisher = f.publisher),
                     {copies}
              FROM fiches f
              WHERE f.rowid IN (SELECT f.rowid FROM fiches f {full_where}
@@ -1299,8 +1292,9 @@ impl Catalogue {
                 let variant = variant::of(name);
                 let genres: Option<String> = r.get(11)?;
                 let rating = reviews::parse_rating(r.get(12)?);
-                let score: Option<f64> = r.get(13)?;
+                let reputation: Option<String> = r.get(13)?;
                 let copies: u32 = r.get(14)?;
+                let origin: String = r.get(9)?;
                 Ok(ListingSummary {
                     id: r.get(0)?,
                     category,
@@ -1311,14 +1305,15 @@ impl Catalogue {
                     publisher_fingerprint: fingerprint_hex(&publisher),
                     publisher_name: r.get(7)?,
                     has_image: r.get(8)?,
-                    origin: r.get(9)?,
+                    publisher_rank: (origin != crate::shares::ORIGIN)
+                        .then(|| reputation::rank_of_row(reputation.as_deref())),
+                    origin,
                     episode,
                     variant,
                     genres: genres
                         .map(|g| g.split(',').map(str::to_owned).collect())
                         .unwrap_or_default(),
                     rating,
-                    publisher_rank: score.map(|s| reputation::rank(s, f64::INFINITY)),
                     copies,
                 })
             })?

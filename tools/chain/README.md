@@ -9,7 +9,7 @@ Workflow: [`.forgejo/workflows/chain.yml`](../../.forgejo/workflows/chain.yml).
 |---|---|---|---|
 | 1 | **Code**: tests, clippy, coverage, security checks | Windows, WSL | `cargo test`, `cargo clippy`, `cargo llvm-cov`, security checks |
 | 2 | **Install and update**: latest release, then the candidate on the same data | Windows | [`outils/circuit/verifier-avant-publication.ps1`](../../outils/circuit/verifier-avant-publication.ps1) |
-| 3 | **Mesh end to end**: 3 nodes find each other, exchange a listing, a private message, a room message and a torrent | WSL, Docker | [`mesh.sh`](mesh.sh) |
+| 3 | **Mesh end to end**: 3 nodes find each other, exchange a listing, a private message, a room message and a torrent, and one finds a listing it lacks by searching the others | WSL, Docker | [`mesh.sh`](mesh.sh) |
 | 4 | **Interface**: visual test (every main page and settings section, dark and light, wide and narrow, layout checks, screenshots compared), then sign in, search, open a listing, switch to English. Also runs alone as the required visual test ([`visual.yml`](../../.forgejo/workflows/visual.yml)) | WSL, Docker, Playwright | [`ui.sh`](ui.sh), [`ui/ui.spec.cjs`](ui/ui.spec.cjs) |
 | 5 | **Load**: 100,000 listings, search times and memory | WSL, Docker | [`load.sh`](load.sh) |
 | 6 | **Torznab** against a real Prowlarr | WSL, Docker | [`prowlarr.sh`](prowlarr.sh) |

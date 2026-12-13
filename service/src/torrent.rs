@@ -245,6 +245,7 @@ impl Engine {
             let guard = self.exe_guard.lock().unwrap_or_else(|e| e.into_inner());
             for t in &mut items {
                 t.executables = guard.alert(&t.id);
+                t.protection = crate::protection::check_of(&t.id);
             }
         }
         {
@@ -387,6 +388,12 @@ impl Engine {
     /// on hold as long as it is missing.
     pub fn resume(&self, id: &str) -> anyhow::Result<()> {
         let h = self.handle(id)?;
+        // A virus was found in it (#212): it is not shared again.
+        anyhow::ensure!(
+            crate::protection::check_of(id).and_then(|c| c.verdict).as_deref() != Some("menace"),
+            "Un virus a été trouvé dans ce téléchargement : il ne peut pas être repris. \
+             Supprimez les fichiers."
+        );
         // "Reshare" after a sharing duration has elapsed.
         self.seed_times().reshare(id, now_unix());
         {
@@ -458,6 +465,11 @@ impl Engine {
         self.watch.clone()
     }
 
+    /// Runtime of the engine, for the blocking threads (protection).
+    pub(crate) fn rt(&self) -> &Handle {
+        &self.rt
+    }
+
     pub(crate) fn exe_guard(&self) -> Arc<Mutex<executables::Guard>> {
         self.exe_guard.clone()
     }
@@ -484,6 +496,7 @@ impl Engine {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .forget(id);
+        crate::protection::forget(id);
         if self.session.get(hash).is_some() {
             return self.rt.block_on(self.session.delete(hash, delete_files));
         }

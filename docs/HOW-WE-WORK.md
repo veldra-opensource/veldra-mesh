@@ -17,7 +17,7 @@ flowchart LR
     B -->|green| C["dev<br/>week's batch"]
     C --> D["Pre-release<br/>checks"]
     D -->|green| E["3 · One PR<br/>on GitHub"]
-    E --> F["Saturday<br/>release"]
+    E --> F["Weekend<br/>release"]
 ```
 
 1. **We code on a branch**, one per task, each linked to an issue.
@@ -54,8 +54,8 @@ so it gets fixed faster. Issues in English are very welcome.
 
 ## One release a week
 
-Rather than several releases on the same day, **one release a week, on
-Saturday** ([calendar](#release-calendar)),
+Rather than several releases on the same day, **one release a week, at the
+weekend (Saturday or Sunday)** ([calendar](#release-calendar)),
 built from the `dev` batch. Every change is written down, in French and in
 English, in the [**CHANGELOG**](../CHANGELOG.md).
 
@@ -64,12 +64,13 @@ approval.
 
 ## Release calendar
 
-**A release ships every Saturday**, when something is ready and checked. It
-arrives on its own through the app's automatic update.
+**A release ships every weekend (Saturday or Sunday)**, when something is
+ready and checked. It arrives on its own through the app's automatic update.
 
-### Next release: v0.3.16, Saturday 19 December 2026
+### Next release: v0.3.16, weekend of 12–13 December 2026
 
-Content to come from the `dev` batch.
+Content: the `dev` batch ([CHANGELOG](../CHANGELOG.md), "Unreleased").
+The one after: weekend of 19–20 December 2026.
 
 Work in progress: [roadmap](https://github.com/users/Veldra-opensource/projects/1)
 and [`important` issues](https://github.com/Veldra-opensource/veldra-mesh/issues?q=is%3Aopen+label%3Aimportant).

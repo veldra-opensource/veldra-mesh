@@ -118,6 +118,11 @@ pub struct Shares {
 }
 
 impl Shares {
+    /// Public sharing key of this PC: the one that signs its listings and reviews.
+    pub fn publisher_key(&self) -> String {
+        self.key.public_key_hex()
+    }
+
     pub fn new(
         rt: tokio::runtime::Handle,
         engine: Engine,

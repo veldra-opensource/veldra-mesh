@@ -36,7 +36,7 @@ export function follow(link) {
     }
 }
 
-function ago(at) {
+export function ago(at) {
     const secs = Math.max(0, Math.round(Date.now() / 1000 - at));
     const rtf = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
     if (secs < 60) return rtf.format(0, 'second');
@@ -135,7 +135,7 @@ export function createNotifications(button, count, panel, sideBadge = null) {
     return { refresh, open, close };
 }
 
-const KIND_ICONS = {
+export const KIND_ICONS = {
     episode: 'play',
     fini: 'download',
     demande_dispo: 'star',

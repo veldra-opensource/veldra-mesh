@@ -43,13 +43,15 @@ jobs:
       - name: Wait for the machine (one heavy job at a time)
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
         run: |
-          & 'C:\ci\veldra-mesh-securite\outils\circuit\machine-lock.ps1' take -Who '${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}'
+          & 'C:\ci\veldra-mesh-securite\outils\circuit\machine-lock.ps1' take -Who '${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}' -MaxMinutes 310
           exit $LASTEXITCODE
       - name: 1. CodeQL JavaScript
         if: ${{ !cancelled() }}
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
         run: |
-          & 'C:\ci\veldra-mesh-securite\outils\securite\controles.ps1' -Controle codeql -Langues javascript -Depot 'C:\ci\veldra-mesh-securite' -Nuit
+          # 3 GB: with the default 2 GB, CodeQL's Java heap (692 MiB) ran out
+          # on the night suite. Safe: only one heavy job runs at a time.
+          & 'C:\ci\veldra-mesh-securite\outils\securite\controles.ps1' -Controle codeql -Langues javascript -Depot 'C:\ci\veldra-mesh-securite' -Nuit -RamCodeQL 3072
           exit $LASTEXITCODE
       - name: 2. Docker (image de base)
         if: ${{ !cancelled() }}

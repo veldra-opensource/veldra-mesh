@@ -50,6 +50,43 @@ impl Default for Appearance {
     }
 }
 
+/// Settings › Protection (issue #212): checks of the programs and
+/// archives of a download before it is marked ready.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Protection {
+    /// Fingerprints compared with VirusTotal, MalwareBazaar and the
+    /// lists of known software (only the SHA-256 leaves, never the file).
+    /// VirusTotal and MalwareBazaar need the user's own key.
+    pub lookup: bool,
+    /// Scan by the antivirus of the PC (Microsoft Defender, ClamAV).
+    pub local_scan: bool,
+    /// Authenticode signature of Windows programs.
+    pub signature: bool,
+    /// Trap hints (double extension, shortcut, password archive...).
+    pub traps: bool,
+    /// A listing is hidden once this many people report a virus.
+    pub hide_reported_at: u8,
+    /// Programs younger than this many days get a warning.
+    pub new_warning_days: u8,
+}
+
+impl Default for Protection {
+    fn default() -> Self {
+        Self {
+            lookup: true,
+            local_scan: true,
+            signature: true,
+            traps: true,
+            hide_reported_at: 3,
+            new_warning_days: 7,
+        }
+    }
+}
+
+pub const HIDE_REPORTED_RANGE: (u8, u8) = (1, 50);
+pub const NEW_WARNING_RANGE: (u8, u8) = (0, 90);
+
 /// Settings > Display.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -78,6 +115,7 @@ pub struct Settings {
     /// Pauses (only once) a download that contains an
     /// executable while its listing is neither "Software" nor "Game".
     pub pause_executables: bool,
+    pub protection: Protection,
     pub start_with_pc: bool,
     /// With the window closed, Home notifications are also shown as
     /// system notifications (Windows, Linux).
@@ -119,6 +157,7 @@ impl Default for Settings {
             max_active_downloads: 4,
             disk_reserve_gb: 2,
             pause_executables: true,
+            protection: Protection::default(),
             // The portable version does not register itself at PC startup
             // (can be enabled in the settings).
             start_with_pc: !paths::is_portable(),
@@ -214,6 +253,11 @@ impl Settings {
         self.max_active_downloads = self
             .max_active_downloads
             .clamp(MAX_ACTIVE_RANGE.0, MAX_ACTIVE_RANGE.1);
+        let p = &mut self.protection;
+        p.hide_reported_at = p
+            .hide_reported_at
+            .clamp(HIDE_REPORTED_RANGE.0, HIDE_REPORTED_RANGE.1);
+        p.new_warning_days = p.new_warning_days.min(NEW_WARNING_RANGE.1);
         self.disk_reserve_gb = self
             .disk_reserve_gb
             .clamp(DISK_RESERVE_RANGE.0, DISK_RESERVE_RANGE.1);

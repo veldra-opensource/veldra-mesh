@@ -67,13 +67,17 @@ const TRUST_RATING: f64 = 4.0;
 /// Score thresholds (from −2 to +2).
 pub use veldra_core::catalogue_sql::{BAD, DOUBTFUL};
 const RELIABLE: f64 = 0.5;
+/// "Very reliable": a high score carried by a real weight of reviews, more
+/// than my own rating alone (me and a trusted author, or four trusted ones).
+const VERY_RELIABLE: f64 = 1.2;
+const VERY_RELIABLE_WEIGHT: f64 = 4.0;
 /// Below this review weight, the sharer stays "new".
 const KNOWN_WEIGHT: f64 = 0.5;
 
 /// Reputation of a sharer, for the listing.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Reputation {
-    /// "fiable", "neutre", "nouveau", "douteux" or "pieges".
+    /// "tres_fiable", "fiable", "neutre", "nouveau", "douteux" or "pieges".
     pub rank: &'static str,
     /// Score from −2 (very badly rated) to +2.
     pub score: f64,
@@ -90,6 +94,8 @@ pub fn rank(score: f64, weight: f64) -> &'static str {
         "douteux"
     } else if weight < KNOWN_WEIGHT {
         "nouveau"
+    } else if score >= VERY_RELIABLE && weight >= VERY_RELIABLE_WEIGHT {
+        "tres_fiable"
     } else if score >= RELIABLE {
         "fiable"
     } else {
@@ -97,7 +103,19 @@ pub fn rank(score: f64, weight: f64) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+/// Level from a "score|weight" read in SQL; "nouveau" without reviews.
+pub fn rank_of_row(row: Option<&str>) -> &'static str {
+    let parsed = row
+        .and_then(|r| r.split_once('|'))
+        .and_then(|(s, w)| Some((s.parse::<f64>().ok()?, w.parse::<f64>().ok()?)));
+    match parsed {
+        Some((score, weight)) => rank(score, weight),
+        None => "nouveau",
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
 enum Kind {
     Me,
     Trusted,
@@ -110,7 +128,28 @@ enum Kind {
 struct Tally {
     /// Per kind of author: (sum of weights, sum of weights × deviation).
     sums: HashMap<Kind, (f64, f64)>,
+    /// Per kind of author: (voices, sum of their average ratings).
+    voices: HashMap<Kind, (u32, f64)>,
     reviewers: u32,
+}
+
+/// Kinds of authors, from the one that counts the most.
+const KINDS: [Kind; 5] = [
+    Kind::Me,
+    Kind::Trusted,
+    Kind::Stamped,
+    Kind::Aged,
+    Kind::New,
+];
+
+fn cap(kind: Kind) -> f64 {
+    match kind {
+        Kind::New => CAP_NEW,
+        Kind::Aged => CAP_AGED,
+        Kind::Stamped => CAP_STAMPED,
+        Kind::Trusted => CAP_TRUSTED,
+        Kind::Me => f64::INFINITY,
+    }
 }
 
 impl Tally {
@@ -125,6 +164,9 @@ impl Tally {
         let e = self.sums.entry(kind).or_default();
         e.0 += w;
         e.1 += w * (average - NEUTRAL);
+        let v = self.voices.entry(kind).or_default();
+        v.0 += 1;
+        v.1 += average;
         self.reviewers += 1;
     }
 
@@ -132,19 +174,106 @@ impl Tally {
     fn score(&self) -> (f64, f64) {
         let (mut weight, mut sum) = (0.0, 0.0);
         for (kind, (w, s)) in &self.sums {
-            let cap = match kind {
-                Kind::New => CAP_NEW,
-                Kind::Aged => CAP_AGED,
-                Kind::Stamped => CAP_STAMPED,
-                Kind::Trusted => CAP_TRUSTED,
-                Kind::Me => f64::INFINITY,
-            };
-            let scale = if *w > cap { cap / w } else { 1.0 };
+            let scale = scale(*w, cap(*kind));
             weight += w * scale;
             sum += s * scale;
         }
         (sum / (weight + PRIOR), weight)
     }
+
+    /// Where the level comes from: for each kind of author, the voices,
+    /// their average rating and their share of the total weight.
+    fn breakdown(&self) -> Vec<KindShare> {
+        let capped = |kind: Kind| {
+            self.sums
+                .get(&kind)
+                .map_or(0.0, |(w, _)| w * scale(*w, cap(kind)))
+        };
+        let total: f64 = KINDS.iter().map(|k| capped(*k)).sum();
+        KINDS
+            .iter()
+            .filter_map(|kind| {
+                let (voices, sum) = *self.voices.get(kind)?;
+                Some(KindShare {
+                    kind: *kind,
+                    voices,
+                    average: round2(sum / f64::from(voices)),
+                    share: if total > 0.0 {
+                        round2(capped(*kind) / total)
+                    } else {
+                        0.0
+                    },
+                    capped: self.sums.get(kind).is_some_and(|(w, _)| *w > cap(*kind)),
+                })
+            })
+            .collect()
+    }
+}
+
+/// Factor that brings the weight `w` of a kind of author back under its cap.
+fn scale(w: f64, cap: f64) -> f64 {
+    if w > cap {
+        cap / w
+    } else {
+        1.0
+    }
+}
+
+fn round2(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
+}
+
+/// One kind of author in the explanation of a level.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct KindShare {
+    /// "me", "trusted", "stamped", "aged" or "new".
+    kind: Kind,
+    /// Different authors of this kind.
+    pub voices: u32,
+    /// Average of their ratings (1 to 5).
+    pub average: f64,
+    /// Share of the total weight, from 0 to 1.
+    pub share: f64,
+    /// Their weight reached the cap of this kind (against fake accounts).
+    pub capped: bool,
+}
+
+/// A listing of the sharer with its ratings, for their profile.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct RatedListing {
+    pub id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    pub average: f32,
+    pub count: u32,
+}
+
+/// Profile of a sharer: their level and where it comes from. Nobody rates
+/// a person: everything is read from the reviews left on their listings.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct PublisherProfile {
+    pub publisher: String,
+    pub name: String,
+    pub fingerprint: String,
+    /// First listing of theirs received here (seconds), 0 if none.
+    pub since: u64,
+    pub listings: u32,
+    /// Their listings that received at least one rating.
+    pub rated_listings: u32,
+    /// Ratings received on their listings.
+    pub reviews: u32,
+    /// Average of those ratings, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub average: Option<f64>,
+    pub reputation: Reputation,
+    pub breakdown: Vec<KindShare>,
+    /// Best rated listings first.
+    pub best: Vec<RatedListing>,
+    /// Least well rated listings (below 4 stars), worst first.
+    pub worst: Vec<RatedListing>,
+    /// This sharer is me: no level for my own listings.
+    pub me: bool,
 }
 
 impl Catalogue {
@@ -177,6 +306,32 @@ impl Catalogue {
     /// reviews and, for each, the key of the targeted listing: fast even on a
     /// large catalogue.
     pub fn refresh_reputation(&self, now: u64) -> rusqlite::Result<usize> {
+        let tallies = self.tallies(now)?;
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute("DELETE FROM publisher_reputation", [])?;
+        tx.execute("DELETE FROM fiches_reputation", [])?;
+        for (publisher, tally) in &tallies {
+            let (score, weight) = tally.score();
+            tx.execute(
+                "INSERT INTO publisher_reputation (publisher, score, weight, reviewers)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![publisher, score, weight, tally.reviewers],
+            )?;
+            if score <= DOUBTFUL {
+                // Through the keys index: only reads the listings of this sharer.
+                tx.execute(
+                    "INSERT OR REPLACE INTO fiches_reputation (id, score)
+                     SELECT id, ?2 FROM fiches WHERE publisher = ?1",
+                    params![publisher, score],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(tallies.len())
+    }
+
+    /// The weighted voices received by each rated sharer.
+    fn tallies(&self, now: u64) -> rusqlite::Result<HashMap<String, Tally>> {
         // My keys: the authors of the reviews written on this PC.
         let me: HashSet<String> = {
             let mut stmt = self
@@ -235,28 +390,7 @@ impl Catalogue {
                 .or_default()
                 .add(kind, sum / f64::from(*n));
         }
-
-        let tx = self.db.unchecked_transaction()?;
-        tx.execute("DELETE FROM publisher_reputation", [])?;
-        tx.execute("DELETE FROM fiches_reputation", [])?;
-        for (publisher, tally) in &tallies {
-            let (score, weight) = tally.score();
-            tx.execute(
-                "INSERT INTO publisher_reputation (publisher, score, weight, reviewers)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![publisher, score, weight, tally.reviewers],
-            )?;
-            if score <= DOUBTFUL {
-                // Through the keys index: only reads the listings of this sharer.
-                tx.execute(
-                    "INSERT OR REPLACE INTO fiches_reputation (id, score)
-                     SELECT id, ?2 FROM fiches WHERE publisher = ?1",
-                    params![publisher, score],
-                )?;
-            }
-        }
-        tx.commit()?;
-        Ok(tallies.len())
+        Ok(tallies)
     }
 
     fn kind_of(
@@ -298,11 +432,128 @@ impl Catalogue {
         let (score, weight, reviewers) = row.unwrap_or((0.0, 0.0, 0));
         Ok(Reputation {
             rank: rank(score, weight),
-            score: (score * 100.0).round() / 100.0,
+            score: round2(score),
             reviewers,
         })
     }
+
+    /// Reputation of several sharers at once (chat, lists). Keys that are
+    /// not 64 hexadecimal characters are left out.
+    pub fn reputations_of(
+        &self,
+        publishers: &[String],
+    ) -> rusqlite::Result<HashMap<String, Reputation>> {
+        let mut out = HashMap::new();
+        for p in publishers.iter().take(MAX_ASKED) {
+            let key = p.to_ascii_lowercase();
+            if key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+                let rep = self.reputation_of(&key)?;
+                out.insert(key, rep);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Profile of a sharer (see `PublisherProfile`). `me`: my sharing key.
+    pub fn publisher_profile(
+        &self,
+        publisher: &str,
+        me: Option<&str>,
+        now: u64,
+    ) -> rusqlite::Result<PublisherProfile> {
+        let publisher = publisher.to_ascii_lowercase();
+        let (listings, since, name): (u32, Option<i64>, Option<String>) = self.db.query_row(
+            "SELECT COUNT(*), MIN(added_at),
+                    (SELECT publisher_name FROM fiches WHERE publisher = ?1
+                     ORDER BY added_at DESC LIMIT 1)
+             FROM fiches WHERE publisher = ?1",
+            [&publisher],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let rated = self.rated_listings(&publisher)?;
+        let reviews: u32 = rated.iter().map(|r| r.count).sum();
+        let average = (reviews > 0).then(|| {
+            let sum: f64 = rated
+                .iter()
+                .map(|r| f64::from(r.average) * f64::from(r.count))
+                .sum();
+            round2(sum / f64::from(reviews))
+        });
+        let mut best: Vec<RatedListing> = rated.iter().take(3).cloned().collect();
+        best.retain(|r| r.average >= 4.0);
+        let worst: Vec<RatedListing> = rated
+            .iter()
+            .rev()
+            .filter(|r| r.average < 4.0 && !best.contains(r))
+            .take(2)
+            .cloned()
+            .collect();
+        let breakdown = self
+            .tallies(now)?
+            .remove(&publisher)
+            .map(|t| t.breakdown())
+            .unwrap_or_default();
+        Ok(PublisherProfile {
+            fingerprint: super::fingerprint_hex(&publisher),
+            name: name.unwrap_or_default(),
+            since: since.map_or(0, |s| s.max(0) as u64),
+            listings,
+            rated_listings: rated.len() as u32,
+            reviews,
+            average,
+            reputation: self.reputation_of(&publisher)?,
+            breakdown,
+            best,
+            worst,
+            me: me.is_some_and(|m| m.eq_ignore_ascii_case(&publisher)),
+            publisher,
+        })
+    }
+
+    /// Listings of a sharer that received ratings, best first.
+    fn rated_listings(&self, publisher: &str) -> rusqlite::Result<Vec<RatedListing>> {
+        let sql = format!(
+            "SELECT f.id, f.title, json_extract(f.json, '$.details.torrent'), {rating} AS r
+             FROM fiches f WHERE f.publisher = ?1 AND r IS NOT NULL",
+            rating = super::reviews::RATING_SQL,
+        );
+        let mut stmt = self.db.prepare(&sql)?;
+        let rows = stmt.query_map([publisher], |r| {
+            let title: String = r.get(1)?;
+            let torrent: Option<String> = r.get(2)?;
+            let variant = super::variant::of(torrent.as_deref().unwrap_or(&title));
+            Ok((
+                r.get::<_, String>(0)?,
+                title,
+                variant,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, title, variant, rating) = row?;
+            if let Some(rating) = super::reviews::parse_rating(rating) {
+                out.push(RatedListing {
+                    id,
+                    title,
+                    variant,
+                    average: rating.average,
+                    count: rating.count,
+                });
+            }
+        }
+        out.sort_by(|a, b| {
+            b.average
+                .total_cmp(&a.average)
+                .then(b.count.cmp(&a.count))
+                .then(a.title.cmp(&b.title))
+        });
+        Ok(out)
+    }
 }
+
+/// Sharers asked at most at once (`reputations_of`).
+const MAX_ASKED: usize = 200;
 
 /// SQL condition: the listing `f` comes from a sharer whose score is at
 /// most `?`. Only reads identifiers (covering index).
@@ -527,6 +778,120 @@ mod tests {
         // A new listing from the same sharer takes its rank right away.
         c.insert(&listing(&bad, "Piège 2"), "pair").unwrap();
         assert_eq!(listed(&c, Some(DOUBTFUL)).len(), 2);
+    }
+
+    #[test]
+    fn very_reliable_needs_more_than_my_rating_alone() {
+        let c = Catalogue::in_memory().unwrap();
+        let (p, me, friend) = (
+            Identity::generate(),
+            Identity::generate(),
+            Identity::generate(),
+        );
+        let f = listing(&p, "Excellent");
+        let ff = listing(&friend, "Ami");
+        c.insert(&f, "pair").unwrap();
+        c.insert(&ff, "pair").unwrap();
+        c.insert_review(&review(&f.id(), &me, 5), NOW, true)
+            .unwrap();
+        assert_eq!(rank_of(&c, &p), "fiable");
+        // A trusted author agrees: very reliable.
+        c.insert_review(&review(&ff.id(), &me, 5), NOW, true)
+            .unwrap();
+        c.insert_review(&review(&f.id(), &friend, 5), NOW, false)
+            .unwrap();
+        assert_eq!(rank_of(&c, &p), "tres_fiable");
+    }
+
+    #[test]
+    fn profile_explains_the_level() {
+        let c = Catalogue::in_memory().unwrap();
+        let (p, me) = (Identity::generate(), Identity::generate());
+        let good = listing(&p, "Bon");
+        let poor = listing(&p, "Moyen");
+        c.insert(&good, "pair").unwrap();
+        c.insert(&poor, "pair").unwrap();
+        c.insert(&listing(&p, "Pas noté"), "pair").unwrap();
+        c.insert_review(&review(&good.id(), &me, 5), NOW, true)
+            .unwrap();
+        c.insert_review(&review(&poor.id(), &me, 3), NOW, true)
+            .unwrap();
+        for _ in 0..10 {
+            let sybil = Identity::generate();
+            c.insert_review(&review(&good.id(), &sybil, 1), NOW, false)
+                .unwrap();
+        }
+        c.refresh_reputation(NOW).unwrap();
+        let key = p.public_key_hex();
+        let profile = c.publisher_profile(&key, None, NOW).unwrap();
+        assert_eq!(profile.name, "Partageur");
+        assert_eq!(
+            (profile.listings, profile.rated_listings, profile.reviews),
+            (3, 2, 12)
+        );
+        assert_eq!(profile.reputation, c.reputation_of(&key).unwrap());
+        assert!(!profile.me);
+        // My voice (average 4) first; the new keys, capped, after.
+        let kinds: Vec<_> = profile
+            .breakdown
+            .iter()
+            .map(|k| (k.voices, k.average, k.capped))
+            .collect();
+        assert_eq!(kinds, [(1, 4.0, false), (10, 1.0, true)]);
+        assert_eq!(profile.breakdown[0].share, 0.75);
+        // Listings: the raw averages, worst first ("Bon" is sunk by the
+        // fake keys, even though they weigh little on the level).
+        assert_eq!(
+            profile
+                .worst
+                .iter()
+                .map(|r| r.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Bon", "Moyen"]
+        );
+        assert!(profile.best.is_empty());
+        // My own key: flagged, the app shows no level.
+        assert!(
+            c.publisher_profile(&key, Some(&key.to_uppercase()), NOW)
+                .unwrap()
+                .me
+        );
+    }
+
+    #[test]
+    fn grid_carries_every_level_but_mine() {
+        let c = Catalogue::in_memory().unwrap();
+        let (p, me) = (Identity::generate(), Identity::generate());
+        let f = listing(&p, "Noté");
+        c.insert(&f, "pair").unwrap();
+        c.insert(&listing(&me, "À moi"), crate::shares::ORIGIN)
+            .unwrap();
+        c.insert(&listing(&Identity::generate(), "Inconnu"), "pair")
+            .unwrap();
+        c.insert_review(&review(&f.id(), &me, 5), NOW, true)
+            .unwrap();
+        c.refresh_reputation(NOW).unwrap();
+        let all = c
+            .search(&SearchQuery {
+                limit: 50,
+                ..Default::default()
+            })
+            .unwrap();
+        let rank = |t: &str| {
+            all.items
+                .iter()
+                .find(|f| f.title == t)
+                .unwrap()
+                .publisher_rank
+        };
+        assert_eq!(rank("Noté"), Some("fiable"));
+        assert_eq!(rank("Inconnu"), Some("nouveau"));
+        assert_eq!(rank("À moi"), None);
+        let many = c
+            .reputations_of(&[p.public_key_hex().to_uppercase(), "pas une clé".into()])
+            .unwrap();
+        assert_eq!(many.len(), 1);
+        assert_eq!(many[&p.public_key_hex()].rank, "fiable");
     }
 
     #[test]

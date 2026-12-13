@@ -31,7 +31,7 @@ mod rooms;
 mod store;
 mod torrent_file;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -155,7 +155,18 @@ pub struct Messaging {
     exchange_now: tokio::sync::Notify,
     /// Tests only: allows local addresses (127.0.0.1).
     allow_local: bool,
+    /// Sharing key of this PC: links each local user to the listings they
+    /// publish, to show their level in the chat (#29).
+    publisher: std::sync::OnceLock<veldra_core::Identity>,
+    /// Signed presences of this PC's users, kept across a restart so that
+    /// the others still see the service running with the application closed.
+    presence_file: Option<PathBuf>,
+    /// What `presence_file` holds: user and expiry hour.
+    saved_presences: Mutex<Vec<(String, u64)>>,
 }
+
+/// Name of the file next to the message database (never renamed).
+const PRESENCE_FILE: &str = "local-presences.json";
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -168,7 +179,58 @@ impl Messaging {
     pub fn open(node_key: &Path, database: &Path) -> std::io::Result<Arc<Self>> {
         let node = veldra_core::identity::load_or_create(node_key)?.box_key();
         let store = Store::open(database).map_err(std::io::Error::other)?;
-        Ok(Arc::new(Self::with(node, store)))
+        let mut m = Self::with(node, store);
+        m.presence_file = Some(database.with_file_name(PRESENCE_FILE));
+        m.restore_presences();
+        Ok(Arc::new(m))
+    }
+
+    /// Announces again, as signed in but chat closed, the users of this PC
+    /// whose presence is still valid: the service runs without the window.
+    fn restore_presences(&mut self) {
+        let Some(path) = &self.presence_file else {
+            return;
+        };
+        let Ok(raw) = std::fs::read(path) else {
+            return;
+        };
+        let now = now();
+        let kept: Vec<Presence> = serde_json::from_slice::<Vec<Presence>>(&raw)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| p.node == self.node_hex && p.is_valid(now))
+            .collect();
+        if let Ok(d) = self.directory.get_mut() {
+            for p in kept {
+                d.set_local(p, false, now);
+            }
+        }
+    }
+
+    /// Writes the presences of this PC's users when they change (at most
+    /// about once an hour per user: a heartbeat only pushes the expiry).
+    fn keep_presences(&self) {
+        let Some(path) = &self.presence_file else {
+            return;
+        };
+        let Ok(list) = self.directory.lock().map(|d| d.local_presences()) else {
+            return;
+        };
+        let key: Vec<(String, u64)> = list
+            .iter()
+            .map(|p| (p.user.clone(), p.expires / 3600))
+            .collect();
+        let Ok(mut saved) = self.saved_presences.lock() else {
+            return;
+        };
+        if *saved == key {
+            return;
+        }
+        if let Ok(json) = serde_json::to_vec(&list) {
+            if veldra_core::fsutil::write_private(path, &json).is_ok() {
+                *saved = key;
+            }
+        }
     }
 
     fn with(node: BoxKey, store: Store) -> Self {
@@ -184,6 +246,9 @@ impl Messaging {
             wake: tokio::sync::Notify::new(),
             exchange_now: tokio::sync::Notify::new(),
             allow_local: false,
+            publisher: std::sync::OnceLock::new(),
+            presence_file: None,
+            saved_presences: Mutex::default(),
         }
     }
 
@@ -209,7 +274,7 @@ impl Messaging {
         &self.node_hex
     }
 
-    /// Users of other PCs online right now (recent presence):
+    /// Users of other PCs whose service runs right now (chat open or not):
     /// the dots on the "Mesh" page, excluding relays and this PC.
     pub fn online_others(&self) -> u32 {
         self.directory
@@ -390,16 +455,26 @@ impl Messaging {
         }
     }
 
+    /// Sharing key of this PC (see `publisher`), given once at startup.
+    pub fn set_publisher(&self, key: veldra_core::Identity) {
+        let _ = self.publisher.set(key);
+    }
+
     /// Registration of a user of this PC (heartbeat from the app).
-    pub fn set_presence(&self, presence: Presence, online: bool) -> Result<(), &'static str> {
+    pub fn set_presence(&self, mut presence: Presence, online: bool) -> Result<(), &'static str> {
         let now = now();
         if presence.node != self.node_hex || !presence.is_valid(now) {
             return Err("Présence invalide.");
         }
+        presence.publisher = self
+            .publisher
+            .get()
+            .map(|key| veldra_core::messaging::PublisherLink::new(key, &presence.user));
         self.directory
             .lock()
             .map_err(|_| "Erreur interne.")?
             .set_local(presence, online, now);
+        self.keep_presences();
         // Mail may have been waiting for this user.
         self.wake.notify_one();
         Ok(())
@@ -433,6 +508,22 @@ mod tests {
     }
 
     #[test]
+    fn local_users_carry_the_sharing_key_of_this_pc() {
+        let m = Messaging::in_memory();
+        let share = Identity::generate();
+        m.set_publisher(Identity::from_secret(&share.secret_bytes()));
+        let alice = Identity::generate();
+        sign_in(&m, &alice, "alice");
+        let people = m.directory.lock().unwrap().people();
+        assert_eq!(people[0].publisher, Some(share.public_key_hex()));
+        // Announced to the others with a link they can verify.
+        let announced = m.presences(1).users.remove(0).presence;
+        assert!(announced
+            .publisher
+            .is_some_and(|l| l.is_valid_for(&alice.public_key_hex())));
+    }
+
+    #[test]
     fn private_message_between_two_accounts_on_same_pc() {
         let m = Messaging::in_memory();
         let (alice, bob) = (Identity::generate(), Identity::generate());
@@ -461,6 +552,30 @@ mod tests {
         let alice = Identity::generate();
         let p = Presence::new(&alice, "alice", "fr", &"ab".repeat(32), now());
         assert!(m.set_presence(p, true).is_err());
+    }
+
+    #[test]
+    fn presences_survive_a_restart_of_the_service() {
+        let dir = tempfile::tempdir().unwrap();
+        let (key, db) = (
+            dir.path().join("node-key"),
+            dir.path().join("messages.sqlite3"),
+        );
+        let alice = Identity::generate();
+        let m = Messaging::open(&key, &db).unwrap();
+        let p = Presence::new(&alice, "alice", "fr", m.node_hex(), now());
+        m.set_presence(p, true).unwrap();
+        drop(m);
+        // The service restarts, the application stays closed.
+        let m = Messaging::open(&key, &db).unwrap();
+        let people = m.directory.lock().unwrap().people();
+        assert_eq!(people.len(), 1);
+        assert!(people[0].local && people[0].service && !people[0].online);
+        assert_eq!(
+            m.presences(0).users.len(),
+            1,
+            "still announced to the others"
+        );
     }
 
     #[test]

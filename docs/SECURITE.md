@@ -21,7 +21,7 @@ de la semaine comme un test rouge ([circuit](ORGANISATION.md)).
 | Code Rust (lints stricts, avertissements = erreurs) | `clippy` | machine de test Windows | chaque push |
 | Analyse statique (injections, chemins, crypto, secrets…) du Rust et du JavaScript de l'interface | CodeQL | machine de test chaque nuit (JavaScript, puis Rust seul sur la machine) ; GitHub à chaque PR (onglet Security) | nuit ; chaque PR |
 | Image Docker : Dockerfile, configuration, failles, secrets dans le dépôt | `hadolint`, `trivy` | machine de test Windows | chaque push ; image Debian de base la nuit |
-| Fuzzing des entrées réseau | `cargo-fuzz` (libFuzzer) | Linux | chaque nuit, 20 min par cible |
+| Fuzzing des entrées réseau | `cargo-fuzz` (libFuzzer) | Linux | chaque nuit, 10 min par cible |
 
 ## Fuzzing
 

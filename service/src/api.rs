@@ -366,8 +366,7 @@ fn answer(mut request: Request, expected: &str, services: &Services) {
         Ok(value) => (200, value),
         Err((code, message)) => (code, json!({ "error": message })),
     };
-    let json_header =
-        Header::from_bytes("Content-Type", "application/json").expect("valid header");
+    let json_header = Header::from_bytes("Content-Type", "application/json").expect("valid header");
     let response = Response::from_string(body.to_string())
         .with_status_code(code)
         .with_header(json_header);
@@ -713,6 +712,33 @@ fn route(request: &mut Request, s: &Services) -> Reply {
             s.importer.start(&sources);
             Ok(json!({ "import": s.importer.status() }))
         }
+        // Profile of a sharer: their level and where it comes from (#29).
+        (Method::Get, ["v1", "catalogue", "publisher", key]) => {
+            if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err((400, "Partageur inconnu.".into()));
+            }
+            let me = s.shares.publisher_key();
+            let profile = s
+                .readers
+                .heavy()
+                .publisher_profile(key, Some(&me), crate::import::text::now())
+                .map_err(busy)?;
+            to_json(profile)
+        }
+        // Levels of several sharers at once (chat, people online).
+        (Method::Post, ["v1", "catalogue", "publishers", "reputation"]) => {
+            #[derive(Deserialize)]
+            struct Ask {
+                keys: Vec<String>,
+            }
+            let ask: Ask = body(request)?;
+            to_json(
+                s.readers
+                    .get()
+                    .reputations_of(&ask.keys)
+                    .map_err(internal)?,
+            )
+        }
         (Method::Get, ["v1", "catalogue", "masques"]) => {
             let list = s.readers.heavy().masked_publishers().map_err(busy)?;
             to_json(list)
@@ -1032,10 +1058,24 @@ fn route(request: &mut Request, s: &Services) -> Reply {
             #[derive(Deserialize)]
             struct Contents {
                 magnet: String,
+                /// Listing asked about: its category and announced size
+                /// feed the trap hints (#212).
+                #[serde(default)]
+                fiche: Option<String>,
             }
             let asked: Contents = body(request)?;
-            to_json(s.engine.torrent_contents(asked.magnet.trim()))
+            let listing = match asked.fiche.as_deref() {
+                Some(id) => s.readers.get().category_and_size(id).map_err(internal)?,
+                None => None,
+            };
+            let (category, size) = listing.map_or((None, None), |(c, z)| (Some(c), Some(z)));
+            to_json(
+                s.engine
+                    .torrent_contents(asked.magnet.trim(), (category.as_deref(), size)),
+            )
         }
+        // Settings › Protection: antivirus found on this PC (#212).
+        (Method::Get, ["v1", "protection"]) => to_json(crate::protection::status()),
         // Trackers added by hand (#62): downloads and shares.
         (Method::Get, ["v1", "torrents", id, "trackers"]) => {
             check_hash(id)?;

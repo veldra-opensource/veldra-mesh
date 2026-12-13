@@ -1,0 +1,42 @@
+/* Protection against viruses (#212): listing card, Downloads, Settings. */
+.av-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: var(--radius-full); font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+.av-pill--ok { color: var(--color-success); background-color: color-mix(in srgb, var(--color-success) 14%, transparent); }
+.av-pill--warn { color: var(--color-warning); background-color: color-mix(in srgb, var(--color-warning) 14%, transparent); }
+.av-pill--bad { color: var(--color-danger); background-color: color-mix(in srgb, var(--color-danger) 14%, transparent); }
+.av-pill--muted { color: var(--color-text-muted); background-color: var(--color-surface-raised); }
+
+.av-card { border: 1px solid var(--color-border); }
+.av-card--verifie { border-color: color-mix(in srgb, var(--color-success) 40%, var(--color-border)); }
+.av-card--prudence { border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border)); }
+.av-card--menace { border-color: color-mix(in srgb, var(--color-danger) 55%, var(--color-border)); }
+.av-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); }
+.av-head .fb-card__title { margin: 0; display: flex; align-items: center; gap: 6px; }
+.av-alert { margin: 0 0 var(--space-2); }
+.av-rows { list-style: none; margin: 0; padding: 0; display: grid; }
+.av-row { display: grid; grid-template-columns: 20px minmax(7rem, 9rem) 1fr; gap: var(--space-2) var(--space-3); align-items: start; padding: var(--space-2) 0; border-top: 1px solid var(--color-border); font-size: 0.86rem; }
+.av-row:first-child { border-top: 0; }
+.av-row > .icon { width: 16px; height: 16px; margin-top: 2px; }
+.av-row > b { font-weight: 600; }
+.av-list { margin: 0; padding-left: 1rem; }
+.av-link { padding: 0; border: 0; background: none; color: var(--color-primary); font: inherit; cursor: pointer; }
+.av-link:hover { text-decoration: underline; }
+.av-foot { margin: var(--space-2) 0 0; font-size: 0.76rem; color: var(--color-text-muted); }
+.av-tone--ok, .av-c-ok { color: var(--color-success); }
+.av-tone--warn, .av-c-warn { color: var(--color-warning); }
+.av-tone--bad, .av-c-bad { color: var(--color-danger); }
+.av-tone--muted, .av-c-muted { color: var(--color-text-muted); }
+
+.av-badge--ok { color: var(--color-success); background-color: color-mix(in srgb, var(--color-success) 14%, transparent); }
+.av-badge--bad { color: var(--color-danger); background-color: color-mix(in srgb, var(--color-danger) 14%, transparent); }
+.av-box { margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md, 10px); }
+.av-box > strong { display: flex; align-items: center; gap: 6px; }
+.av-box > p { margin: var(--space-1) 0 0; font-size: 0.86rem; }
+.av-box progress { margin-top: var(--space-2); width: 100%; }
+.av-steps { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: 0.82rem; }
+.av-steps li { display: flex; align-items: center; gap: 5px; }
+.av-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+
+.av-settings .av-own-key { margin: var(--space-2) 0; }
+.av-settings .av-keys { display: grid; gap: var(--space-3); }
+.av-settings .av-engine { margin: 0 0 var(--space-2); }
+.av-settings .av-engine:empty { display: none; }

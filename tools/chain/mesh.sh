@@ -8,7 +8,9 @@
 #   3. a sealed private message goes from node 1 to node 2 and opens there;
 #      a message in the public room reaches node 3;
 #   4. node 3 downloads the torrent of the listing from the mesh, and the file
-#      is identical to the original.
+#      is identical to the original;
+#   5. a search on node 3 for a listing it does not have yet asks the other
+#      Veldra (search among the other Veldra, #15) and finds node 1's new one.
 # Nothing reaches the real mesh: the test network has no route out (iptables
 # DOCKER-USER rule, see lib.sh), so no test listing is ever published.
 #
@@ -106,6 +108,34 @@ if [ -n "$LISTING" ]; then
     fi
 else
     fail "no listing to download"
+fi
+
+# --- 5. Search among the other Veldra: node 1 publishes a second listing,
+# node 3 searches for it at once, before its next catalogue pull.
+TITLE2="Veldra E2E Remote $RANDOM"
+ITEM2="Veldra.E2E.Remote.2025.720p.WEB"
+mkdir -p "$SHARES/$ITEM2"
+head -c 2000000 /dev/urandom > "$SHARES/$ITEM2/$ITEM2.mkv"
+chown -R 1000:1000 "$SHARES" 2>/dev/null || $SUDO chown -R 1000:1000 "$SHARES"
+settings="$(e2e 1 api GET /v1/settings | jq -c --arg p "/partages/$ITEM2" --arg t "$TITLE2" \
+    '.shares += [{path: $p, category: "film", title: $t, pseudo: "nodeone"}]')"
+e2e 1 api PUT /v1/settings "$settings" >/dev/null
+shared2() { e2e 1 api GET /v1/shares | jq -e --arg p "/partages/$ITEM2" 'any(.[]; .path == $p and .status == "partage")'; }
+on_node1() { e2e 1 api POST /v1/catalogue/search "$(jq -nc --arg q "$TITLE2" '{query: $q, limit: 1}')" | jq -e '.total >= 1'; }
+if wait_for 300 shared2 && wait_for 60 on_node1; then
+    query2="$(jq -nc --arg q "$TITLE2" '{query: $q, limit: 5}')"
+    before="$(e2e "$NODES" api POST /v1/catalogue/search "$query2" | jq -r .total)"
+    asked="$(e2e "$NODES" api POST /v1/catalogue/recherche-distante "$(jq -nc --arg q "$TITLE2" '{query: $q}')")"
+    found2() { e2e "$NODES" api POST /v1/catalogue/search "$query2" | jq -e '.total >= 1'; }
+    if [ "$before" = "0" ] && wait_for 30 found2; then
+        ok "node$NODES found \"$TITLE2\" among the other Veldra ($(jq -c . <<<"$asked"))"
+    elif [ "$before" != "0" ]; then
+        fail "node$NODES already had the listing before searching (catalogue pull too early, test inconclusive)"
+    else
+        fail "node$NODES did not find \"$TITLE2\" among the other Veldra ($(jq -c . <<<"$asked"))"
+    fi
+else
+    fail "node1 could not publish the second listing"
 fi
 
 # --- Report.

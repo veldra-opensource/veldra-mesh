@@ -1,5 +1,5 @@
 # Tests for every push to the work Forgejo (not GitHub): build + tests of
-# veldra-core and veldrad, on Linux ("linux" runner, Rust container) and on
+# veldra-core and veldrad, on Linux (Debian in WSL on the test machine) and on
 # Windows ("windows" runner, the test machine). Both must be green before dev
 # is published to GitHub (outils/circuit/publier-dev.sh). See
 # docs/HOW-WE-WORK.md.
@@ -22,8 +22,12 @@ env:
 
 jobs:
   linux:
-    runs-on: linux
+    runs-on: wsl-debian
     timeout-minutes: 90
+    env:
+      CARGO_TARGET_DIR: /home/ci/target-veldra
+      CARGO_BUILD_JOBS: "2"
+      CARGO_INCREMENTAL: "0"
     steps:
       - name: Fetch the code
         env:
@@ -44,13 +48,25 @@ jobs:
           AVANT: ${{ forgejo.event.before }}
           CONTEXTE: Tests / linux
         run: echo "tester=$(sh outils/circuit/a-tester.sh)" >> "$GITHUB_OUTPUT"
+      - name: Wait for the machine (one heavy job at a time)
+        if: steps.tri.outputs.tester != 'non'
+        env:
+          LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
+        run: sh outils/circuit/machine-lock.sh take "$LOCK_WHO" 100
       - name: cargo test (veldra-core + veldrad)
         if: steps.tri.outputs.tester != 'non'
-        run: cargo test --locked -p veldra-core -p veldrad --no-fail-fast
+        run: |
+          cargo test --locked -p veldra-core -p veldrad --no-fail-fast
 
   # Commit messages follow Conventional Commits (CONTRIBUTING.md).
+      - name: Free the machine
+        if: ${{ always() && steps.tri.outputs.tester != 'non' }}
+        env:
+          LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
+        run: sh outils/circuit/machine-lock.sh give "$LOCK_WHO" || true
+
   commits:
-    runs-on: linux
+    runs-on: wsl-debian
     timeout-minutes: 10
     steps:
       - name: Fetch the branch and dev
@@ -67,10 +83,12 @@ jobs:
       - name: Check commit messages
         run: |
           sh tools/ci/check-commits.sh origin/dev
+      - name: Check the machine lock script
+        run: sh tools/ci/test-machine-lock.sh
 
   # Line coverage, fails under COVERAGE_MIN.
   coverage:
-    runs-on: linux
+    runs-on: wsl-debian
     timeout-minutes: 120
     steps:
       - name: Fetch the code
@@ -91,21 +109,31 @@ jobs:
           AVANT: ${{ forgejo.event.before }}
           CONTEXTE: Tests / coverage
         run: echo "tester=$(sh outils/circuit/a-tester.sh)" >> "$GITHUB_OUTPUT"
+      - name: Wait for the machine (one heavy job at a time)
+        if: steps.tri.outputs.tester != 'non'
+        env:
+          LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
+        run: sh outils/circuit/machine-lock.sh take "$LOCK_WHO" 130
       - name: cargo llvm-cov (veldra-core + veldrad)
         if: steps.tri.outputs.tester != 'non'
         run: |
           set -eu
           rustup component add llvm-tools-preview
           # Prebuilt cargo-llvm-cov, kept in the cached target volume.
-          bin=/ci-target/tools/bin
+          bin=$HOME/ci-tools/bin
           if [ ! -x "$bin/cargo-llvm-cov" ]; then
             mkdir -p "$bin"
             curl -LsSf https://github.com/taiki-e/cargo-llvm-cov/releases/latest/download/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz \
               | tar xzf - -C "$bin"
           fi
-          export PATH="$bin:$PATH" CARGO_TARGET_DIR=/ci-target/coverage
+          export PATH="$bin:$PATH" CARGO_TARGET_DIR=$HOME/target-coverage CARGO_BUILD_JOBS=2
           cargo llvm-cov --locked -p veldra-core -p veldrad --no-fail-fast \
             --summary-only --fail-under-lines "$COVERAGE_MIN"
+      - name: Free the machine
+        if: ${{ always() && steps.tri.outputs.tester != 'non' }}
+        env:
+          LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
+        run: sh outils/circuit/machine-lock.sh give "$LOCK_WHO" || true
 
   windows:
     runs-on: windows
@@ -135,10 +163,15 @@ jobs:
           git checkout -q --force FETCH_HEAD
           git clean -fdq -e target
           "Commit testé : $(git rev-parse HEAD)"
+      - name: Check the machine lock script
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
+        run: |
+          & 'C:\ci\veldra-mesh\tools\ci\test-machine-lock.ps1'
+          exit $LASTEXITCODE
       - name: Wait for the machine (one heavy job at a time)
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
         run: |
-          & 'C:\ci\veldra-mesh\outils\circuit\machine-lock.ps1' take -Who '${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}'
+          & 'C:\ci\veldra-mesh\outils\circuit\machine-lock.ps1' take -Who '${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}' -MaxMinutes 130
           exit $LASTEXITCODE
       - name: Do we need to test?
         id: tri

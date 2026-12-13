@@ -6,12 +6,13 @@
 import { api } from './api.js';
 import { t } from './i18n.js';
 import { menuItem, openMenu, personHeader } from './person-menu.js';
-import { bindComposer, personRow, renderMessages } from './talk.js';
+import { bindComposer, personRow, renderMessages, runningPeople } from './talk.js';
+import { levelsOf, openPublisherProfile } from './trust.js';
 import { errorMessage, prefs, setText, toast } from './ui.js';
 
 const POLL_MS = 2000;
 const PEOPLE_MS = 10000;
-/** People shown in the right panel; the rest is on the "Online" page. */
+/** People shown in the right panel; the rest is on the "On the network" page. */
 const PANEL_MAX = 5;
 
 export function initChat({ onWriteTo }) {
@@ -26,6 +27,10 @@ export function initChat({ onWriteTo }) {
     let visible = false;
     /** People online (all rooms), for a username's card. */
     let online = [];
+    /** Everyone known (online or not): user → sharing key of their listings. */
+    const publisherOf = new Map();
+    /** user → trust level of their listings (#29). */
+    let trust = {};
     // Chat turned off (setting of this PC): no badge or visible room, but
     // messages keep arriving and are all there when it is turned back on.
     const OFF_KEY = 'veldra.chat.coupe';
@@ -106,7 +111,7 @@ export function initChat({ onWriteTo }) {
     }
 
     function show(toBottom = false) {
-        renderMessages(list, messages, { me, toBottom, onReply: (m) => composer.setReply(m), onHide: hide, onPerson: showCard });
+        renderMessages(list, messages, { me, toBottom, trust, onReply: (m) => composer.setReply(m), onHide: hide, onPerson: showCard });
         view.querySelector('[data-chat-empty]').hidden = messages.length > 0;
         if (isOff()) showWaiting();
         else if (visible) markRead();
@@ -116,9 +121,11 @@ export function initChat({ onWriteTo }) {
     // Card of a person, on clicking their username: write privately, block.
     function showCard(m, anchor) {
         const person = { user: m.from, pseudo: m.pseudo, online: online.some((p) => p.user === m.from) };
+        const publisher = publisherOf.get(m.from);
         openMenu(anchor, [
             personHeader(person),
             menuItem('mail', t('chat.writeTo', { pseudo: m.pseudo }), () => onWriteTo(person)),
+            publisher && menuItem('shield', t('trust.openProfile'), () => openPublisherProfile(publisher, m.pseudo)),
             menuItem('reply', t('chat.reply'), () => composer.setReply(m)),
             menuItem('block', t('block.person', { pseudo: m.pseudo }), () => hide(m), { danger: true }),
         ]);
@@ -154,14 +161,18 @@ export function initChat({ onWriteTo }) {
 
     async function refreshPeople() {
         try {
-            const everyone = (await api.messagingPeople()).filter((p) => p.online && p.user !== me);
+            const all = await api.messagingPeople();
+            await refreshTrust(all);
+            const everyone = all.filter((p) => p.online && p.user !== me);
             online = everyone;
-            showContacts(everyone);
+            // Right panel: also those whose service runs with the application closed.
+            showContacts(runningPeople(all, me));
             const people = everyone.filter((p) => p.room === room);
             setText('[data-online-count]', String(people.length + 1), view);
             view.querySelector('[data-chat-people]').replaceChildren(...people.map((p) => personRow(p, {
                 action: t('chat.writeTo', { pseudo: p.pseudo }),
                 onClick: () => onWriteTo(p),
+                trust: trust[p.user],
             })));
             view.querySelector('[data-chat-alone]').hidden = people.length > 0;
         } catch {
@@ -169,7 +180,22 @@ export function initChat({ onWriteTo }) {
         }
     }
 
-    // Right panel: all the people online, whatever the room.
+    // Levels of the people behind the usernames: only for those whose service
+    // links a sharing key. Messages are redrawn when a level changes.
+    async function refreshTrust(all) {
+        for (const p of all) if (p.publisher) publisherOf.set(p.user, p.publisher);
+        const levels = await levelsOf([...publisherOf.values()]);
+        const next = {};
+        for (const [user, key] of publisherOf) {
+            const rank = levels[key.toLowerCase()]?.rank;
+            if (rank && user !== me) next[user] = rank;
+        }
+        const changed = JSON.stringify(next) !== JSON.stringify(trust);
+        trust = next;
+        if (changed && messages.length) show();
+    }
+
+    // Right panel: all the people online or with their service running, whatever the room.
     function showContacts(everyone) {
         document.querySelector('[data-contacts]').replaceChildren(...everyone.slice(0, PANEL_MAX).map((p) => personRow(p, {
             action: t('chat.writeTo', { pseudo: p.pseudo }),

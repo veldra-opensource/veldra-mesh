@@ -22,11 +22,15 @@ import { buildSettings } from './desktop/settings-app.js';
 import { defaultState, isAvailable, loadState, saveState } from './desktop/state.js';
 import { IMAGE_KEY, WALLPAPERS } from './desktop/wallpapers.js';
 import { createWindowManager } from './desktop/windows.js';
+import { createDashboard } from './dashboard.js';
 
 const FAST = 3000;
 const SLOW = 60_000;
 const CLOCK_TICK = 1000;
 const HOUR_CYCLE = { 24: 'h23', 12: 'h12' };
+const DASH_TICK = 15_000;
+/** Face of Home kept on this PC: "dashboard" (default) or "desktop". */
+const MODE_KEY = 'home.mode';
 
 export function initHome() {
     const view = document.querySelector('[data-view="accueil"]');
@@ -47,6 +51,15 @@ export function initHome() {
         document.querySelector('[data-home-badge]'));
     const wm = createWindowManager(q('windows'), { onChange: save, onFocus: renderTasks });
     const available = () => APPS.filter((a) => isAvailable(state, a.id));
+    const dash = createDashboard(view.querySelector('[data-dash]'), {
+        apps: () => available().filter((a) => !a.system).map((a) => ({ id: a.id, icon: a.icon, title: title(a.id) })),
+        open: (id) => launch(id),
+        show: () => setMode('desktop'),
+    });
+    let mode = prefs.get(MODE_KEY) === 'desktop' ? 'desktop' : 'dashboard';
+    // The last session's windows reopen the first time the desktop is shown:
+    // placed while it is hidden, they would have no room to measure.
+    let restorePending = false;
     const icons = createIcons(q('icons'), {
         state, save, launch,
         apps: () => available().filter((a) => a.onDesktop !== false && !state.hiddenIcons.includes(a.id)),
@@ -89,7 +102,7 @@ export function initHome() {
 
     // --- Windows ------------------------------------------------------
 
-    function launch(id, saved) {
+    function launch(id, saved, restoring = false) {
         hideMenus();
         const def = app(id);
         if (!def || !isAvailable(state, id)) return;
@@ -97,6 +110,9 @@ export function initHome() {
             location.hash = def.view;
             return;
         }
+        // Apps open in windows: on the desktop. Not when restoring the
+        // last session, which must not leave the dashboard.
+        if (!restoring) setMode('desktop');
         // A window kept smaller than the app's minimum is enlarged.
         const min = def.minSize ?? [0, 0];
         const placed = saved ? { ...saved, w: Math.max(saved.w, min[0]), h: Math.max(saved.h, min[1]) } : saved;
@@ -137,6 +153,32 @@ export function initHome() {
         return app(id)?.title ?? t(`home.w.${id}`);
     }
 
+    // --- Dashboard or desktop ---------------------------------------------
+
+    function setMode(next) {
+        mode = next;
+        prefs.set(MODE_KEY, next);
+        applyMode();
+        if (next === 'dashboard') dash.refresh().catch(() => {});
+    }
+
+    function applyMode() {
+        const onDash = mode === 'dashboard';
+        view.dataset.homeMode = mode;
+        root.hidden = onDash;
+        view.querySelector('[data-dash]').hidden = !onDash;
+        if (onDash) {
+            hideMenus();
+            return;
+        }
+        if (restorePending) {
+            restorePending = false;
+            openAtStartup();
+        }
+        wm.relayout();
+        icons.render();
+    }
+
     // --- Optional apps (Shop) ----------------------------
 
     function setInstalled(id, on) {
@@ -149,6 +191,7 @@ export function initHome() {
             state.startupApps = state.startupApps.filter((a) => a !== id);
         }
         change({});
+        dash.fillApps();
         if (!startMenu.hidden) renderStart(q('start-search').value);
         document.dispatchEvent(new CustomEvent('desktop:apps-changed', { detail: [...state.installedApps] }));
     }
@@ -279,6 +322,7 @@ export function initHome() {
         if (e.key === 'Enter') q('start-apps').querySelector('button')?.click();
     });
     q('customize').addEventListener('click', () => launch('customize'));
+    q('back').addEventListener('click', () => setMode('dashboard'));
     desktop.addEventListener('contextmenu', contextMenu);
     desktop.addEventListener('pointerdown', (e) => {
         if (!e.target.closest('.os-menu')) menu.hidden = true;
@@ -293,11 +337,11 @@ export function initHome() {
     function openAtStartup() {
         if (state.startup === 'list') {
             APPS.filter((a) => state.startupApps.includes(a.id))
-                .forEach((a) => launch(a.id, state.windows[a.id] && { ...state.windows[a.id], min: false, max: false }));
+                .forEach((a) => launch(a.id, state.windows[a.id] && { ...state.windows[a.id], min: false, max: false }, true));
             return;
         }
         const saved = Object.entries(state.windows).sort((a, b) => (a[1].z ?? 0) - (b[1].z ?? 0));
-        saved.forEach(([id, s]) => launch(id, { ...s, min: false }));
+        saved.forEach(([id, s]) => launch(id, { ...s, min: false }, true));
         saved.filter(([, s]) => s.min).forEach(([id]) => wm.minimize(id));
     }
 
@@ -322,17 +366,21 @@ export function initHome() {
         start() {
             applyLook();
             if (!started) {
-                openAtStartup();
+                restorePending = true;
                 openFromSystemNotice();
                 started = true;
             }
+            applyMode();
             icons.render();
             tickTray().catch(() => {});
             timers = [
                 setInterval(tickClock, CLOCK_TICK),
                 setInterval(() => { refresh(false); tickTray().catch(() => {}); }, FAST),
                 setInterval(() => refresh(true), SLOW),
+                setInterval(() => { if (!view.hidden && mode === 'dashboard') dash.refresh().catch(() => {}); }, DASH_TICK),
+                setInterval(() => { if (mode === 'dashboard') dash.tick(); }, CLOCK_TICK),
             ];
+            if (mode === 'dashboard') dash.refresh().catch(() => {});
         },
         stop() {
             timers.forEach(clearInterval);
@@ -341,6 +389,7 @@ export function initHome() {
         /** The view becomes visible again: everything is refreshed right away. */
         shown() {
             tickClock();
+            if (mode === 'dashboard') dash.refresh().catch(() => {});
             wm.relayout();
             icons.render();
             refresh(true);

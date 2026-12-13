@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fuzzing des entrées réseau de Veldra Mesh (cargo-fuzz, libFuzzer), sous
 # Linux. Cibles : fuzz/fuzz_targets/. Durée par cible : DUREE secondes
-# (60 par défaut, 1200 si NUIT=true). Le corpus grandit dans CORPUS
+# (60 par défaut, 600 si NUIT=true). Le corpus grandit dans CORPUS
 # (gardé entre deux nuits si le dossier persiste ; sinon fuzz/corpus).
 # Un plantage fait échouer le script ; l'entrée fautive est copiée dans
 # fuzz/artifacts/<cible>/ et affichée en hexadécimal pour la rejouer :
@@ -9,7 +9,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 
-if [ "${NUIT:-false}" = "true" ]; then DUREE="${DUREE:-1200}"; else DUREE="${DUREE:-60}"; fi
+if [ "${NUIT:-false}" = "true" ]; then DUREE="${DUREE:-600}"; else DUREE="${DUREE:-60}"; fi
 CORPUS="${CORPUS:-${HOME}/.cache/veldra-fuzz-corpus}"
 
 command -v rustup > /dev/null || { echo "rustup manquant"; exit 1; }

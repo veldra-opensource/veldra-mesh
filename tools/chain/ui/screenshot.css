@@ -2,4 +2,5 @@
    changes with time on a node cut off from the Internet. */
 [data-toasts],
 [data-import-status],
+[data-scan-wrap],
 .scan-card__error { display: none !important; }

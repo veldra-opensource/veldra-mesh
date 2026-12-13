@@ -241,6 +241,33 @@ pub async fn catalogue_unmask(publisher: String) -> CommandResult<Value> {
     service("DELETE", format!("/v1/catalogue/masques/{key}"), None).await
 }
 
+/// Profile of a sharer: their level and where it comes from (#29).
+#[tauri::command]
+pub async fn publisher_profile(publisher: String) -> CommandResult<Value> {
+    if !is_hex(&publisher, 64) {
+        return Err("Partageur inconnu.".into());
+    }
+    let key = publisher.to_ascii_lowercase();
+    service("GET", format!("/v1/catalogue/publisher/{key}"), None).await
+}
+
+/// Levels of several sharers at once (chat, people online).
+#[tauri::command]
+pub async fn publishers_reputation(keys: Vec<String>) -> CommandResult<Value> {
+    let keys: Vec<String> = keys
+        .into_iter()
+        .filter(|k| is_hex(k, 64))
+        .map(|k| k.to_ascii_lowercase())
+        .take(200)
+        .collect();
+    service(
+        "POST",
+        "/v1/catalogue/publishers/reputation".into(),
+        Some(json!({ "keys": keys })),
+    )
+    .await
+}
+
 /// Followed channels: sharers followed by their key.
 #[tauri::command]
 pub async fn channels_list() -> CommandResult<Value> {
@@ -491,13 +518,19 @@ pub async fn torrent_add(magnet: String) -> CommandResult<Value> {
 /// Files of the torrent of a listing and executables spotted, without
 /// downloading anything: to call again as long as the answer is `{"state":"recherche"}`.
 #[tauri::command]
-pub async fn torrent_contents(magnet: String) -> CommandResult<Value> {
+pub async fn torrent_contents(magnet: String, fiche: Option<String>) -> CommandResult<Value> {
     service(
         "POST",
         "/v1/torrents/contenu".into(),
-        Some(json!({ "magnet": magnet })),
+        Some(json!({ "magnet": magnet, "fiche": fiche })),
     )
     .await
+}
+
+/// Settings › Protection: antivirus found on this PC.
+#[tauri::command]
+pub async fn protection_status() -> CommandResult<Value> {
+    service("GET", "/v1/protection".into(), None).await
 }
 
 /// Share duration of a download: `days` days after the end, or
