@@ -12,7 +12,7 @@ import { errorMessage, prefs, setText, toast } from './ui.js';
 
 const POLL_MS = 2000;
 const PEOPLE_MS = 10000;
-/** People shown in the right panel; the rest is on the "Online" page. */
+/** People shown in the right panel; the rest is on the "On the network" page. */
 const PANEL_MAX = 5;
 
 export function initChat({ onWriteTo }) {

@@ -1,6 +1,7 @@
 /**
- * "Online" page: all connected people (chat open, or only their service
- * running), without limit, with a search by username. It is reached from "Contacts online" on the right.
+ * "On the network" page: everyone whose Veldra Mesh is running (chat open or
+ * not, no difference is shown), without limit, with a search by username.
+ * It is reached from "On the network" on the right.
  */
 import { api } from './api.js';
 import { t } from './i18n.js';

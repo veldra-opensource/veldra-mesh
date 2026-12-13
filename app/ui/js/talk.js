@@ -217,22 +217,20 @@ export function bindComposer(form, send) {
     return { setReply, focus: () => input.focus() };
 }
 
-/** Chat open, or only the Veldra Mesh service running (application closed). */
-const serviceOnly = (person) => !person.online && Boolean(person.service);
-
 /**
- * People to show as contacts: chat open first, then those whose service is
- * running, without oneself nor the other accounts of this PC that are signed out.
+ * People to show as contacts: everyone whose Veldra Mesh is running (chat open
+ * or not, no difference is shown), without oneself nor the other accounts of
+ * this PC that are signed out, sorted by username.
  */
 export function runningPeople(people, me) {
     return people
         .filter((p) => p.user !== me && (p.online || (p.service && !p.local)))
-        .sort((a, b) => Number(Boolean(b.online)) - Number(Boolean(a.online)) || a.pseudo.localeCompare(b.pseudo));
+        .sort((a, b) => a.pseudo.localeCompare(b.pseudo));
 }
 
 /** Row of a person (directory, conversations). */
 export function personRow(person, { action, onClick, extra = null, unread = 0, trust = null }) {
-    const state = person.online ? 'true' : serviceOnly(person) ? 'service' : 'false';
+    const state = person.online || person.service ? 'true' : 'false';
     return el('li', { class: 'person' },
         el('button', { class: 'person__main', type: 'button', onclick: onClick, title: action },
             el('span', { class: 'avatar person__avatar', 'aria-hidden': 'true', text: avatarLetter(person.pseudo) },
@@ -240,8 +238,7 @@ export function personRow(person, { action, onClick, extra = null, unread = 0, t
             el('span', { class: 'person__name' },
                 el('strong', { text: person.pseudo }),
                 el('span', { class: 'msg__fp', text: `·${fingerprint(person.user)}` }),
-                trust ? el('span', { class: 'trust-person' }, trustChip(trust)) : null,
-                serviceOnly(person) ? el('span', { class: 'person__status', text: t('people.serviceOnly') }) : null),
+                trust ? el('span', { class: 'trust-person' }, trustChip(trust)) : null),
             extra,
             unread ? el('span', { class: 'badge person__unread', text: String(unread) }) : null));
 }
