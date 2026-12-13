@@ -120,16 +120,23 @@ fn resumes_after_abrupt_stop_and_damaged_list() {
             wait(|| progress(&leech, &hash).0 >= 6 * MB as u64, 60),
             "nothing received"
         );
-        // Bytes counted as received do not mean already written: we wait
-        // for them to be on disk before cutting everything.
+        // Bytes counted as received do not mean already written, and the
+        // file is pre-allocated: its size says nothing (#221). We wait until
+        // a whole 4 MiB block after the first one (bigger than a piece,
+        // so it holds at least one full piece the cut leaves intact) is on
+        // disk, identical to the source, before cutting everything.
         let on_disk = out.join("video.mkv");
-        assert!(
-            wait(
-                || std::fs::metadata(&on_disk).is_ok_and(|m| m.len() > 1000),
-                60
-            ),
-            "nothing on disk"
-        );
+        let source = std::fs::read(folder.join("video.mkv")).unwrap();
+        let block = 4 * MB;
+        let written = || {
+            std::fs::read(&on_disk).is_ok_and(|d| {
+                (1..source.len() / block).any(|i| {
+                    let r = i * block..(i + 1) * block;
+                    d.get(r.clone()) == Some(&source[r])
+                })
+            })
+        };
+        assert!(wait(written, 60), "nothing on disk");
         rt.shutdown_background(); // no clean shutdown
     }
 
