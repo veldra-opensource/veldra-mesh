@@ -8,6 +8,8 @@ lock_sh="$here/outils/circuit/machine-lock.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export LOCK_DIR="$tmp/lock" LOCK_POLL=1
+# Never touch the real compile cache (take restarts sccache when it is set).
+unset RUSTC_WRAPPER
 fail() { echo "FAIL: $*"; exit 1; }
 now=$(date +%s)
 lock_with() { rm -rf "$LOCK_DIR"; mkdir "$LOCK_DIR"; printf '%s' "$1" > "$LOCK_DIR/owner"; [ -z "${2:-}" ] || printf '%s' "$2" > "$LOCK_DIR/max"; }

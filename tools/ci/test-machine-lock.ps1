@@ -3,6 +3,10 @@
 # fresh lock left alone (also when read by the older script), older owner
 # lines (#218).
 $ErrorActionPreference = 'Stop'
+# Never touch the real compile cache: with RUSTC_WRAPPER set, `take`
+# restarts the sccache server, which keeps this test's output pipe open and
+# made the Windows tests job wait forever.
+Remove-Item Env:RUSTC_WRAPPER -ErrorAction SilentlyContinue
 $script = Join-Path $PSScriptRoot '..\..\outils\circuit\machine-lock.ps1'
 $env:LOCK_DIR = Join-Path ([IO.Path]::GetTempPath()) "machine-lock-test-$PID"
 $l = $env:LOCK_DIR
