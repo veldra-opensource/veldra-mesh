@@ -109,19 +109,19 @@ fn licence_patterns(key: &str) -> &'static [&'static str] {
 /// Adds the conditions of `a` to the query.
 pub fn push(a: &Advanced, now: u64, filters: &mut Vec<String>, args: &mut Vec<Value>) {
     if let Some(min) = a.size_min_mb {
-        filters.push("f.size_bytes >= ?".into());
+        filters.push("+f.size_bytes >= ?".into());
         args.push((min.saturating_mul(1024 * 1024) as i64).into());
     }
     if let Some(max) = a.size_max_mb.filter(|m| *m > 0) {
-        filters.push("f.size_bytes <= ?".into());
+        filters.push("+f.size_bytes <= ?".into());
         args.push((max.saturating_mul(1024 * 1024) as i64).into());
     }
     let origins: Vec<String> = a
         .origins
         .iter()
         .filter_map(|o| match o.as_str() {
-            "archive" | "pair" | "moi" => Some(format!("f.origin = '{o}'")),
-            "perso" => Some("f.origin NOT IN ('archive', 'pair', 'moi')".into()),
+            "archive" | "pair" | "moi" => Some(format!("+f.origin = '{o}'")),
+            "perso" => Some("+f.origin NOT IN ('archive', 'pair', 'moi')".into()),
             _ => None,
         })
         .collect();
@@ -250,14 +250,18 @@ fn escape_like(text: &str) -> String {
 /// disk read ("the Veldra service does not answer"). My listings are found
 /// instead through `fiches_propres(publisher, …)`, by rowid, which every
 /// index carries.
+///
+/// The `+` (here, and on the origin and size filters) keeps SQLite off the
+/// narrow `origin`, `size_bytes` and rowid lookups, which re-read each
+/// listing found: the condition is tested on the list index being walked.
 pub fn push_owner(a: &Advanced, own: &[String], filters: &mut Vec<String>, args: &mut Vec<Value>) {
     let keys = vec!["?"; own.len()].join(", ");
     let mine = format!("SELECT rowid FROM fiches WHERE publisher IN ({keys})");
     match a.owner.as_deref() {
-        Some("moi") if own.is_empty() => filters.push("f.origin = 'moi'".into()),
-        Some("moi") => filters.push(format!("(f.origin = 'moi' OR f.rowid IN ({mine}))")),
-        Some("autres") if own.is_empty() => filters.push("f.origin != 'moi'".into()),
-        Some("autres") => filters.push(format!("f.origin != 'moi' AND f.rowid NOT IN ({mine})")),
+        Some("moi") if own.is_empty() => filters.push("+f.origin = 'moi'".into()),
+        Some("moi") => filters.push(format!("(+f.origin = 'moi' OR +f.rowid IN ({mine}))")),
+        Some("autres") if own.is_empty() => filters.push("+f.origin != 'moi'".into()),
+        Some("autres") => filters.push(format!("+f.origin != 'moi' AND +f.rowid NOT IN ({mine})")),
         _ => return,
     }
     args.extend(own.iter().map(|k| Value::from(k.clone())));
@@ -295,8 +299,8 @@ mod tests {
             assert!(args.is_empty());
             f
         };
-        assert_eq!(cond(Some("moi")), ["f.origin = 'moi'"]);
-        assert_eq!(cond(Some("autres")), ["f.origin != 'moi'"]);
+        assert_eq!(cond(Some("moi")), ["+f.origin = 'moi'"]);
+        assert_eq!(cond(Some("autres")), ["+f.origin != 'moi'"]);
         assert!(cond(None).is_empty());
         assert!(cond(Some("x' OR 1=1")).is_empty());
         // With my keys: my listings coming back from peers count as mine.
@@ -308,7 +312,7 @@ mod tests {
         push_owner(&a, &["k1".into(), "k2".into()], &mut f, &mut args);
         assert_eq!(
             f,
-            ["f.origin != 'moi' AND f.rowid NOT IN (SELECT rowid FROM fiches WHERE publisher IN (?, ?))"]
+            ["+f.origin != 'moi' AND +f.rowid NOT IN (SELECT rowid FROM fiches WHERE publisher IN (?, ?))"]
         );
         assert_eq!(args.len(), 2);
     }

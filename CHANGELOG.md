@@ -18,8 +18,8 @@ On release, that block becomes the version heading.
 - 🇬🇧 Sharer trust: a shield with a gauge (Very reliable, Reliable, Fair, New, Doubtful, Traps reported) on catalogue cards, listings and in the chat. A person is never rated: the level only comes from the reviews left on their listings. Their profile shows where the level comes from, and a window explains the computation (#29).
 
 ### Corrections · Fixes
-- 🇫🇷 Catalogue : le filtre « Afficher › Les autres » ne bascule plus sur « le service Veldra ne répond pas » ; il se calcule sur les index sans relire chaque fiche, comme les compteurs du catalogue (#217).
-- 🇬🇧 Catalogue: the "Show › Others" filter no longer falls back to "the Veldra service does not answer"; it is computed on the indexes without re-reading each listing, like the catalogue counters (#217).
+- 🇫🇷 Catalogue : le filtre « Afficher › Les autres » ne bascule plus sur « le service Veldra ne répond pas » ; il se calcule sur les index sans relire chaque fiche (90 s → 2 s sur un catalogue de 6 Go). « Mes fiches », « Mes sources », les tranches de taille et d'années ne relisent plus les fiches non plus (#217).
+- 🇬🇧 Catalogue: the "Show › Others" filter no longer falls back to "the Veldra service does not answer"; it is computed on the indexes without re-reading each listing (90 s → 2 s on a 6 GB catalogue). "My listings", "My sources", size and year ranges no longer re-read the listings either (#217).
 - 🇫🇷 Reconnaissance : les animes numérotés depuis le premier épisode (« One.Piece.E1175 », « Detective Conan - 1150 », « Episode 12 ») sont reconnus comme séries sur TMDB, avec le bon homonyme (l'anime One Piece et non la série de 2023) ; les fiches déjà rangées en film sont reclassées.
 - 🇬🇧 Recognition: anime numbered from the first episode ("One.Piece.E1175", "Detective Conan - 1150", "Episode 12") are recognized as series on TMDB, with the right namesake (the One Piece anime, not the 2023 series); listings already filed as movies are refiled.
 - 🇫🇷 Torznab : Prowlarr accepte maintenant Veldra Mesh comme indexeur ; une recherche sans mot renvoie les dernières fiches, comme un flux RSS (#209).
