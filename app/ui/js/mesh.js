@@ -1,5 +1,6 @@
 /**
- * "Mesh" page: the animated web of the Veldra connected right now.
+ * "Mesh" page: the animated web of the Veldra connected right now, with the
+ * application open or not.
  * Nothing identifying is displayed: each person is just a dot.
  * Relays (Veldra installed on a server, with nobody behind them) are
  * diamonds, identified only by an anonymous number.
@@ -11,6 +12,7 @@
  */
 import { api } from './api.js';
 import { t } from './i18n.js';
+import { runningPeople } from './talk.js';
 import { forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide, forceX, forceY } from './vendor/d3-force.js';
 
 const EVERY = 10_000;
@@ -126,7 +128,8 @@ export function initMesh() {
     async function refresh() {
         try {
             const me = (await api.messagingHeartbeat(true))?.me ?? 'me';
-            const people = (await api.messagingPeople()).filter((p) => p.online && p.user !== me);
+            // Chat open or only the service running (application closed): both are on the network.
+            const people = runningPeople(await api.messagingPeople(), me);
             const ids = people.map((p) => p.user);
             const behind = new Set(people.filter((p) => p.relayed).map((p) => p.user));
             const local = new Set(people.filter((p) => p.local).map((p) => p.user));

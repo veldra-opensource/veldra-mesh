@@ -6,13 +6,13 @@
 import { api } from './api.js';
 import { t } from './i18n.js';
 import { menuItem, openMenu, personHeader } from './person-menu.js';
-import { bindComposer, personRow, renderMessages } from './talk.js';
+import { bindComposer, personRow, renderMessages, runningPeople } from './talk.js';
 import { levelsOf, openPublisherProfile } from './trust.js';
 import { errorMessage, prefs, setText, toast } from './ui.js';
 
 const POLL_MS = 2000;
 const PEOPLE_MS = 10000;
-/** People shown in the right panel; the rest is on the "Online" page. */
+/** People shown in the right panel; the rest is on the "On the network" page. */
 const PANEL_MAX = 5;
 
 export function initChat({ onWriteTo }) {
@@ -165,7 +165,8 @@ export function initChat({ onWriteTo }) {
             await refreshTrust(all);
             const everyone = all.filter((p) => p.online && p.user !== me);
             online = everyone;
-            showContacts(everyone);
+            // Right panel: also those whose service runs with the application closed.
+            showContacts(runningPeople(all, me));
             const people = everyone.filter((p) => p.room === room);
             setText('[data-online-count]', String(people.length + 1), view);
             view.querySelector('[data-chat-people]').replaceChildren(...people.map((p) => personRow(p, {
@@ -194,7 +195,7 @@ export function initChat({ onWriteTo }) {
         if (changed && messages.length) show();
     }
 
-    // Right panel: all the people online, whatever the room.
+    // Right panel: all the people online or with their service running, whatever the room.
     function showContacts(everyone) {
         document.querySelector('[data-contacts]').replaceChildren(...everyone.slice(0, PANEL_MAX).map((p) => personRow(p, {
             action: t('chat.writeTo', { pseudo: p.pseudo }),

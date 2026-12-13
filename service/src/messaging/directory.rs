@@ -1,7 +1,8 @@
 //! Directory: who is reachable, on which service, and who is online.
 //!
 //! Users of this PC register here through the local API; those on other
-//! PCs arrive through exchanges between services. Nothing is written to disk.
+//! PCs arrive through exchanges between services. Nothing is written to disk
+//! here (the presences of this PC's users are kept by `presence_file`).
 
 use std::collections::HashMap;
 use std::net::SocketAddrV4;
@@ -27,6 +28,8 @@ struct Entry {
     presence: Presence,
     route: Route,
     online: bool,
+    /// The user's service answered recently, chat open or not.
+    service: bool,
     seen: u64,
 }
 
@@ -37,6 +40,9 @@ pub struct Person {
     pub pseudo: String,
     pub room: String,
     pub online: bool,
+    /// Their Veldra Mesh service is running right now, even with the
+    /// application closed or signed out of the chat.
+    pub service: bool,
     pub local: bool,
     /// Reached only through an Iroh relay (closed router, CGNAT).
     pub relayed: bool,
@@ -61,6 +67,7 @@ impl Directory {
                 presence,
                 route: Route::Local,
                 online,
+                service: true,
                 seen: now,
             },
         );
@@ -95,6 +102,7 @@ impl Directory {
                     presence,
                     route: Route::Direct(route),
                     online,
+                    service: true,
                     seen: now,
                 },
             );
@@ -112,14 +120,19 @@ impl Directory {
             if now.saturating_sub(e.seen) > limit {
                 e.online = false;
             }
+            // Every exchange round re-announces the presence, chat open or
+            // not: a service silent for as long is off.
+            if e.route != Route::Local && now.saturating_sub(e.seen) > SILENT_AFTER {
+                e.service = false;
+            }
         }
     }
 
-    /// Online users of other PCs.
+    /// Users of other PCs whose service runs right now, chat open or not.
     pub fn online_remote(&self) -> usize {
         self.entries
             .values()
-            .filter(|e| e.online && e.route != Route::Local)
+            .filter(|e| e.service && e.route != Route::Local)
             .count()
     }
 
@@ -132,6 +145,7 @@ impl Directory {
                 pseudo: e.presence.pseudo.clone(),
                 room: e.presence.room.clone(),
                 online: e.online,
+                service: e.service,
                 local: e.route == Route::Local,
                 relayed: match e.route {
                     Route::Direct(addr) => crate::quic::is_relayed(addr),
@@ -151,6 +165,18 @@ impl Directory {
             .filter(|e| e.route == Route::Local)
             .map(|e| (e.presence.clone(), e.online))
             .collect()
+    }
+
+    /// Presences of this PC's users, to keep across a restart of the service.
+    pub fn local_presences(&self) -> Vec<Presence> {
+        let mut list: Vec<Presence> = self
+            .entries
+            .values()
+            .filter(|e| e.route == Route::Local)
+            .map(|e| e.presence.clone())
+            .collect();
+        list.sort_by(|a, b| a.user.cmp(&b.user));
+        list
     }
 
     pub fn is_local(&self, user: &str) -> bool {
@@ -305,5 +331,27 @@ mod tests {
         assert!(d.remote_nodes_in("fr").is_empty());
         assert_eq!(d.online_remote(), 0);
         assert_eq!(d.people().len(), 4);
+    }
+
+    #[test]
+    fn service_on_with_chat_closed() {
+        let (alice, bob) = (Identity::generate(), Identity::generate());
+        let mut d = Directory::default();
+        let addr: SocketAddrV4 = "1.2.3.4:47812".parse().unwrap();
+        let other: SocketAddrV4 = "5.6.7.8:47812".parse().unwrap();
+        let pa = presence(&alice, "alice", "fr", &"aa".repeat(32));
+        let pb = presence(&bob, "bob", "fr", &"bb".repeat(32));
+        // Alice has the chat open, Bob only has the service running.
+        d.merge_remote(addr, [(pa.clone(), true)], NOW);
+        d.merge_remote(other, [(pb.clone(), false)], NOW);
+        let find =
+            |d: &Directory, name: &str| d.people().into_iter().find(|p| p.pseudo == name).unwrap();
+        assert!(find(&d, "alice").online && find(&d, "alice").service);
+        assert!(!find(&d, "bob").online && find(&d, "bob").service);
+        // Bob's service keeps answering, Alice's goes quiet.
+        d.merge_remote(other, [(pb, false)], NOW + SILENT_AFTER);
+        d.prune(NOW + SILENT_AFTER + 1);
+        assert!(!find(&d, "alice").online && !find(&d, "alice").service);
+        assert!(find(&d, "bob").service);
     }
 }
