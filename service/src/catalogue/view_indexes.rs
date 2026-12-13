@@ -79,37 +79,91 @@ pub fn build_in_background(path: &Path) {
         });
 }
 
+/// Attempts per index before giving up until the next startup. The service
+/// writes all the time (import, peers): a build can lose the write slot to
+/// them, so it waits and tries again instead of stopping (#223).
+const ATTEMPTS: u32 = 12;
+
+/// Wait between two attempts.
+const RETRY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 pub(super) fn build(path: &PathBuf) -> rusqlite::Result<()> {
+    build_with(path, std::time::Duration::from_secs(120), RETRY_WAIT)
+}
+
+fn build_with(
+    path: &PathBuf,
+    busy: std::time::Duration,
+    wait: std::time::Duration,
+) -> rusqlite::Result<()> {
     let db = Connection::open(path)?;
     // The import or a peer may write at the same time: we wait our turn.
-    db.busy_timeout(std::time::Duration::from_secs(120))?;
+    db.busy_timeout(busy)?;
     let mut built = false;
+    let mut missing = 0;
     for (name, sql) in INDEXES {
-        let exists: bool = db.query_row(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
-            [name],
-            |r| r.get(0),
-        )?;
-        if exists {
+        if exists(&db, name)? {
             continue;
         }
         let start = std::time::Instant::now();
-        db.execute_batch(sql)?;
-        eprintln!(
-            "catalogue index {name} built in {} s",
-            start.elapsed().as_secs()
-        );
-        built = true;
+        let mut attempt = 1;
+        loop {
+            match db.execute_batch(sql) {
+                Ok(()) => {
+                    eprintln!(
+                        "catalogue index {name} built in {} s",
+                        start.elapsed().as_secs()
+                    );
+                    built = true;
+                    break;
+                }
+                Err(e) if attempt < ATTEMPTS => {
+                    eprintln!("catalogue index {name}: attempt {attempt} failed: {e}");
+                    attempt += 1;
+                    std::thread::sleep(wait);
+                }
+                Err(e) => {
+                    // The next indexes are still worth building.
+                    eprintln!("catalogue index {name}: given up until next startup: {e}");
+                    missing += 1;
+                    break;
+                }
+            }
+        }
     }
-    for name in OLD {
-        db.execute_batch(&format!("DROP INDEX IF EXISTS {name}"))?;
+    // The old indexes only go once every list order has its own index:
+    // without them, the orders still missing would re-read every listing.
+    if missing == 0 {
+        for name in OLD {
+            db.execute_batch(&format!("DROP INDEX IF EXISTS {name}"))?;
+        }
     }
-    if built {
+    if built || !analysed(&db) {
         // Quick statistics (sample): without them, SQLite does not always choose
-        // the new indexes.
+        // the new indexes. Also redone when an earlier build stopped before it
+        // (#223: old statistics, the planner kept the old indexes).
         db.execute_batch("PRAGMA analysis_limit = 1000; ANALYZE fiches;")?;
     }
     Ok(())
+}
+
+fn exists(db: &Connection, name: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+        [name],
+        |r| r.get(0),
+    )
+}
+
+/// Whether the statistics know the list index (no `sqlite_stat1` at all
+/// counts as not analysed).
+fn analysed(db: &Connection) -> bool {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_stat1 WHERE idx = 'fiches_liste')",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -134,6 +188,65 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(n, 1, "{name}");
+        }
+    }
+
+    /// An index left out by an earlier, interrupted build is built at the
+    /// next run, the old indexes stay until then, and the statistics are
+    /// refreshed even when nothing new is built (#223).
+    #[test]
+    fn finishes_an_interrupted_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.sqlite3");
+        drop(Catalogue::open(&path).unwrap());
+        build(&path).unwrap();
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch(
+                "DROP INDEX fiches_liste_titre;
+                 CREATE INDEX fiches_vue ON fiches(category);
+                 DELETE FROM sqlite_stat1;
+                 INSERT INTO sqlite_stat1 VALUES ('fiches', 'fiches_vue', '18365 2041');",
+            )
+            .unwrap();
+            assert!(!exists(&db, "fiches_liste_titre").unwrap());
+        }
+        build(&path).unwrap();
+        let db = Connection::open(&path).unwrap();
+        assert!(exists(&db, "fiches_liste_titre").unwrap());
+        assert!(!exists(&db, "fiches_vue").unwrap());
+        let stale: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_stat1 WHERE stat LIKE '18365%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stale, 0, "old statistics left");
+    }
+
+    /// A busy database makes the build wait and try again, not stop.
+    #[test]
+    fn waits_for_a_busy_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.sqlite3");
+        drop(Catalogue::open(&path).unwrap());
+        let writer = Connection::open(&path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let p = path.clone();
+        let builder = std::thread::spawn(move || {
+            build_with(
+                &p,
+                std::time::Duration::from_millis(50),
+                std::time::Duration::from_millis(100),
+            )
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        writer.execute_batch("COMMIT").unwrap();
+        builder.join().unwrap().unwrap();
+        let db = Connection::open(&path).unwrap();
+        for (name, _) in INDEXES {
+            assert!(exists(&db, name).unwrap(), "{name}");
         }
     }
 
