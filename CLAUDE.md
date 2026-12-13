@@ -50,7 +50,7 @@ English: `fix(shares): …`, `feat(torznab): …`, `refactor: …`, `docs: …`,
    Forgejo. The only way to GitHub is `outils/circuit/publier-dev.sh`: a
    single "Week of …" PR with the `dev` batch.
 5. After the merge on GitHub: `outils/circuit/synchro-main.sh`.
-6. **One release a week, on Saturday.** **Never publish a release (tag `v*`,
+6. **One release a week, at the weekend (Saturday or Sunday).** **Never publish a release (tag `v*`,
    GitHub release, server) without damien's written approval**, and only after
    the manual part of the pre-release checklist (docs/HOW-WE-WORK.md).
 
@@ -100,7 +100,7 @@ runner, build or test there.
   English, the changelog stays bilingual for users). On release, that block
   takes the version number.
 - **Release calendar** (docs/HOW-WE-WORK.md): on each release, move it to
-  "Latest releases" and announce the next one (Saturday date, planned content).
+  "Latest releases" and announce the next one (weekend dates, planned content).
 
 ## Before starting a task
 

@@ -19,14 +19,14 @@ with no account anywhere and nothing anyone can switch off.
 [![Windows · Linux · macOS](https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-4f7cff)](#install)
 [![Roadmap](https://img.shields.io/badge/roadmap-live-5319e7)](https://github.com/users/Veldra-opensource/projects/1)
 [![Testers wanted](https://img.shields.io/badge/testers-wanted-orange)](#testing-and-contributing)
-[![One update a week, on Saturday](https://img.shields.io/badge/updates-once%20a%20week%2C%20Saturday-0e8a16)](docs/HOW-WE-WORK.md#release-calendar)
+[![One update a week, at the weekend](https://img.shields.io/badge/updates-once%20a%20week%2C%20weekend-0e8a16)](docs/HOW-WE-WORK.md#release-calendar)
 
 <a href="https://github.com/Veldra-opensource/veldra-mesh/releases/latest"><img src="docs/images/vitrine/telecharger-windows-en.svg" alt="Download for Windows" height="56"></a>
 <a href="https://github.com/Veldra-opensource/veldra-mesh/releases/latest"><img src="docs/images/vitrine/telecharger-linux-en.svg" alt="Download for Linux" height="56"></a>
 <a href="https://github.com/Veldra-opensource/veldra-mesh/releases/latest"><img src="docs/images/vitrine/telecharger-macos-en.svg" alt="Download for macOS" height="56"></a>
 <a href="docs/DOCKER.md#english"><img src="docs/images/vitrine/telecharger-docker-en.svg" alt="Install on a NAS with Docker" height="56"></a>
 
-📅 **One update a week, on Saturday.** New features and fixes are tested all week on our own Windows and Linux machines, then ship together every Saturday through the app's automatic update. No surprise updates in between. · [Release calendar](docs/HOW-WE-WORK.md#release-calendar)
+📅 **One update a week, at the weekend (Saturday or Sunday).** New features and fixes are tested all week on our own Windows and Linux machines, then ship together every weekend through the app's automatic update. No surprise updates in between. · [Release calendar](docs/HOW-WE-WORK.md#release-calendar)
 
 <br><br>
 
@@ -183,7 +183,7 @@ Veldra Mesh needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` on Debian/Ubuntu, `webkit
 </details>
 
 > [!NOTE]
-> **One update a week, every Saturday.** Changes are grouped and tested all week before they ship, so you get a single update per week, never several in a day. The next date is in the [release calendar](docs/HOW-WE-WORK.md#release-calendar).
+> **One update a week, every weekend (Saturday or Sunday).** Changes are grouped and tested all week before they ship, so you get a single update per week, never several in a day. The next date is in the [release calendar](docs/HOW-WE-WORK.md#release-calendar).
 
 **Updates.** Windows, macOS, the Linux `installer.sh` archive and the portable builds find new versions on their own. Each version is built reproducibly on GitHub, signed after manual approval, then checked by your Veldra before it waits for your click on **Install**. The `.deb`, `.rpm` and AppImage packages update by installing the new Release. Details: [docs/UPDATES.md](docs/UPDATES.md).
 
@@ -254,7 +254,7 @@ Veldra Mesh is **in active development**: it works day to day, but expect bugs a
 - **Test**: tell us what works and what doesn't in an [issue](https://github.com/Veldra-opensource/veldra-mesh/issues/new/choose) (system, version, what you were doing). **Issues in English are very welcome.**
 - **Give feedback**: comment on the [roadmap](https://github.com/users/Veldra-opensource/projects/1) issues.
 - **Translate**: the interface lives in `app/ui/js/locales/`. Fixes and new languages are welcome.
-- **How we work**: tests on our own Windows and Linux machines before GitHub, one issue per task, a release every Saturday: [**how we work**](docs/HOW-WE-WORK.md), the [**release calendar**](docs/HOW-WE-WORK.md#release-calendar) and the [**changelog**](CHANGELOG.md).
+- **How we work**: tests on our own Windows and Linux machines before GitHub, one issue per task, a release every weekend (Saturday or Sunday): [**how we work**](docs/HOW-WE-WORK.md), the [**release calendar**](docs/HOW-WE-WORK.md#release-calendar) and the [**changelog**](CHANGELOG.md).
 - **Write code**: pull requests are welcome. For a big change, open an issue first. No secrets, IPs or personal accounts in the code; no inline CSS or JavaScript in the interface; `cargo test --workspace` must pass.
 
 <details>
