@@ -14,10 +14,32 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 const INDEXES: &[(&str, &str)] = &[
+    // The catalogue list and its counters, read on these indexes alone:
+    // every column a list filter or sort tests (`size_bytes` also for the
+    // "same file published several times" rule, `copies`). Through a narrow
+    // index, SQLite re-read each listing, image included: 20 s to 90 s cold
+    // for "Others", "My listings", a size or year range, "My sources" on a
+    // 6 GB catalogue (#217). One per order of the list: by category, by
+    // date, by title, by size. They replace `OLD`.
     (
-        "fiches_vue",
-        "CREATE INDEX IF NOT EXISTS fiches_vue
-             ON fiches(category, adult, added_at, id, origin)",
+        "fiches_liste",
+        "CREATE INDEX IF NOT EXISTS fiches_liste
+             ON fiches(category, adult, added_at, id, origin, size_bytes, year, has_image, title)",
+    ),
+    (
+        "fiches_liste_date",
+        "CREATE INDEX IF NOT EXISTS fiches_liste_date
+             ON fiches(added_at, adult, category, id, origin, size_bytes, year, has_image, title)",
+    ),
+    (
+        "fiches_liste_titre",
+        "CREATE INDEX IF NOT EXISTS fiches_liste_titre
+             ON fiches(title COLLATE NOCASE, adult, category, added_at, id, origin, size_bytes, year, has_image)",
+    ),
+    (
+        "fiches_liste_taille",
+        "CREATE INDEX IF NOT EXISTS fiches_liste_taille
+             ON fiches(size_bytes, adult, category, added_at, id, origin, year, has_image)",
     ),
     (
         "fiches_par_id",
@@ -41,6 +63,10 @@ const INDEXES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Narrow indexes replaced by the list indexes above, dropped once they are
+/// built: SQLite chose them for the date order and re-read every listing.
+const OLD: &[&str] = &["fiches_vue", "fiches_added", "fiches_category_added"];
+
 /// Starts building the missing indexes on their own thread.
 pub fn build_in_background(path: &Path) {
     let path = path.to_owned();
@@ -53,7 +79,7 @@ pub fn build_in_background(path: &Path) {
         });
 }
 
-fn build(path: &PathBuf) -> rusqlite::Result<()> {
+pub(super) fn build(path: &PathBuf) -> rusqlite::Result<()> {
     let db = Connection::open(path)?;
     // The import or a peer may write at the same time: we wait our turn.
     db.busy_timeout(std::time::Duration::from_secs(120))?;
@@ -74,6 +100,9 @@ fn build(path: &PathBuf) -> rusqlite::Result<()> {
             start.elapsed().as_secs()
         );
         built = true;
+    }
+    for name in OLD {
+        db.execute_batch(&format!("DROP INDEX IF EXISTS {name}"))?;
     }
     if built {
         // Quick statistics (sample): without them, SQLite does not always choose
@@ -140,6 +169,120 @@ mod tests {
                     .any(|p| p.contains("COVERING INDEX fiches_par_id_tri")),
                 "{order} : {plan:?}"
             );
+        }
+    }
+
+    /// The catalogue list and its counters, with each filter that used to
+    /// re-read every listing (#217), in each order: walked on a list index
+    /// alone, never through the listings themselves.
+    #[test]
+    fn list_without_reading_listings() {
+        use crate::catalogue::filters::{push, push_owner, Advanced};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.sqlite3");
+        drop(Catalogue::open(&path).unwrap());
+        build(&path).unwrap();
+        let db = Connection::open(&path).unwrap();
+        let cases: Vec<(&str, Advanced)> = vec![
+            ("none", Advanced::default()),
+            (
+                "others",
+                Advanced {
+                    owner: Some("autres".into()),
+                    ..Default::default()
+                },
+            ),
+            (
+                "mine",
+                Advanced {
+                    owner: Some("moi".into()),
+                    ..Default::default()
+                },
+            ),
+            (
+                "my sources",
+                Advanced {
+                    origins: vec!["perso".into()],
+                    ..Default::default()
+                },
+            ),
+            (
+                "peers",
+                Advanced {
+                    origins: vec!["pair".into()],
+                    ..Default::default()
+                },
+            ),
+            (
+                "2-8 GB",
+                Advanced {
+                    size_min_mb: Some(2048),
+                    size_max_mb: Some(8192),
+                    ..Default::default()
+                },
+            ),
+            (
+                "with image",
+                Advanced {
+                    with_image: true,
+                    ..Default::default()
+                },
+            ),
+        ];
+        let plan = |sql: &str, args: &[rusqlite::types::Value]| -> Vec<String> {
+            db.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map(rusqlite::params_from_iter(args.iter()), |r| {
+                    r.get::<_, String>(3)
+                })
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        for (name, a) in &cases {
+            for years in [false, true] {
+                let mut filters = vec![
+                    "f.adult = 0".to_owned(),
+                    veldra_core::catalogue_sql::HIDE_DEAD.into(),
+                    veldra_core::catalogue_sql::hide_lesser(),
+                ];
+                let mut args: Vec<rusqlite::types::Value> =
+                    vec![veldra_core::catalogue_sql::DOUBTFUL.into()];
+                push(a, 0, &mut filters, &mut args);
+                push_owner(a, &["k1".into(), "k2".into()], &mut filters, &mut args);
+                if years {
+                    // As `Catalogue::search` writes a year range.
+                    filters.push("+f.year >= ?".into());
+                    filters.push("+f.year <= ?".into());
+                    args.extend([2010.into(), 2019.into()]);
+                }
+                let w = filters.join(" AND ");
+                let mut queries = vec![(
+                    "counters".to_owned(),
+                    format!(
+                        "SELECT f.category, COUNT(*) FROM fiches f WHERE {w} GROUP BY f.category"
+                    ),
+                )];
+                for order in [
+                    "f.added_at DESC, f.rowid DESC",
+                    "f.title COLLATE NOCASE ASC",
+                    "f.size_bytes DESC",
+                ] {
+                    queries.push((
+                        order.to_owned(),
+                        format!("SELECT f.rowid FROM fiches f WHERE {w} ORDER BY {order} LIMIT 48"),
+                    ));
+                }
+                for (what, sql) in queries {
+                    let p = plan(&sql, &args);
+                    // The main loop on `f` (first line) never re-reads the listing.
+                    assert!(
+                        (p[0].starts_with("SCAN f ") || p[0].starts_with("SEARCH f "))
+                            && p[0].contains("USING COVERING INDEX"),
+                        "{name} (years {years}), {what}: {p:?}"
+                    );
+                }
+            }
         }
     }
 
