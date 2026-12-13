@@ -163,6 +163,11 @@ jobs:
           git checkout -q --force FETCH_HEAD
           git clean -fdq -e target
           "Commit testé : $(git rev-parse HEAD)"
+      - name: Check the machine lock script
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
+        run: |
+          & 'C:\ci\veldra-mesh\tools\ci\test-machine-lock.ps1'
+          exit $LASTEXITCODE
       - name: Wait for the machine (one heavy job at a time)
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
         run: |

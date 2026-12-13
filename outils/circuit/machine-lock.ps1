@@ -4,10 +4,15 @@
 # taken waits. The WSL runners use the same lock (machine-lock.sh), through
 # /mnt/c. By hand: take it before a heavy command, give it back after.
 #   machine-lock.ps1 take -Who "by hand"   ...   machine-lock.ps1 give -Who "by hand"
-# The lock expires on its own: `take` writes "<who>|<start>|<max minutes>"
-# (the job's timeout-minutes + 10), and another `take` takes over a lock held
-# longer than that. A job stopped by its timeout or cancelled may never run
-# its final `give` step (a cancelled job once kept the machine 3 h).
+# The lock expires on its own: `take` writes "<who>|<start>" in `owner` and
+# the job's longest duration (its timeout-minutes + 10) in `max`; another
+# `take` takes over a lock held longer than that. A job stopped by its
+# timeout or cancelled may never run its final `give` step (a cancelled job
+# once kept the machine 3 h).
+# `owner` keeps the start time as its LAST field: jobs testing an older
+# commit run an older copy of this script, which reads the last field as the
+# start time. Writing "<who>|<start>|<max>" there made them read the duration
+# as a date and take over a lock still in use (#218).
 param(
     [Parameter(Mandatory)][ValidateSet('take', 'give')][string]$Action,
     [Parameter(Mandatory)][string]$Who,
@@ -19,8 +24,10 @@ param(
     [int]$StaleHours = 6
 )
 
-$lock = 'C:\ci\machine-lock'
+# LOCK_DIR overrides the lock folder (tests: tools/ci/test-machine-lock.ps1).
+$lock = if ($env:LOCK_DIR) { $env:LOCK_DIR } else { 'C:\ci\machine-lock' }
 $owner = Join-Path $lock 'owner'
+$maxFile = Join-Path $lock 'max'
 
 function Get-Owner {
     try { (Get-Content -Raw -Encoding UTF8 $owner -ErrorAction Stop).Trim() } catch { '' }
@@ -58,7 +65,8 @@ while ($true) {
     try {
         New-Item -ItemType Directory -Path $lock -ErrorAction Stop | Out-Null
         $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        [IO.File]::WriteAllText($owner, "$Who|$stamp|$MaxMinutes")
+        [IO.File]::WriteAllText($maxFile, "$MaxMinutes")
+        [IO.File]::WriteAllText($owner, "$Who|$stamp")
         "Machine lock taken: $Who"
         Restart-Sccache
         exit 0
@@ -66,8 +74,15 @@ while ($true) {
         $current = Get-Owner
         $since = 0
         $limit = $StaleHours * 60
+        # "<who>|<start>|<max>" was written for a few days (#218): still read.
         if ($current -match '\|(\d+)\|(\d+)$') { $since = [int64]$Matches[1]; $limit = [int]$Matches[2] }
-        elseif ($current -match '\|(\d+)$') { $since = [int64]$Matches[1] }
+        elseif ($current -match '\|(\d+)$') {
+            $since = [int64]$Matches[1]
+            try {
+                $m = (Get-Content -Raw $maxFile -ErrorAction Stop).Trim()
+                if ($m -match '^\d+$') { $limit = [int]$m }
+            } catch {}
+        }
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $age = if ($since) { $now - $since } else { (New-TimeSpan (Get-Item $lock).CreationTimeUtc ([DateTime]::UtcNow)).TotalSeconds }
         if ($age -gt $limit * 60) {
