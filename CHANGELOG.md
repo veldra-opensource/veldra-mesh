@@ -8,8 +8,22 @@ On release, that block becomes the version heading.
 ## Non publié · Unreleased
 
 ### Nouveautés · New
+- 🇫🇷 Demandes : un « Je l'ai » donné par erreur (mauvais film) s'annule avec le bouton « Annuler « Je l'ai » » de la demande ; le partage n'est plus relié à l'œuvre. La fenêtre « Je l'ai » rappelle que le film doit d'abord être dans « Mes partages » (#226).
+- 🇬🇧 Requests: an "I have it" given by mistake (wrong film) is undone with the request's "Cancel I have it" button; the share is no longer linked to the work. The "I have it" window reminds that the film must first be in "My shares" (#226).
 - 🇫🇷 Fiches vides : une fiche sans description, sans image et sans infos passe après les fiches complètes. Un partageur qui n'est pas Fiable et envoie surtout des fiches vides reçoit un avertissement « Fiches vides ». Sur une fiche vide, chacun peut répondre « Oui, c'est vrai » ou « Non, c'est faux » : les « oui » baissent sa confiance, et si les « non » l'emportent, l'avertissement disparaît. Le profil du partageur montre toutes ses fiches et les avis reçus, et un clic ouvre la fiche concernée (#29).
 - 🇬🇧 Bare listings: a listing with no description, picture or details comes after the complete ones. A sharer who is not Reliable and mostly sends bare listings gets a "Bare listings" warning. On a bare listing, everyone can answer "Yes, it is" or "No, it is not": "yes" lowers their trust, and if "no" wins, the warning goes away. The sharer's profile shows all their listings and the reviews they received, and a click opens that listing (#29).
+
+### Corrections · Fixes
+- 🇫🇷 Catalogue : une fiche dont la dernière vérification trouve 0 source n'est plus affichée, même si elle a été vue en ligne il y a quelques minutes ou si un autre Veldra la dit en ligne ; elle est revérifiée une heure plus tard et revient dès qu'une source réapparaît.
+- 🇬🇧 Catalogue: a listing whose last check finds 0 sources is no longer shown, even if it was seen online a few minutes ago or another Veldra says it is online; it is checked again an hour later and comes back as soon as a source reappears.
+
+### Corrections · Fixes
+- 🇫🇷 Fiche, bloc « Sécurité des fichiers » : la ligne Partageur affiche « Nouveau partageur, pas encore d'avis » (et les niveaux « Très fiable » et « Avis partagés ») au lieu d'un code brut, dans les 6 langues (#212).
+- 🇬🇧 Listing, "File safety" box: the Sharer line shows "New sharer, no reviews yet" (and the "Very reliable" and "Mixed reviews" levels) instead of a raw code, in all 6 languages (#212).
+
+### Corrections · Fixes
+- 🇫🇷 Catalogue : une fiche reçue d'un autre Veldra dont le titre se résume au nom du logiciel (« Veldra », « Veldra Mesh », « VELDRA 1080p »…) n'est plus affichée ni retransmise ; celles déjà reçues sont retirées une fois en arrière-plan. Les vrais titres qui contiennent le mot restent (#228).
+- 🇬🇧 Catalogue: a listing received from another Veldra whose title is only the software's name ("Veldra", "Veldra Mesh", "VELDRA 1080p"…) is no longer shown nor passed on; those already received are removed once in the background. Real titles containing the word stay (#228).
 
 ## v0.3.17 · 2026-12-14
 
