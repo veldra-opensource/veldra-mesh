@@ -46,3 +46,6 @@ html[data-setup] #auth { visibility: hidden; }
    (server.css stacks its cards under 820 px of section width). */
 #s-ce-serveur { container-type: inline-size; }
 .settings-sections:has(> #s-ce-serveur:not([hidden])) { max-width: 1320px; }
+.web-folders__item:disabled { cursor: default; color: var(--color-text-muted); }
+.web-folders__item:disabled:hover { background: none; }
+.web-folders__size { margin-left: auto; font-size: 0.8rem; }

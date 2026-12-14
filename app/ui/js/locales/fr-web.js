@@ -68,6 +68,10 @@ export const frWeb = {
     'web.folders.roots': "Points de départ",
     'web.folders.more': "Seuls les 500 premiers dossiers sont affichés.",
     'web.folders.empty': "Aucun sous-dossier.",
+    'web.files.title': "Choisir un fichier sur le serveur",
+    'web.files.viewTitle': "Dossier sur le serveur",
+    'web.files.empty': "Dossier vide.",
+    'keys.pasteHere': "Le site s'est ouvert dans un nouvel onglet : créez-y la clé, puis collez-la ici.",
 
     'web.setup.title': "Premier démarrage de {name}",
     'web.setup.lead': "Quatre étapes pour lancer ce serveur, depuis cette page. Tout se change ensuite dans Réglages › Ce serveur.",

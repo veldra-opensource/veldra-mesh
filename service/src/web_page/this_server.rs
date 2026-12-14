@@ -50,7 +50,10 @@ pub fn route(method: &Method, rest: &[&str], query: &str, body: &[u8]) -> Routed
         (Method::Put, ["config"] | ["pageweb"]) | (Method::Post, ["action" | "torznab"]) | (Method::Get, ["journal"]) => {
             direct(method, rest[0])
         }
-        (Method::Get, ["dossiers"]) => Ok((folders(param(query, "chemin").as_deref())?, false)),
+        (Method::Get, ["dossiers"]) => {
+            let files = param(query, "fichiers").as_deref() == Some("1");
+            Ok((folders(param(query, "chemin").as_deref(), files)?, false))
+        }
         (Method::Post, ["televerser"]) => Ok((upload(body)?, false)),
         (Method::Get, ["alertes"]) => Ok((json!(load_alerts()), false)),
         (Method::Put, ["alertes"]) => {
@@ -102,7 +105,9 @@ fn roots() -> Vec<PathBuf> {
 }
 
 /// Subfolders of `path` (or the starting points), for the folder picker.
-fn folders(path: Option<&str>) -> Result<Value, Failure> {
+/// Subfolders of `path` (starting points when there is none), and its
+/// files too with `files` (choosing a file, opening a folder).
+fn folders(path: Option<&str>, files: bool) -> Result<Value, Failure> {
     let Some(path) = path.filter(|p| !p.is_empty()) else {
         let roots: Vec<String> = roots().iter().map(|p| p.to_string_lossy().into_owned()).collect();
         return Ok(json!({ "path": Value::Null, "parent": Value::Null, "folders": roots }));
@@ -113,19 +118,32 @@ fn folders(path: Option<&str>) -> Result<Value, Failure> {
     }
     let dir = dir.canonicalize().map_err(|_| (404, "Dossier introuvable.".to_owned()))?;
     let entries = std::fs::read_dir(&dir).map_err(|_| (403, "Dossier illisible par le service.".to_owned()))?;
-    let mut list: Vec<String> = entries
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| !n.starts_with('.'))
-        .collect();
+    let mut list: Vec<String> = Vec::new();
+    let mut file_list: Vec<Value> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => list.push(name),
+            Ok(t) if files && t.is_file() => {
+                let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                file_list.push(json!({ "name": name, "size": size }));
+            }
+            _ => {}
+        }
+    }
     list.sort_by_key(|n| n.to_lowercase());
-    let more = list.len() > MAX_ENTRIES;
+    file_list.sort_by_key(|f| f["name"].as_str().unwrap_or_default().to_lowercase());
+    let more = list.len() > MAX_ENTRIES || file_list.len() > MAX_ENTRIES;
     list.truncate(MAX_ENTRIES);
+    file_list.truncate(MAX_ENTRIES);
     Ok(json!({
         "path": dir.to_string_lossy(),
         "parent": dir.parent().map(|p| p.to_string_lossy().into_owned()),
         "folders": list,
+        "files": file_list,
         "more": more,
         "writable": writable(&dir),
     }))
@@ -341,9 +359,12 @@ mod tests {
         std::fs::create_dir(dir.path().join("Films")).unwrap();
         std::fs::create_dir(dir.path().join(".cache")).unwrap();
         std::fs::write(dir.path().join("note.txt"), b"x").unwrap();
-        let v = folders(Some(dir.path().to_str().unwrap())).unwrap();
+        let v = folders(Some(dir.path().to_str().unwrap()), false).unwrap();
         assert_eq!(v["folders"], json!(["Films"]));
-        assert!(folders(Some("relatif")).is_err());
-        assert!(folders(None).unwrap()["folders"].is_array());
+        assert_eq!(v["files"], json!([]));
+        let v = folders(Some(dir.path().to_str().unwrap()), true).unwrap();
+        assert_eq!(v["files"], json!([{ "name": "note.txt", "size": 1 }]));
+        assert!(folders(Some("relatif"), false).is_err());
+        assert!(folders(None, false).unwrap()["folders"].is_array());
     }
 }
