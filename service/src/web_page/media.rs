@@ -5,12 +5,12 @@
 //!   built-in viewer and playback along the way (`media://` in the app);
 //! - `/web/boutique/<id>[/capture/<n>]`: an installed shop background and the
 //!   screenshots of an item (`boutique://` in the app);
-//! - `/web/plugin/<id>/<file>`: the files of a Shop plugin (`plugin://` in the
-//!   app). Its page runs in a `sandbox="allow-scripts"` iframe, and the
+//! - `/web/plugin/<key>/<id>/<file>`: the files of a Shop plugin (`plugin://`
+//!   in the app). Its page runs in a `sandbox="allow-scripts"` iframe, and the
 //!   `sandbox` policy below keeps it there even when opened on its own: an
-//!   opaque origin that never sees the page, its cookie or its storage. So
-//!   these public files are served without the session (the iframe sends no
-//!   `SameSite=Strict` cookie).
+//!   opaque origin that never sees the page, its cookie or its storage. That
+//!   iframe sends no `SameSite=Strict` cookie, so the address carries the
+//!   session's plugin key instead (checked by `web_page.rs`).
 //!
 //! Same rules as in the app: only video, audio, image, PDF and plain text,
 //! with a policy that forbids any script, by `Range` chunks from the service.
@@ -189,15 +189,15 @@ fn shop(path: &str, range_header: Option<&str>) -> Result<(u16, Piece), u16> {
     Ok((206, Piece { mime, start, end, total, bytes: piece }))
 }
 
-/// Answers `/web/plugin/<id>/<file>` (`rest`: what follows `/web/plugin/`).
-pub fn plugin(request: Request, rest: &str) {
+/// Answers `/web/plugin/<key>/<id>/<file>` (`rest`: `<id>/<file>`).
+pub fn plugin(request: Request, key: &str, rest: &str) {
     let host = request
         .headers()
         .iter()
         .find(|h| h.field.equiv("Host"))
         .map(|h| h.value.as_str().to_owned())
         .unwrap_or_default();
-    let reply = plugin_file(rest, &host);
+    let reply = plugin_file(rest, &host, key);
     let _ = match reply {
         Some((mime, csp, bytes)) => {
             let mut response = Response::from_data(bytes)
@@ -216,7 +216,7 @@ pub fn plugin(request: Request, rest: &str) {
 }
 
 /// Type, policy (pages and SVG) and bytes of a plugin file.
-fn plugin_file(rest: &str, host: &str) -> Option<(String, Option<String>, Vec<u8>)> {
+fn plugin_file(rest: &str, host: &str, key: &str) -> Option<(String, Option<String>, Vec<u8>)> {
     let (id, file) = rest.split_once('/')?;
     if !is_hex(id, 32) || !path_ok(file) {
         return None;
@@ -231,7 +231,7 @@ fn plugin_file(rest: &str, host: &str) -> Option<(String, Option<String>, Vec<u8
         Some("default-src 'none'; style-src 'unsafe-inline'; sandbox".to_owned())
     } else if mime.starts_with("text/html") {
         let internet = plugin_permissions(id)?.iter().any(|p| p == "internet");
-        Some(page_csp(host, id, internet))
+        Some(page_csp(host, key, id, internet))
     } else {
         None
     };
@@ -248,11 +248,11 @@ fn plugin_permissions(id: &str) -> Option<Vec<String>> {
 
 /// Policy of a plugin page, as `page_csp` in the app, with its own files
 /// served by this page; `sandbox allow-scripts` keeps it in an opaque origin.
-fn page_csp(host: &str, id: &str, internet: bool) -> String {
+fn page_csp(host: &str, key: &str, id: &str, internet: bool) -> String {
     let host: String = host.chars().filter(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(*c)).collect();
     // Public access goes through the TLS relay.
     let scheme = if super::public() { "https" } else { "http" };
-    let own = format!("{scheme}://{host}/web/plugin/{id}/");
+    let own = format!("{scheme}://{host}/web/plugin/{key}/{id}/");
     let net = if internet { " https:" } else { "" };
     format!(
         "default-src 'none'; script-src {own}; style-src {own} 'unsafe-inline'; \
@@ -298,13 +298,14 @@ mod tests {
     #[test]
     fn plugin_policy() {
         let id = "0123456789abcdef0123456789abcdef";
-        let closed = page_csp("nas.local:47821", id, false);
-        assert!(closed.contains(&format!("script-src http://nas.local:47821/web/plugin/{id}/;")));
+        let key = "k".repeat(32);
+        let closed = page_csp("nas.local:47821", &key, id, false);
+        assert!(closed.contains(&format!("script-src http://nas.local:47821/web/plugin/{key}/{id}/;")));
         assert!(closed.contains("connect-src 'none'"));
         assert!(closed.ends_with("sandbox allow-scripts"));
-        assert!(page_csp("x\"; script-src *", id, true).contains("script-src http://xscript-src/web/plugin/"));
-        assert!(page_csp("nas", id, true).contains("connect-src https:"));
-        assert!(plugin_file("abc/index.html", "nas").is_none());
-        assert!(plugin_file(&format!("{id}/../x"), "nas").is_none());
+        assert!(page_csp("x\"; script-src *", &key, id, true).contains("script-src http://xscript-src/web/plugin/"));
+        assert!(page_csp("nas", &key, id, true).contains("connect-src https:"));
+        assert!(plugin_file("abc/index.html", "nas", &key).is_none());
+        assert!(plugin_file(&format!("{id}/../x"), "nas", &key).is_none());
     }
 }

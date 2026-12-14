@@ -420,6 +420,10 @@ export const webBackend = {
         if (!run) throw UNAVAILABLE;
         return run(args);
     },
+    /** Where the page serves the Shop plugin files, for this session (media.rs). */
+    pluginBase() {
+        return `${location.origin}/web/plugin/${server.plugins ?? 'none'}/`;
+    },
     /** A downloaded file for the built-in viewer, served by the page (media.rs). */
     mediaUrl(id, index, compat = null) {
         if (!/^[0-9a-f]{40}$/i.test(id)) throw 'Téléchargement introuvable.';

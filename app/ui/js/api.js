@@ -27,6 +27,11 @@ async function getBackend() {
     return backend;
 }
 
+/** Server web page: where the Shop plugin files are served (null in the app). */
+export function webPluginBase() {
+    return WEB && backend?.pluginBase ? backend.pluginBase() : null;
+}
+
 /** Client response when the service does not answer (it is then restarted). */
 export const SERVICE_DOWN = 'Le service Veldra redémarre…';
 /** Catalogue search too long (see `proxy::catalogue_search`). */

@@ -8,6 +8,13 @@ use std::path::{Path, PathBuf};
 /// Interface folders and files not to embed.
 const SKIP: &[&str] = &["vendor", "tests", "dist"];
 
+/// The app's icons served by the web page: (file in app/src-tauri/icons, name).
+const ICONS: &[(&str, &str)] = &[
+    ("icon.ico", "favicon.ico"),
+    ("32x32.png", "icons/32x32.png"),
+    ("apple-touch-icon.png", "icons/apple-touch-icon.png"),
+];
+
 fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -54,6 +61,15 @@ fn main() {
                 .replace('\\', "/");
             let data = std::fs::read(f).unwrap();
             let _ = writeln!(code, "    ({rel:?}, {}, {}),", blob.len(), data.len());
+            blob.extend_from_slice(&data);
+        }
+    }
+    // The app's icon, for the browser tab and a phone's home screen.
+    let icons = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src-tauri/icons");
+    println!("cargo:rerun-if-changed=../app/src-tauri/icons");
+    for (file, name) in ICONS {
+        if let Ok(data) = std::fs::read(icons.join(file)) {
+            let _ = writeln!(code, "    ({name:?}, {}, {}),", blob.len(), data.len());
             blob.extend_from_slice(&data);
         }
     }
