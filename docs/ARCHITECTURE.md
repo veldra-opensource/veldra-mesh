@@ -222,9 +222,14 @@ deleting anything. Turning a source off removes its listings.
   finally those nobody has news of for 24 h) and fetches the checks made by
   others (public route `/v1/sante?apres=N`, only checks made by this
   service, 5,000 at most). A torrent seen alive by a peer is not checked here.
-  A listing is hidden from the catalogue after two checks from this PC with no source at all,
-  if nobody has seen it alive for 12 h. It comes back as soon as a check (from
-  this PC or a peer) sees it alive. A peer saying "dead" hides nothing: it
+  A listing is hidden from the catalogue as soon as the last check from this
+  PC finds no source at all, even if it was seen alive a few minutes before:
+  zero sources means nothing to download. A single empty check is checked
+  again an hour later, in case the DHT missed the peers. It comes back as
+  soon as a check from this PC sees it alive. A peer saying
+  "alive" after our empty check moves that torrent to the front of our
+  checks (at most every 15 minutes) but never brings it back on its own. A
+  peer saying "dead" hides nothing: it
   only moves that torrent to the front of our checks. Archive.org listings
   and the user's own are never hidden. A hidden listing can still be
   opened from a download. .torrent folders benefit from the same
