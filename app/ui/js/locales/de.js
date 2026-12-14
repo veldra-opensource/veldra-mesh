@@ -2422,4 +2422,12 @@ export const de = {
     'seedbox.publishNone': 'Kein fertiger Torrent zum Veröffentlichen.',
     'seedbox.publishedAll': '{done} Torrent(s) veröffentlicht, {refused} abgelehnt (privat oder nicht erreichbar).',
     'seedbox.publishIntro': 'Veröffentliche einen fertigen Torrent deiner Seedbox im Katalog: Sein Eintrag wird mit deinem Pseudonym signiert und die Seedbox teilt ihn. Nichts wird auf diesen PC heruntergeladen. Private Torrents werden abgelehnt.',
+    'av.rank.tres_fiable': 'Ruf „Sehr zuverlässig“',
+    'av.rank.fiable': 'Ruf „Zuverlässig“',
+    'av.rank.neutre': 'Ruf „Gemischte Bewertungen“',
+    'av.rank.nouveau': 'Neuer Teiler, noch keine Bewertungen',
+    'av.rank.douteux': 'Ruf „Zweifelhaft“',
+    'av.rank.pieges': 'Ruf „Fallen“',
+    'av.rank.none': 'Noch kein Ruf',
+    'av.rank.see': 'Teiler ansehen ›',
 };

@@ -2422,4 +2422,12 @@ export const pt = {
     'seedbox.publishNone': 'Nenhum torrent concluído para publicar.',
     'seedbox.publishedAll': '{done} torrent(s) publicado(s), {refused} recusado(s) (privados ou inacessíveis).',
     'seedbox.publishIntro': 'Publique no catálogo um torrent concluído da sua seedbox: a ficha é assinada com o seu apelido e a seedbox o compartilha. Nada é baixado neste PC. Torrents privados são recusados.',
+    'av.rank.tres_fiable': 'Reputação «Muito confiável»',
+    'av.rank.fiable': 'Reputação «Confiável»',
+    'av.rank.neutre': 'Reputação «Opiniões divididas»',
+    'av.rank.nouveau': 'Novo compartilhador, ainda sem avaliações',
+    'av.rank.douteux': 'Reputação «Duvidoso»',
+    'av.rank.pieges': 'Reputação «Armadilhas»',
+    'av.rank.none': 'Ainda sem reputação',
+    'av.rank.see': 'ver o compartilhador ›',
 };

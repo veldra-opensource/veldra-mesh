@@ -7,6 +7,10 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+### Corrections · Fixes
+- 🇫🇷 Fiche, bloc « Sécurité des fichiers » : la ligne Partageur affiche « Nouveau partageur, pas encore d'avis » (et les niveaux « Très fiable » et « Avis partagés ») au lieu d'un code brut, dans les 6 langues (#212).
+- 🇬🇧 Listing, "File safety" box: the Sharer line shows "New sharer, no reviews yet" (and the "Very reliable" and "Mixed reviews" levels) instead of a raw code, in all 6 languages (#212).
+
 ## v0.3.17 · 2026-12-14
 
 ### Corrections · Fixes
