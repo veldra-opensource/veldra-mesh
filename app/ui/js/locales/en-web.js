@@ -72,6 +72,10 @@ export const enWeb = {
     'web.folders.roots': "Starting points",
     'web.folders.more': "Only the first 500 folders are shown.",
     'web.folders.empty': "No subfolder.",
+    'web.files.title': "Choose a file on the server",
+    'web.files.viewTitle': "Folder on the server",
+    'web.files.empty': "Empty folder.",
+    'keys.pasteHere': "The site opened in a new tab: create the key there, then paste it here.",
 
     // First start.
     'web.setup.title': "First start of {name}",

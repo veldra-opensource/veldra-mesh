@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tiny_http::{Header, Method, Request, Response, Server};
 
+mod media;
 pub mod owner;
 mod setup;
 mod this_server;
@@ -449,7 +450,12 @@ fn handle(mut request: Request) {
         }
         let mut body = Vec::new();
         let _ = request.as_reader().take(MAX_BODY).read_to_end(&mut body);
-        let timeout = Duration::from_secs(if path.contains("/recherche") { 120 } else { 30 });
+        // A search waits for the peers; sending to a TV wakes it first.
+        let timeout = Duration::from_secs(if path.contains("/recherche") || path.starts_with("/v1/tele/envoyer") {
+            120
+        } else {
+            30
+        });
         return match local_api::request_with_timeout(
             method.as_str(),
             &url,
@@ -637,6 +643,8 @@ fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
                 }
             }
         }
+        // Shop plugin files: their sandboxed iframe sends no cookie (media.rs).
+        (Method::Get, "plugin") => media::plugin(request, tail),
         _ if !connected => error(request, 401, "Session expirée : reconnectez-vous."),
         (Method::Post, "compte") => {
             if locked_out(ip) {
@@ -656,6 +664,8 @@ fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
                 }
             }
         }
+        // The built-in viewer and the shop's backgrounds (the app's own schemes).
+        (Method::Get, "media" | "boutique") => media::respond(request, rest),
         (_, "me") => {
             let url = request.url().to_owned();
             let query = url.split_once('?').map_or("", |(_, q)| q).to_owned();

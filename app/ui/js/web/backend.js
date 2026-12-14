@@ -90,7 +90,19 @@ async function uploadTorrents(multiple) {
     return paths;
 }
 
-const browseFolders = () => pickServerFolder((path) => get(`/web/server/dossiers${path ? `?chemin=${enc(path)}` : ''}`));
+/** The server's folders (and files): `mode` and `start` as in `pickServerFolder`. */
+const listFolder = (path, files) => {
+    const query = [path ? `chemin=${enc(path)}` : '', files ? 'fichiers=1' : ''].filter(Boolean).join('&');
+    return get(`/web/server/dossiers${query ? `?${query}` : ''}`);
+};
+const browseFolders = (options) => pickServerFolder(listFolder, options);
+
+/** Where to get each API key (as `keyhelper.rs` in the app). */
+const KEY_PAGES = {
+    tmdb: 'https://www.themoviedb.org/settings/api',
+    acoustid: 'https://acoustid.org/new-application',
+    igdb: 'https://dev.twitch.tv/console/apps',
+};
 
 async function refresh() {
     server = await get('/web/etat');
@@ -317,7 +329,9 @@ const commands = {
     shop_hide_author: ({ key, hidden }) => post(`/v1/boutique/auteur/${enc(key)}/masquer`, { hidden }),
     shop_publish: ({ payload }) => post('/v1/boutique/publier', payload),
     shop_installed: () => get('/v1/boutique/installes'),
-    plugins_list: () => [],
+    plugins_list: () => get('/v1/boutique/plugins'),
+    plugin_test_load: ({ packageB64 }) => post('/v1/boutique/plugins/essai', { package_b64: packageB64 }),
+    plugin_test_remove: () => del('/v1/boutique/plugins/essai'),
 
     torznab_get: () => get('/v1/torznab'),
     torznab_renew_key: () => post('/v1/torznab/cle'),
@@ -325,6 +339,28 @@ const commands = {
 
     // Files: the server's folders, files sent or saved by the browser.
     pick_folder: () => browseFolders(),
+    pick_file: () => browseFolders({ mode: 'file' }),
+    open_folder: ({ path }) => browseFolders({ mode: 'view', start: path }).then(() => null),
+
+    // Casting to a TV: the server looks for the TVs of its own network.
+    tv_list: () => get('/v1/tele'),
+    tv_search: () => post('/v1/tele/chercher'),
+    tv_send: ({ tv, torrent, index, compat }) => {
+        if (!/^[0-9a-f]{40}$/i.test(torrent)) throw 'Téléchargement introuvable.';
+        return post('/v1/tele/envoyer', { tv, torrent, index, compat: compat ?? null });
+    },
+    tv_control: ({ tv, action }) => {
+        if (!['lecture', 'pause', 'stop'].includes(action)) throw 'Commande inconnue.';
+        return post('/v1/tele/commande', { tv, action });
+    },
+
+    // API keys: the provider's page opens in a new tab; the key is pasted back here.
+    key_helper_open: ({ provider }) => {
+        const url = KEY_PAGES[provider];
+        if (!url) throw 'Service inconnu.';
+        window.open(url, '_blank', 'noopener,noreferrer');
+        return { paste: true };
+    },
     pick_torrent_file: async () => (await uploadTorrents(false))[0] ?? null,
     pick_torrent_files: () => uploadTorrents(true),
     save_text_file: ({ name, text }) => saveFile(name, text, { text: true }),
@@ -383,6 +419,11 @@ export const webBackend = {
         const run = commands[command];
         if (!run) throw UNAVAILABLE;
         return run(args);
+    },
+    /** A downloaded file for the built-in viewer, served by the page (media.rs). */
+    mediaUrl(id, index, compat = null) {
+        if (!/^[0-9a-f]{40}$/i.test(id)) throw 'Téléchargement introuvable.';
+        return `/web/media/${id.toLowerCase()}/${Number(index)}${compat ? `/compat/${compat}` : ''}`;
     },
 };
 

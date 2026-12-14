@@ -7,7 +7,7 @@
  *  - files received (backup, .torrent, text): saved by the browser.
  */
 import { t } from '../i18n.js';
-import { el, errorMessage, icon } from '../ui.js';
+import { el, errorMessage, formatBytes, icon } from '../ui.js';
 
 /** Bytes → base 64. */
 export function toBase64(bytes) {
@@ -57,21 +57,25 @@ export async function readFile(file) {
 }
 
 /**
- * Explorer of the server's folders. `list(path)` asks the server for the
- * subfolders (`{ path, parent, folders }`, starting points when `path` is
- * null). Resolves to the chosen path, or null.
+ * Explorer of the server's folders. `list(path, files)` asks the server for
+ * the subfolders (`{ path, parent, folders, files }`, starting points when
+ * `path` is null). Modes: `folder` resolves to the chosen folder, `file` to
+ * the chosen file, `view` only shows a folder (the app's "Open the folder").
+ * `start`: the folder shown first. Resolves to the chosen path, or null.
  */
-export function pickServerFolder(list) {
+export function pickServerFolder(list, { mode = 'folder', start = null } = {}) {
     return new Promise((resolve) => {
         const crumbs = el('code', { class: 'code break web-folders__path' });
         const items = el('ul', { class: 'web-folders__list', role: 'listbox' });
         const status = el('p', { class: 'muted', role: 'status' });
         const up = el('button', { class: 'btn btn--ghost btn--sm', type: 'button' }, icon('chevron', 'icon--sm web-folders__up'), el('span', { text: t('web.folders.up') }));
-        const choose = el('button', { class: 'btn btn--primary', type: 'button', text: t('web.folders.choose') });
-        const cancel = el('button', { class: 'btn btn--ghost', type: 'button', text: t('common.cancel') });
-        const dialog = el('dialog', { class: 'modal web-folders', 'aria-label': t('web.folders.title') },
+        const withFiles = mode !== 'folder';
+        const title = t(mode === 'file' ? 'web.files.title' : mode === 'view' ? 'web.files.viewTitle' : 'web.folders.title');
+        const choose = el('button', { class: 'btn btn--primary', type: 'button', text: t('web.folders.choose'), hidden: mode !== 'folder' });
+        const cancel = el('button', { class: 'btn btn--ghost', type: 'button', text: t(mode === 'view' ? 'common.close' : 'common.cancel') });
+        const dialog = el('dialog', { class: 'modal web-folders', 'aria-label': title },
             el('div', { class: 'modal__head' },
-                el('h2', { class: 'modal__title', text: t('web.folders.title') })),
+                el('h2', { class: 'modal__title', text: title })),
             el('div', { class: 'modal__body' },
                 el('p', { class: 'muted', text: t('web.folders.lead') }),
                 el('div', { class: 'row' }, up, crumbs),
@@ -80,25 +84,37 @@ export function pickServerFolder(list) {
         let current = null;
         let parent = null;
 
-        async function open(path) {
+        async function open(path, fallback = false) {
             status.textContent = t('web.folders.loading');
             try {
-                const reply = await list(path);
+                const reply = await list(path, withFiles);
                 current = reply.path;
                 parent = reply.parent;
                 crumbs.textContent = current ?? t('web.folders.roots');
                 up.disabled = !current;
                 choose.disabled = !current;
-                items.replaceChildren(...reply.folders.map((name) => {
-                    const target = current ? `${current.replace(/\/$/, '')}/${name}` : name;
-                    const b = el('button', { class: 'web-folders__item', type: 'button' }, icon('folder', 'icon--sm'), el('span', { text: name }));
-                    b.addEventListener('click', () => open(target));
-                    return el('li', {}, b);
-                }));
-                status.textContent = reply.folders.length ? (reply.more ? t('web.folders.more') : '') : t('web.folders.empty');
+                const join = (name) => (current ? `${current.replace(/\/$/, '')}/${name}` : name);
+                const files = reply.files ?? [];
+                items.replaceChildren(
+                    ...reply.folders.map((name) => {
+                        const b = el('button', { class: 'web-folders__item', type: 'button' }, icon('folder', 'icon--sm'), el('span', { text: name }));
+                        b.addEventListener('click', () => open(join(name)));
+                        return el('li', {}, b);
+                    }),
+                    ...files.map((f) => {
+                        const size = el('span', { class: 'muted web-folders__size', text: formatBytes(f.size) });
+                        const b = el('button', { class: 'web-folders__item', type: 'button', disabled: mode !== 'file' }, icon('cat-document', 'icon--sm'), el('span', { text: f.name }), size);
+                        b.addEventListener('click', () => close(join(f.name)));
+                        return el('li', {}, b);
+                    }));
+                const count = reply.folders.length + files.length;
+                status.textContent = count ? (reply.more ? t('web.folders.more') : '') : t(withFiles ? 'web.files.empty' : 'web.folders.empty');
             } catch (err) {
+                // A start folder that does not exist (any more): the starting points.
+                if (fallback) return open(null);
                 status.textContent = errorMessage(err);
             }
+            return undefined;
         }
 
         const close = (value) => {
@@ -112,6 +128,6 @@ export function pickServerFolder(list) {
         dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(null); });
         document.body.append(dialog);
         dialog.showModal();
-        open(null);
+        open(start, Boolean(start));
     });
 }

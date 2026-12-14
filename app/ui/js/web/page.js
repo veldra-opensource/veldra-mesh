@@ -87,6 +87,8 @@ export function initWebPage() {
 
     addThisServer();
     adaptAccount(standalone);
+    // A server starts by itself: no "start with the PC" switch.
+    document.querySelector('[data-autostart]')?.closest('.setting')?.classList.add('web-gone');
     initThisServer();
     root.addEventListener('veldra:web-shown', showWho);
     window.addEventListener('veldra:web-expired', () => { location.reload(); });
