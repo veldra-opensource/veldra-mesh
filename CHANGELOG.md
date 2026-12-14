@@ -15,6 +15,10 @@ On release, that block becomes the version heading.
 - 🇫🇷 Catalogue : une fiche dont la dernière vérification trouve 0 source n'est plus affichée, même si elle a été vue en ligne il y a quelques minutes ou si un autre Veldra la dit en ligne ; elle est revérifiée une heure plus tard et revient dès qu'une source réapparaît.
 - 🇬🇧 Catalogue: a listing whose last check finds 0 sources is no longer shown, even if it was seen online a few minutes ago or another Veldra says it is online; it is checked again an hour later and comes back as soon as a source reappears.
 
+### Corrections · Fixes
+- 🇫🇷 Fiche, bloc « Sécurité des fichiers » : la ligne Partageur affiche « Nouveau partageur, pas encore d'avis » (et les niveaux « Très fiable » et « Avis partagés ») au lieu d'un code brut, dans les 6 langues (#212).
+- 🇬🇧 Listing, "File safety" box: the Sharer line shows "New sharer, no reviews yet" (and the "Very reliable" and "Mixed reviews" levels) instead of a raw code, in all 6 languages (#212).
+
 ## v0.3.17 · 2026-12-14
 
 ### Corrections · Fixes
