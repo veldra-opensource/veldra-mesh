@@ -3,7 +3,7 @@
 //! Each PC probes a few torrents at a time (see
 //! `crate::health`) and shares its probes with the other Veldra nodes. An
 //! "alive" probe from a peer is enough to keep displayed a listing this PC
-//! has not probed (or not for `FRESH`); a "dead" probe from a peer never
+//! has not probed, never one our last probe found empty; a "dead" probe from a peer never
 //! hides anything: it only moves that torrent to the front of our own
 //! probes. A listing is hidden (not deleted) as soon as the last probe of
 //! this PC found no source, whenever it was last seen alive: zero sources
@@ -369,12 +369,13 @@ impl Catalogue {
     }
 }
 
-/// "Hidden" condition: the last probe of this PC found no source, and no
-/// peer saw sources `FRESH` after our probe (the listing then shows the
-/// peer's count, see `health_of`). Having been seen alive before, even a
-/// few minutes before, does not keep it shown.
-fn hidden_sql() -> String {
-    format!("(misses > 0 AND NOT (reported_peers > 0 AND reported_at > checked_at + {FRESH}))")
+/// "Hidden" condition: the last probe of this PC found no source. Having
+/// been seen alive before, by us or a peer, even a few minutes before, does
+/// not keep it shown: peers' "alive" only makes us probe it again first
+/// (measured on a real catalogue on 14/12: peers said "alive" after our
+/// empty probe for 4,984 of 5,009 empty listings).
+fn hidden_sql() -> &'static str {
+    "(misses > 0)"
 }
 
 #[cfg(test)]
@@ -556,7 +557,7 @@ mod tests {
     }
 
     #[test]
-    fn peer_alive_long_after_our_old_probe_shows_the_listing() {
+    fn peer_alive_long_after_our_old_probe_only_makes_us_probe_first() {
         let (c, hash, id) = setup();
         c.record_check(&hash, 0, NOW).unwrap();
         c.record_check(&hash, 0, NOW + 3600).unwrap();
@@ -572,11 +573,12 @@ mod tests {
                 later,
             )
             .unwrap();
-        assert_eq!(back, 1);
+        assert_eq!(back, 0);
         c.refresh_hidden().unwrap();
+        assert!(!visible(&c, &id));
+        assert_eq!(c.health_todo(later, 1).unwrap(), vec![hash.clone()]);
+        c.record_check(&hash, 4, later + 60).unwrap();
         assert!(visible(&c, &id));
-        let h = c.get(&id).unwrap().unwrap().health.unwrap();
-        assert_eq!((h.peers, h.by_peer), (4, true));
     }
 
     #[test]

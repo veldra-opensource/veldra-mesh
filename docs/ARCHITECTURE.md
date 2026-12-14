@@ -228,8 +228,8 @@ deleting anything. Turning a source off removes its listings.
   again an hour later, in case the DHT missed the peers. It comes back as
   soon as a check from this PC sees it alive. A peer saying
   "alive" after our empty check moves that torrent to the front of our
-  checks (at most every 15 minutes); it only counts on its own when our
-  check is more than 24 h older. A peer saying "dead" hides nothing: it
+  checks (at most every 15 minutes) but never brings it back on its own. A
+  peer saying "dead" hides nothing: it
   only moves that torrent to the front of our checks. Archive.org listings
   and the user's own are never hidden. A hidden listing can still be
   opened from a download. .torrent folders benefit from the same
