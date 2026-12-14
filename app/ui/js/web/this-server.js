@@ -113,7 +113,7 @@ export function linkCard() {
     const root = card('key', t('web.link.title'), t('web.link.lead'),
         el('ol', { class: 'web-steps' },
             el('li', { text: t('web.link.step1') }),
-            el('li', { text: t('web.link.step2', { address: location.host }) }),
+            el('li', { text: t('web.link.step2', { address: location.host }), dataset: { moving: '' } }),
             el('li', { text: t('web.link.step3') })),
         el('div', { class: 'row' }, button), off, box);
     return { root, stop: () => clearInterval(timer) };
@@ -285,7 +285,7 @@ export function initThisServer() {
     const account = accountCard();
     const link = linkCard();
 
-    const logText = el('pre', { class: 'srv-journal' });
+    const logText = el('pre', { class: 'srv-journal', dataset: { moving: '' } });
     const logButton = el('button', { class: 'btn btn--ghost btn--sm', type: 'button' }, icon('refresh', 'icon--sm'), el('span', { text: t('srv.refresh') }));
     logButton.addEventListener('click', loadLog);
     const errorNote = el('p', { class: 'alert alert--warning', hidden: true });

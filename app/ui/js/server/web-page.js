@@ -33,7 +33,7 @@ export function relayWebPage({ onChanged, withAccount = true } = {}) {
     const oldRelay = el('p', { class: 'alert alert--info', hidden: true, text: t('srv.web.old') });
 
     const open = el('button', { class: 'btn btn--primary btn--sm', type: 'button' }, icon('globe', 'icon--sm'), el('span', { text: t('srv.web.open') }));
-    const address = el('dd', { class: 'break' });
+    const address = el('dd', { class: 'break', dataset: { moving: '' } });
     const certificate = el('dd', { class: 'break mono' });
     const certRow = [el('dt', { text: t('srv.web.cert') }), certificate];
     const account = el('dd');

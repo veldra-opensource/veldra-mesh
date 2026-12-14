@@ -117,7 +117,7 @@ export function runSetup() {
     const link = el('div', { class: 'form' },
         el('ol', { class: 'web-steps' },
             el('li', { text: t('web.link.step1') }),
-            el('li', { text: t('web.link.step2', { address: location.host }) }),
+            el('li', { text: t('web.link.step2', { address: location.host }), dataset: { moving: '' } }),
             el('li', { text: t('web.link.step3') })),
         el('div', { class: 'row' }, showCode),
         el('div', { class: 'web-code-box' }, code, codeLeft),
