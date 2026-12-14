@@ -229,7 +229,8 @@ const commands = {
     // The account: the server's own (standalone server), or the app's.
     account_info: async () => {
         const me = await get('/web/me').catch(() => null);
-        return { ...session(), public_key: me?.public_key ?? '', remembered: false, web: true, mode: server.mode };
+        // Linked to an app that has not handed its key over yet: none here.
+        return { ...session(), public_key: me?.public_key || '—', remembered: false, web: true, mode: server.mode };
     },
     check_pseudo: ({ pseudo }) => post('/web/compte/verifier-pseudo', { pseudo }),
     rename_pseudo: async ({ newPseudo, password }) => {

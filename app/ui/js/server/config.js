@@ -17,7 +17,7 @@ const GB = 1024;
 
 export function relayConfigForm({ onApplied, onDirty }) {
     const cache = el('input', { class: 'input', type: 'number', min: '1', step: '1', inputmode: 'numeric' });
-    const cacheHelp = el('span', { class: 'field__help' });
+    const cacheHelp = el('span', { class: 'field__help', dataset: { moving: '' } });
     const upload = el('input', { class: 'input', type: 'number', min: '0', step: '1', inputmode: 'numeric' });
     const toggle = () => el('input', { type: 'checkbox' });
     const adult = toggle();
