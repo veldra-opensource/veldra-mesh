@@ -222,7 +222,9 @@ pub fn link(host: &str, code: &str) -> Result<(Config, serde_json::Value), Strin
                 .to_owned()
         })?;
     let url = format!("http://{}/web/relier", std::net::SocketAddr::new(ip, web_port));
-    let body = serde_json::json!({ "code": code }).to_string();
+    // The token comes back sealed for this one-time key (web_page/setup.rs).
+    let app_key = veldra_core::web_seal::ServerKey::generate();
+    let body = serde_json::json!({ "code": code, "key": app_key.public_hex() }).to_string();
     let reply: serde_json::Value = super::ssh::runtime().block_on(async move {
         let client = reqwest::Client::builder()
             .no_proxy()
@@ -246,7 +248,11 @@ pub fn link(host: &str, code: &str) -> Result<(Config, serde_json::Value), Strin
         }
         Ok::<_, String>(value)
     })?;
-    let token = reply["token"].as_str().unwrap_or_default().to_owned();
+    let token = serde_json::from_value::<veldra_core::web_seal::Sealed>(reply["sealed"].clone())
+        .ok()
+        .and_then(|sealed| app_key.open(&sealed))
+        .and_then(|plain| String::from_utf8(plain.to_vec()).ok())
+        .unwrap_or_default();
     if !crate::direct::valid_token(&token) {
         return Err("Réponse invalide du serveur.".into());
     }
