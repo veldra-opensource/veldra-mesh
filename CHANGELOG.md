@@ -7,6 +7,8 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+## v0.3.17 · 2026-12-14
+
 ### Corrections · Fixes
 - 🇫🇷 Catalogue : la construction des nouveaux index réessaie quand la base est occupée et rafraîchit les statistiques ; la première page ne reste plus « occupée » après la mise à jour (#223).
 - 🇬🇧 Catalogue: the new index build retries when the database is busy and refreshes the statistics; the first page no longer stays busy after the update (#223).
