@@ -58,7 +58,7 @@ export function initScanStrip() {
                 onclick: () => hide(String(Date.now() + h * 3_600_000)),
             })),
             el('button', {
-                class: 'scan-snooze__item scan-snooze__item--forever', type: 'button', role: 'menuitem',
+                class: 'scan-snooze__item', type: 'button', role: 'menuitem',
                 text: t('scan.strip.forever'), onclick: () => hide(FOREVER),
             }));
         menu.querySelector('button')?.focus();
