@@ -725,6 +725,29 @@ fn route(request: &mut Request, s: &Services) -> Reply {
                 .map_err(busy)?;
             to_json(profile)
         }
+        // Every listing of a sharer, by pages (their profile).
+        (Method::Post, ["v1", "catalogue", "publisher", key, "fiches"]) => {
+            #[derive(Deserialize)]
+            struct Ask {
+                #[serde(default)]
+                offset: u32,
+                #[serde(default)]
+                limit: Option<u32>,
+            }
+            if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err((400, "Partageur inconnu.".into()));
+            }
+            let ask: Ask = body(request)?;
+            let limit = ask
+                .limit
+                .unwrap_or(crate::catalogue::reputation::PROFILE_PAGE);
+            to_json(
+                s.readers
+                    .heavy()
+                    .publisher_listings(key, ask.offset, limit)
+                    .map_err(busy)?,
+            )
+        }
         // Levels of several sharers at once (chat, people online).
         (Method::Post, ["v1", "catalogue", "publishers", "reputation"]) => {
             #[derive(Deserialize)]

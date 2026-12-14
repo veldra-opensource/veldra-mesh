@@ -8,6 +8,7 @@ import { t } from './i18n.js';
 import { el, formatBytes, icon } from './ui.js';
 import { ratingBadge } from './listing-reviews.js';
 import { trustChip } from './trust.js';
+import { bareChip } from './bare.js';
 
 export const CATEGORIES = ['film', 'serie', 'musique', 'livre', 'document', 'logiciel', 'jeu', 'image', 'autre'];
 /** Two versions of the same work are separated by at least this many cards. */
@@ -125,13 +126,15 @@ export function card(item, onOpen, images) {
                 item.variant && el('span', { class: 'variant-badge', text: item.variant, title: item.variant }),
                 item.copies > 1 && el('span', { class: 'copies-badge', text: `×${item.copies}`, title: t('copies.badge', { n: item.copies }) }),
                 ratingBadge(item.rating),
-                rankBadge(item.publisher_rank)),
+                rankBadge(item.publisher_rank),
+                item.publisher_bare_warn && bareChip()),
             el('span', { class: 'poster-card__meta', text: meta }),
             el('span', { class: 'poster-card__extra' },
                 item.size_bytes > 0 && el('span', { text: formatBytes(item.size_bytes) }),
                 el('span', { class: 'poster-card__publisher' },
                     `${item.publisher_name} · ${item.publisher_fingerprint}`,
-                    item.publisher_rank && trustChip(item.publisher_rank)),
+                    item.publisher_rank && trustChip(item.publisher_rank),
+                    item.publisher_bare_warn && bareChip()),
                 originLabel(item.origin) && el('span', { text: originLabel(item.origin) }))));
 }
 

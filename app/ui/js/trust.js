@@ -7,7 +7,8 @@
  */
 import { api } from './api.js';
 import { locale, t } from './i18n.js';
-import { bindDialog, el, errorMessage, formatDate, icon } from './ui.js';
+import { bindDialog, el, errorMessage, formatDate, icon, toast } from './ui.js';
+import { bareChip } from './bare.js';
 
 /** Levels sent by the service, with their colour and their notches. */
 const LEVELS = {
@@ -139,6 +140,57 @@ function listingsBox(p, onOpen) {
             : el('p', { class: 'muted', text: t('trust.noRated') }));
 }
 
+const PAGE = 20;
+
+/** Every listing of the sharer, most recent first, by pages. */
+function allListingsBox(p, onOpen) {
+    const list = el('ul', { class: 'trust-all' });
+    const more = el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: t('profile.more') });
+    let offset = 0;
+    const add = (items) => {
+        list.append(...items.map((r) => el('li', {},
+            el('button', { class: 'trust-all__row', type: 'button', onclick: () => onOpen(r.id) },
+                el('span', { class: 'trust-all__title', text: r.variant ? `${r.title} · ${r.variant}` : r.title }),
+                el('span', { class: 'trust-all__meta' },
+                    r.bare && bareChip(true),
+                    r.count > 0 && el('span', { class: 'trust-stars', text: `★ ${avg(r.average)} (${nf(r.count)})` }),
+                    el('span', { class: 'muted', text: `${t(`category.${r.category}`)} · ${formatDate(r.published_at)}` }))))));
+        offset += items.length;
+        more.hidden = offset >= p.listings || (offset > PAGE && items.length < PAGE);
+    };
+    more.onclick = async () => {
+        more.disabled = true;
+        try {
+            add(await api.publisherListings(p.publisher, offset, PAGE));
+        } catch (err) {
+            toast(errorMessage(err), 'error');
+        }
+        more.disabled = false;
+    };
+    add(p.recent ?? []);
+    return el('section', { class: 'trust-box' },
+        el('h4', { class: 'trust-box__title', text: t('profile.listings', { n: nf(p.listings) }) }),
+        offset ? list : el('p', { class: 'muted', text: t('profile.noListings') }),
+        more);
+}
+
+/** Reviews left on the sharer's listings: each one opens its listing. */
+function receivedBox(p, onOpen) {
+    const items = p.received ?? [];
+    return el('section', { class: 'trust-box' },
+        el('h4', { class: 'trust-box__title', text: t('profile.received', { n: nf(p.reviews) }) }),
+        items.length
+            ? el('ul', { class: 'trust-reviews' }, items.map((r) => el('li', {},
+                el('button', { class: 'trust-review', type: 'button', onclick: () => onOpen(r.listing), title: t('profile.openListing') },
+                    el('span', { class: 'trust-review__head' },
+                        el('span', { class: 'trust-stars', text: stars(r.rating) }),
+                        el('strong', { text: r.author_name }),
+                        el('span', { class: 'muted', text: formatDate(r.written_at) })),
+                    r.text && el('span', { class: 'trust-review__text', text: r.text }),
+                    el('span', { class: 'trust-review__on', text: `${t('profile.on')} ${r.title} ›` })))))
+            : el('p', { class: 'muted', text: t('trust.noRated') }));
+}
+
 /** Profile of a sharer: their level and where it comes from. */
 export async function openPublisherProfile(publisher, name = '') {
     if (!publisher) return;
@@ -175,7 +227,11 @@ export async function openPublisherProfile(publisher, name = '') {
             stat(nf(p.rated_listings), t('trust.stat.rated')),
             stat(nf(p.reviews), t('trust.stat.reviews', { n: nf(p.reputation.reviewers) })),
             stat(p.average ? `★ ${avg(p.average)}` : '—', t('trust.stat.average'), 'trust-stars')),
+        p.bare?.warn ? el('p', { class: 'bare-warning__head bare-warning' }, icon('alert', 'icon--sm'),
+            el('span', {}, el('strong', { text: t('bare.warnTitle') }), ' ',
+                t('bare.warnText', { bare: nf(p.bare.bare), listings: nf(p.bare.listings) }))) : null,
         el('div', { class: 'trust-cols' }, breakdownBox(p), listingsBox(p, open)),
+        el('div', { class: 'trust-cols' }, allListingsBox(p, open), receivedBox(p, open)),
         el('p', { class: 'trust-note' }, icon('info', 'icon--sm'),
             el('span', { text: `${t('trust.notDirect', { name: who })} ` }),
             el('button', { class: 'link', type: 'button', text: `${t('trust.how')} ›`, onclick: openTrustHelp })));
