@@ -7,6 +7,14 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+## v0.3.17 · 2026-12-14
+
+### Corrections · Fixes
+- 🇫🇷 Catalogue : la construction des nouveaux index réessaie quand la base est occupée et rafraîchit les statistiques ; la première page ne reste plus « occupée » après la mise à jour (#223).
+- 🇬🇧 Catalogue: the new index build retries when the database is busy and refreshes the statistics; the first page no longer stays busy after the update (#223).
+
+## v0.3.16 · 2026-12-13
+
 ### Nouveautés · New
 - 🇫🇷 Accueil : nouveau tableau de bord, qui montre d'un coup d'œil les séries suivies (et les prochains épisodes), les notifications, les objectifs de partage, les saisons à compléter, les doublons, les demandes et quelques applis. « Retourner au bureau » ouvre le bureau habituel, qui a en haut un bouton « Retour à l'accueil » ; la dernière vue choisie est gardée sur le PC.
 - 🇬🇧 Home: new dashboard showing at a glance the followed series (and next episodes), notifications, sharing goals, seasons to complete, duplicates, requests and a few apps. "Back to the desktop" opens the usual desktop, which has a "Back to Home" button at its top; the last view chosen is kept on the PC.

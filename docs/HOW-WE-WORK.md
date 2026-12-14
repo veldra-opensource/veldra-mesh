@@ -67,10 +67,10 @@ approval.
 **A release ships every weekend (Saturday or Sunday)**, when something is
 ready and checked. It arrives on its own through the app's automatic update.
 
-### Next release: v0.3.16, weekend of 12–13 December 2026
+### Next release: v0.3.18, weekend of 19–20 December 2026
 
 Content: the `dev` batch ([CHANGELOG](../CHANGELOG.md), "Unreleased").
-The one after: weekend of 19–20 December 2026.
+The one after: weekend of 26–27 December 2026.
 
 Work in progress: [roadmap](https://github.com/users/Veldra-opensource/projects/1)
 and [`important` issues](https://github.com/Veldra-opensource/veldra-mesh/issues?q=is%3Aopen+label%3Aimportant).
@@ -79,6 +79,8 @@ and [`important` issues](https://github.com/Veldra-opensource/veldra-mesh/issues
 
 | Version | Date | Summary |
 |---|---|---|
+| [v0.3.17](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.17) | 14 December 2026 | Fix release: the catalogue's first page no longer stays busy after the 0.3.16 update |
+| [v0.3.16](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.16) | 13 December 2026 | Much faster catalogue, "Others" fixed, who is present on the network, Prowlarr |
 | [v0.3.15](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.15) | 10 December 2026 | Urgent fix: the right panel (network, online contacts) is back; shares, security updates |
 | [v0.3.14](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.14) | 9 December 2026 | Torznab: a film is found whatever its title |
 | [v0.3.13](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.13) | 9 December 2026 | Settings › Server as tabs, firewall |
