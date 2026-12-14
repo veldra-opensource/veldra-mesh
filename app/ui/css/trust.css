@@ -79,3 +79,27 @@
 }
 .poster-card__publisher { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
 .posters--details .poster-card__publisher .trust { display: none; }
+
+/* Bare listings (#29): warning on the sharer, vote on the listing */
+.bare-chip { gap: 4px; }
+.bare-warning { display: grid; gap: var(--space-2); margin-top: var(--space-3); padding: var(--space-3); border: 1px solid color-mix(in srgb, var(--color-warning) 40%, transparent); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-warning) 9%, transparent); }
+.bare-warning__head { display: flex; gap: var(--space-2); align-items: flex-start; margin: 0; font-size: 0.88rem; }
+.bare-warning__head .icon { flex: none; margin-top: 2px; color: var(--color-warning); }
+[data-theme="light"] .bare-warning__head .icon { color: #b86e00; }
+.bare-vote { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; }
+.bare-vote__q { font-size: 0.88rem; font-weight: 600; }
+.bare-vote__buttons { display: flex; gap: var(--space-2); }
+.bare-vote__count, .bare-vote__note { font-size: 0.78rem; color: var(--color-text-muted); }
+.bare-vote__note { margin: 0; }
+
+/* Profile: every listing and the reviews received, each opens its listing */
+.trust-all, .trust-reviews { display: grid; gap: 2px; max-height: 340px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.trust-all__row, .trust-review { display: grid; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.trust-all__row:hover, .trust-review:hover { background: var(--color-surface-raised); }
+.trust-all__title { font-size: 0.88rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trust-all__meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 0.78rem; }
+.trust-review__head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 0.84rem; }
+.trust-review__text { font-size: 0.84rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.trust-review__on { font-size: 0.78rem; color: var(--color-primary); }
+.trust-dialog .bare-warning { margin: 0; }
+.posters--liste .poster-card__publisher .bare-chip > span { display: none; }

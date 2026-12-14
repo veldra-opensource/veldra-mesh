@@ -35,3 +35,24 @@ pub async fn listing_review_write(
 pub async fn listing_review_withdraw(id: String) -> CommandResult<Value> {
     service("DELETE", path(&id)?, None).await
 }
+
+/// Answers to "is this listing bare?" (#29).
+#[tauri::command]
+pub async fn listing_bare_votes(id: String) -> CommandResult<Value> {
+    service("GET", bare_path(&id)?, None).await
+}
+
+/// My answer: `true` bare, `false` not bare, `null` withdrawn.
+#[tauri::command]
+pub async fn listing_bare_vote(
+    id: String,
+    value: Option<bool>,
+    pseudo: String,
+) -> CommandResult<Value> {
+    let body = json!({ "value": value, "pseudo": pseudo });
+    service("POST", bare_path(&id)?, Some(body)).await
+}
+
+fn bare_path(id: &str) -> CommandResult<String> {
+    path(id).map(|p| p.replace("/avis", "/vide"))
+}

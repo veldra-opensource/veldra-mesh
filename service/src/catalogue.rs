@@ -13,6 +13,7 @@ use veldra_core::identity::fingerprint_of;
 use veldra_core::listing::{Category, Listing};
 
 pub mod alerts;
+pub mod bare;
 mod by_work;
 pub mod channels;
 mod complements;
@@ -146,6 +147,9 @@ pub struct ListingSummary {
     /// Same file published several times: number of copies (see `copies`).
     #[serde(skip_serializing_if = "one")]
     pub copies: u32,
+    /// The sharer mostly sends bare listings (see `bare`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub publisher_bare_warn: bool,
 }
 
 fn one(n: &u32) -> bool {
@@ -233,6 +237,12 @@ pub struct ListingDetail {
     /// own shares.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reputation: Option<reputation::Reputation>,
+    /// No description, picture or details (see `bare`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare: bool,
+    /// Bare listings of the sharer and the warning; absent for my own shares.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publisher_bare: Option<bare::PublisherBare>,
     #[serde(flatten)]
     #[serde(rename = "fiche")]
     pub listing: Listing,
@@ -390,6 +400,7 @@ impl Catalogue {
         catalogue.init_quotas()?;
         catalogue.init_rescan()?;
         catalogue.init_reputation()?;
+        catalogue.init_bare()?;
         // Reputation of sharers from the kept reviews (see `reputation`).
         catalogue.refresh_reputation(crate::import::text::now())?;
         if version < 3 {
@@ -1189,14 +1200,17 @@ impl Catalogue {
         // The listings of dubious sharers come after all the others
         // (see `reputation`): two lists one after the other, each in
         // the requested order. Without a dubious sharer, a single one.
+        // Bare listings (see `bare`) come after the complete ones in the same way.
         let demoted: bool = self.db.query_row(
-            "SELECT EXISTS (SELECT 1 FROM fiches_reputation WHERE score <= ?1)",
+            "SELECT EXISTS (SELECT 1 FROM fiches_reputation WHERE score <= ?1)
+                 OR EXISTS (SELECT 1 FROM fiches_bare)",
             [reputation::DOUBTFUL],
             |r| r.get(0),
         )?;
+        let lower = format!("({} OR {})", reputation::BELOW_SQL, bare::IS_BARE_SQL);
         let items = if demoted {
             let mut low = filters.clone();
-            low.push(reputation::BELOW_SQL.into());
+            low.push(lower.clone());
             let mut low_args = args.clone();
             low_args.push(reputation::DOUBTFUL.into());
             let low_where = where_clause(&low);
@@ -1208,7 +1222,7 @@ impl Catalogue {
                 .first()
                 .map_or(0, |(_, n)| *n);
             let mut high = filters.clone();
-            high.push(format!("NOT {}", reputation::BELOW_SQL));
+            high.push(format!("NOT {lower}"));
             let mut high_args = args.clone();
             high_args.push(reputation::DOUBTFUL.into());
             let high_total = total.saturating_sub(low_total);
@@ -1270,7 +1284,8 @@ impl Catalogue {
                     {rating},
                     (SELECT printf('%.4f|%.4f', score, weight) FROM publisher_reputation p
                      WHERE p.publisher = f.publisher),
-                    {copies}
+                    {copies},
+                    coalesce((SELECT warn FROM publisher_bare b WHERE b.publisher = f.publisher), 0)
              FROM fiches f
              WHERE f.rowid IN (SELECT f.rowid FROM fiches f {full_where}
                                ORDER BY {order} LIMIT {limit} OFFSET {offset})
@@ -1294,6 +1309,7 @@ impl Catalogue {
                 let rating = reviews::parse_rating(r.get(12)?);
                 let reputation: Option<String> = r.get(13)?;
                 let copies: u32 = r.get(14)?;
+                let publisher_bare_warn: bool = r.get(15)?;
                 let origin: String = r.get(9)?;
                 Ok(ListingSummary {
                     id: r.get(0)?,
@@ -1315,6 +1331,7 @@ impl Catalogue {
                         .unwrap_or_default(),
                     rating,
                     copies,
+                    publisher_bare_warn,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1472,9 +1489,14 @@ impl Catalogue {
         let genres = self.genres_of_listing(id);
         Ok(row.and_then(|(json, origin)| {
             let mut listing: Listing = serde_json::from_str(&json).ok()?;
-            let reputation = (origin != crate::shares::ORIGIN)
+            let theirs = origin != crate::shares::ORIGIN;
+            let reputation = theirs
                 .then(|| self.reputation_of(&listing.body.publisher).ok())
                 .flatten();
+            let publisher_bare = theirs
+                .then(|| self.publisher_bare(&listing.body.publisher).ok().flatten())
+                .flatten();
+            let bare = self.is_bare(id).unwrap_or(false);
             // Display only: the signed listing stays intact in the database.
             if let Some(c) = &complement {
                 crate::enrich::apply_complement(&mut listing.body, &c.body);
@@ -1496,6 +1518,8 @@ impl Catalogue {
                 health,
                 nfo: crate::nfo::from_details(&listing.body.details),
                 reputation,
+                bare,
+                publisher_bare,
                 listing,
             })
         }))

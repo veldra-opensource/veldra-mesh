@@ -7,6 +7,10 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+### Nouveautés · New
+- 🇫🇷 Fiches vides : une fiche sans description, sans image et sans infos passe après les fiches complètes. Un partageur qui n'est pas Fiable et envoie surtout des fiches vides reçoit un avertissement « Fiches vides ». Sur une fiche vide, chacun peut répondre « Oui, c'est vrai » ou « Non, c'est faux » : les « oui » baissent sa confiance, et si les « non » l'emportent, l'avertissement disparaît. Le profil du partageur montre toutes ses fiches et les avis reçus, et un clic ouvre la fiche concernée (#29).
+- 🇬🇧 Bare listings: a listing with no description, picture or details comes after the complete ones. A sharer who is not Reliable and mostly sends bare listings gets a "Bare listings" warning. On a bare listing, everyone can answer "Yes, it is" or "No, it is not": "yes" lowers their trust, and if "no" wins, the warning goes away. The sharer's profile shows all their listings and the reviews they received, and a click opens that listing (#29).
+
 ## v0.3.17 · 2026-12-14
 
 ### Corrections · Fixes

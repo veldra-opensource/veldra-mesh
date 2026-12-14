@@ -724,6 +724,7 @@ mod tests {
                 author: author.public_key_hex(),
                 author_name: "alice".into(),
                 written_at: now,
+                bare: None,
             }
             .sign(&author)
             .unwrap();
