@@ -121,6 +121,7 @@ export function card(item, onOpen, images) {
         el('span', { class: 'poster-card__info' },
             el('span', { class: 'poster-card__title', text: item.title }),
             el('span', { class: 'poster-card__tags' },
+                item.removed && el('span', { class: 'removed-badge', text: t('rem.badge'), title: t('rem.badgeTitle') }),
                 episodeBadge(item.episode),
                 item.variant && el('span', { class: 'variant-badge', text: item.variant, title: item.variant }),
                 item.copies > 1 && el('span', { class: 'copies-badge', text: `×${item.copies}`, title: t('copies.badge', { n: item.copies }) }),

@@ -19,6 +19,7 @@ mod messaging;
 mod offline_catalogue;
 mod plugins;
 mod proxy;
+mod removals;
 mod reviews;
 mod seedbox;
 mod server;
@@ -344,6 +345,9 @@ fn main() {
             reviews::listing_reviews,
             reviews::listing_review_write,
             reviews::listing_review_withdraw,
+            removals::listing_removal,
+            removals::listing_removal_vote,
+            removals::listing_removal_withdraw,
             plugins::plugins_list,
             plugins::plugin_test_load,
             plugins::plugin_test_remove,

@@ -31,6 +31,7 @@ code and docs for each French one you may meet there.
 | boutique | shop | Plugin store (Settings › Shop) |
 | retraits | revocations | Signed list of withdrawn plugins / listings |
 | avis | review | Signed rating/comment on a listing |
+| signalement | removal vote | Signed request to mask a listing |
 | souhait, envie | wish | A request for content someone wants |
 | demande | request | A wish published on the DHT (`veldra:demande:v1`) |
 | salon | room | Chat room (one per listing, or public) |
@@ -298,6 +299,25 @@ its author's key like "Hide everything from..." (listings and reviews). The aver
 on the catalogue cards, the detail on the listing. Received reviews are passed on with their
 listing. Those written on this PC stay. Local API: `GET`, `POST {rating, text, pseudo}`
 and `DELETE` on `/v1/catalogue/fiche/{id}/avis`.
+
+Removal votes (`crates/veldra-core/src/removal.rs`, `service/src/catalogue/removals.rs`,
+`service/src/removals.rs`): "Propose removal" at the bottom of a listing, with a reason
+(`fake`, `malware`, `spam`, `illegal`). The vote is signed by the author's share key (prefix
+`veldra-signalement:`), targets the torrent like a review, one vote per author and per torrent,
+the most recent wins, and a vote without a reason is a withdrawal. Votes pass from peer to peer
+like reviews (`GET /v1/signalements?apres=<line>`, fetched after the reviews). Each Veldra counts
+them itself (`refresh_removed`, after each sync and each local vote): a listing is masked once
+at least 3 different people voted **and** their weight reaches 3. The sharers of the listing
+never count. A vote written here, or by a key with a proof-of-work stamp, weighs 1; an old key
+(two weeks and three reviews or votes) 0.5, at most 2 together; a new key 0.25, at most 1
+together. Same limits as reviews (signature, known target, no vote on one's own shares, future
+dates refused, 30 new votes per author per day, 2000 in total, 300 authors per torrent, masked
+sharers dropped). Masked listings go to `fiches_removed` with their exact name key and hash;
+`catalogue_sql::HIDE_REMOVED` drops them from the catalogue search (and so the home page and
+Torznab), peer search answers, keyword alerts and the offline read, **unless** the query is
+their exact torrent name or fingerprint (`exact_query`). A 40-character fingerprint or a magnet
+link typed in the search finds its listings directly. Nothing is deleted. Local API: `GET`,
+`POST {reason}` and `DELETE` on `/v1/catalogue/fiche/{id}/suppression`.
 
 Share wishes (`service/src/wants.rs`): a download with nobody to
 send it is announced on the DHT at the SHA-1 address of `veldra:demande:v1:<hash>`.

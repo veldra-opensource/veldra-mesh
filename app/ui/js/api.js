@@ -310,6 +310,9 @@ export const api = {
     listingReviews: (id) => call('listing_reviews', { id }),
     listingReviewWrite: (id, rating, text, pseudo) => call('listing_review_write', { id, rating, text, pseudo }),
     listingReviewWithdraw: (id) => call('listing_review_withdraw', { id }),
+    listingRemoval: (id) => call('listing_removal', { id }),
+    listingRemovalVote: (id, reason) => call('listing_removal_vote', { id, reason }),
+    listingRemovalWithdraw: (id) => call('listing_removal_withdraw', { id }),
 };
 
 /** Listens to an event sent by the app (nothing in the preview). */
