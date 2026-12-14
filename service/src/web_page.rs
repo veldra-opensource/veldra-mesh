@@ -308,6 +308,25 @@ fn record_fail(ip: IpAddr) {
     entry.1 = Instant::now();
 }
 
+/// Key of a session's Shop plugin files (`/web/plugin/<key>/…`): their
+/// sandboxed iframe sends no cookie, so the address carries this key instead.
+/// Derived from the session, it ends with it and never shows the cookie.
+fn plugin_key(session: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(&Sha256::digest(format!("veldra-plugin:{session}"))[..16])
+}
+
+/// Is `key` the plugin key of a live session?
+fn plugin_key_ok(key: &str) -> bool {
+    if key.len() != 32 {
+        return false;
+    }
+    let mut all = sessions().lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    all.retain(|_, until| *until > now);
+    all.keys().any(|id| veldra_core::local_api::constant_time_eq(&plugin_key(id), key))
+}
+
 fn session_of(request: &Request) -> Option<String> {
     let cookies = request
         .headers()
@@ -512,9 +531,11 @@ fn read_body(request: &mut Request, limit: u64) -> Vec<u8> {
 }
 
 /// What the page needs before signing in: account, mode, versions.
-fn page_state(connected: bool) -> Value {
+fn page_state(session: Option<&str>) -> Value {
     let acc = account();
+    let connected = session.is_some();
     json!({
+        "plugins": session.map(plugin_key),
         "compte": acc.as_ref().map(WebAccount::public),
         "connecte": connected,
         "nom": server_name(),
@@ -535,11 +556,12 @@ fn page_state(connected: bool) -> Value {
 }
 
 fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
-    let connected = session_of(&request).is_some();
+    let session = session_of(&request);
+    let connected = session.is_some();
     let rest = path.trim_start_matches("/web/");
     let (head, tail) = rest.split_once('/').unwrap_or((rest, ""));
     match (method, head) {
-        (Method::Get, "etat") => send_json(request, 200, &page_state(connected), Vec::new()),
+        (Method::Get, "etat") => send_json(request, 200, &page_state(session.as_deref()), Vec::new()),
         (Method::Get, "defi") => {
             let Some(acc) = account() else {
                 return error(
@@ -643,8 +665,12 @@ fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
                 }
             }
         }
-        // Shop plugin files: their sandboxed iframe sends no cookie (media.rs).
-        (Method::Get, "plugin") => media::plugin(request, tail),
+        // Shop plugin files: their sandboxed iframe sends no cookie, the
+        // address carries the session's plugin key (media.rs).
+        (Method::Get, "plugin") => match tail.split_once('/') {
+            Some((key, file)) if plugin_key_ok(key) => media::plugin(request, key, file),
+            _ => error(request, 404, "Introuvable."),
+        },
         _ if !connected => error(request, 401, "Session expirée : reconnectez-vous."),
         (Method::Post, "compte") => {
             if locked_out(ip) {
@@ -760,6 +786,10 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
+const FAVICONS: &str = "    <link rel=\"icon\" href=\"/favicon.ico\" sizes=\"any\">\n    \
+    <link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"/icons/32x32.png\">\n    \
+    <link rel=\"apple-touch-icon\" href=\"/icons/apple-touch-icon.png\">\n</head>";
+
 fn static_file(request: Request, path: &str) {
     let rel = path.trim_start_matches('/');
     let rel = if rel.is_empty() { "index.html" } else { rel };
@@ -768,7 +798,10 @@ fn static_file(request: Request, path: &str) {
     };
     if rel == "index.html" {
         // Marks the page: the interface then goes through this server.
-        let html = String::from_utf8_lossy(data).replacen("<html", "<html data-web=\"1\"", 1);
+        let html = String::from_utf8_lossy(data)
+            .replacen("<html", "<html data-web=\"1\"", 1)
+            // The app's icon in the browser tab (embedded by build.rs).
+            .replacen("</head>", FAVICONS, 1);
         return send(
             request,
             200,
@@ -806,6 +839,9 @@ mod tests {
     fn embedded_interface() {
         assert!(interface::file("index.html").is_some_and(|f| f.starts_with(b"<!")));
         assert!(interface::file("js/app.js").is_some());
+        assert!(interface::file("favicon.ico").is_some());
+        assert!(interface::file("icons/apple-touch-icon.png").is_some_and(|f| f.starts_with(b"\x89PNG")));
+        assert_eq!(content_type("favicon.ico"), "image/x-icon");
         assert!(!interface::FILES
             .iter()
             .any(|(n, _, _)| n.starts_with("vendor/")));
@@ -872,6 +908,15 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 10, "stylesheets not embedded");
+    }
+
+    #[test]
+    fn plugin_keys() {
+        let key = plugin_key("abc");
+        assert_eq!(key.len(), 32);
+        assert_ne!(key, plugin_key("abd"));
+        assert!(!plugin_key_ok(&key));
+        assert!(!plugin_key_ok("short"));
     }
 
     #[test]
