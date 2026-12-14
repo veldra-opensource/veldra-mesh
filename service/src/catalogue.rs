@@ -28,6 +28,7 @@ pub mod health;
 mod load;
 pub mod masked;
 pub mod reputation;
+mod reserved;
 pub mod reviews;
 pub mod steps;
 mod view_indexes;
@@ -535,6 +536,11 @@ impl Catalogue {
             return Err("Partageur masqué.".into());
         }
         let b = &listing.body;
+        // A peer's listing titled only "Veldra" or "Veldra Mesh": it would
+        // borrow the software's name and say nothing of its content.
+        if origin == ORIGIN_PEER && reserved::is_name_only(&b.title) {
+            return Err("Titre réduit au nom du logiciel.".into());
+        }
         let id = listing.id();
         // One of my listings coming back from a peer, while this PC already has its
         // own listing of the same torrent (published separately, under another
@@ -1362,7 +1368,39 @@ impl Catalogue {
                 [],
             )?;
         }
+        if !done("titres-nom-logiciel")? {
+            let removed = self.remove_name_only_titles()?;
+            if removed > 0 {
+                eprintln!("catalogue cleanup: {removed} listings titled only \"Veldra\" removed");
+            }
+            self.db.execute(
+                "INSERT OR IGNORE INTO taches_faites (name) VALUES ('titres-nom-logiciel')",
+                [],
+            )?;
+        }
         Ok(())
+    }
+
+    /// Removes the peers' listings titled only with the software's name
+    /// (see `reserved`), kept before they were refused.
+    fn remove_name_only_titles(&self) -> rusqlite::Result<usize> {
+        let ids: Vec<String> = {
+            let mut stmt = self.db.prepare(
+                "SELECT id, title FROM fiches WHERE origin = ?1 AND title LIKE '%v%ldra%'",
+            )?;
+            let rows = stmt.query_map([ORIGIN_PEER], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            rows.filter_map(Result::ok)
+                .filter(|(_, title)| reserved::is_name_only(title))
+                .map(|(id, _)| id)
+                .collect()
+        };
+        let mut removed = 0;
+        for id in ids {
+            removed += self.remove_where("id = ?1", &id)?;
+        }
+        Ok(removed)
     }
 
     /// Adds to existing listings their hyphenated words written as
@@ -1977,6 +2015,38 @@ mod tests {
         assert_eq!(found(&c), 0);
         c.tidy_once().unwrap();
         assert_eq!(found(&c), 1);
+    }
+
+    /// A peer's listing titled only "Veldra" is refused; those kept before
+    /// go away with `tidy_once`, the other titles stay.
+    #[test]
+    fn name_only_titles_from_peers_are_dropped() {
+        let c = Catalogue::in_memory().unwrap();
+        let (_, sample) = filled().since(0, 1).unwrap().remove(0);
+        let id = veldra_core::Identity::generate();
+        let signed = |title: &str, source: &str| {
+            let mut body = sample.body.clone();
+            body.publisher = id.public_key_hex();
+            body.title = title.into();
+            body.external_ids =
+                std::collections::BTreeMap::from([("essai".to_owned(), source.to_owned())]);
+            body.sign(&id).unwrap()
+        };
+        assert!(c.insert(&signed("Veldra", "a"), "pair").is_err());
+        assert!(c.insert(&signed("Veldra Mesh 1080p", "b"), "pair").is_err());
+        c.insert(&signed("Les chroniques de Veldra", "c"), "pair")
+            .unwrap();
+        // Kept before the rule: received while it did not exist yet.
+        c.insert(&signed("VELDRA", "d"), "moi").unwrap();
+        c.db.execute_batch("UPDATE fiches SET origin = 'pair'")
+            .unwrap();
+        let count = |c: &Catalogue| -> i64 {
+            c.db.query_row("SELECT COUNT(*) FROM fiches", [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(count(&c), 2);
+        c.tidy_once().unwrap();
+        assert_eq!(count(&c), 1);
     }
 
     /// "One Piece": the listing that has these words in its title comes before
