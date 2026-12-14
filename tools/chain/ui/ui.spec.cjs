@@ -228,6 +228,19 @@ test('sign in, search, listing, language', async ({ page }) => {
         await expect(dialog).toBeHidden();
     });
 
+    await test.step('catalogue: welcome banner, every origin ticked (#227)', async () => {
+        const view = page.locator('[data-view="catalogue"]');
+        await expect(view.locator('[data-cat-welcome]')).toBeVisible();
+        await view.locator('[data-filter-toggle]').click();
+        const panel = view.locator('[data-cat-filters]');
+        await expect(panel).toBeVisible();
+        await expect(panel.locator('input[name=origins]:checked')).toHaveCount(3);
+        // A missing translation shows its key ("flt.origins.pair", #191).
+        expect(await panel.innerText()).not.toMatch(/\bflt\.[\w.]+/);
+        await page.keyboard.press('Escape');
+        await expect(panel).toBeHidden();
+    });
+
     await test.step('switch the interface to English', async () => {
         await page.click('a[href="#reglages"]');
         await page.click('a[data-target="s-langue"]');
