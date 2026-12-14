@@ -133,6 +133,13 @@ pub fn link(body: &Value) -> Result<Value, Failure> {
             "La connexion directe de ce serveur est coupée (VELDRA_CONNEXION_DIRECTE).",
         ));
     };
+    // The app's ephemeral X25519 key: the token goes back sealed for it,
+    // never readable by someone listening on the network.
+    let app_key: [u8; 32] = body["key"]
+        .as_str()
+        .and_then(|k| hex::decode(k).ok())
+        .and_then(|k| k.try_into().ok())
+        .ok_or_else(|| refused(400, "Mettez à jour l'appli pour relier ce serveur."))?;
     let code = body["code"].as_str().unwrap_or_default();
     if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) || !take_code(code) {
         return Err(refused(401, "Code invalide ou expiré : affichez-en un nouveau sur la page web du serveur."));
@@ -140,7 +147,7 @@ pub fn link(body: &Value) -> Result<Value, Failure> {
     let token = crate::direct::listen::link_token().map_err(|e| (500, e.to_string()))?;
     eprintln!("web page: an application was linked with a code");
     Ok(json!({
-        "token": token,
+        "sealed": veldra_core::web_seal::seal(&app_key, token.as_bytes()),
         "port": port,
         "name": super::server_name(),
         "mode": owner::mode_name(),
