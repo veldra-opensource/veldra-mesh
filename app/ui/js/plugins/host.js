@@ -9,7 +9,7 @@
  * user before installation. Never: keys, passwords, creator
  * key, files, Tauri commands. See docs/PLUGINS.md.
  */
-import { api } from '../api.js';
+import { api, WEB, webPluginBase } from '../api.js';
 import { locale, t } from '../i18n.js';
 import { el, toast } from '../ui.js';
 import { applyTheme, clearTheme } from './theme.js';
@@ -37,7 +37,8 @@ export function pluginFrame(plugin, page, place) {
 const BASE = navigator.userAgent.includes('Windows') ? 'http://plugin.localhost/' : 'plugin://localhost/';
 
 export function pageUrl(id, page) {
-    return `${BASE}${id}/${page}`;
+    // On a server's web page, the page serves the plugin files (web_page/media.rs).
+    return `${(WEB && webPluginBase()) || BASE}${id}/${page}`;
 }
 
 /** Forgets the iframes removed from the page. */

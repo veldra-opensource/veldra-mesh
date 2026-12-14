@@ -11,7 +11,8 @@ import { t } from '../i18n.js';
 import { el, errorMessage, formatDate, icon, setLoading, toast } from '../ui.js';
 
 export function relayUpdates({ onChanged }) {
-    const current = el('div', { class: 'srv-update__num' });
+    // data-moving: changes with every build (hidden in the interface check's screenshots).
+    const current = el('div', { class: 'srv-update__num', dataset: { moving: '' } });
     const currentHelp = el('div', { class: 'srv-update__help' });
     const signature = el('div', { class: 'srv-update__sig' }, icon('shield', 'icon--sm'), el('span', { text: t('srv.update.signed') }));
     const status = el('p', { class: 'field__help srv-update__status' });

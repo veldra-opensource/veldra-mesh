@@ -85,6 +85,87 @@ découverte des Veldra du réseau local et ouverture automatique des ports par
 la box (UPnP, à activer dans l'application) possibles. Retirez alors les
 lignes `ports:`.
 
+## Linux sans Docker
+
+Sur une machine Linux ordinaire (Debian, Ubuntu, Fedora, Arch… avec
+systemd), le même serveur s'installe sans Docker, comme un service du
+système. Il faut `curl`, `python3` et OpenSSL 3 ou plus récent ; processeur
+64 bits Intel/AMD ou ARM.
+
+En une ligne :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/veldra-opensource/veldra-mesh/main/tools/linux/install-server.sh | sudo sh
+```
+
+Plus prudent : télécharger le script, le lire, puis le lancer :
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/veldra-opensource/veldra-mesh/main/tools/linux/install-server.sh
+less install-server.sh
+sudo sh install-server.sh
+```
+
+Le script prend la version signée la plus récente pour cette machine sur
+GitHub (version de l'application ou du serveur seul), **vérifie la
+signature** de sa fiche de version avec les mêmes clés que le service
+(`crates/veldra-core/signature-maj.pub`), puis la taille et l'empreinte
+SHA-256 du programme. Au moindre écart, il n'installe rien.
+
+| Option | Rôle |
+| --- | --- |
+| `--downloads DOSSIER` | Dossier des téléchargements (défaut : `/var/lib/veldra/downloads`). |
+| `--shares DOSSIER` | Dossier dont chaque sous-dossier peut être partagé (comme `/partages` dans Docker). `--no-shares` l'oublie. |
+| `--no-firewall` | Ne touche ni à ufw ni à firewalld. |
+| `--dry-run` | Cherche, vérifie et télécharge la version sans rien installer (pas besoin de root). |
+| `--binary FICHIER` | Installe ce `veldrad` tel quel, **sans vérification** (essais seulement). |
+
+Ce qu'il installe :
+
+- le compte système `veldra` (sans connexion) ; le service ne tourne jamais
+  en root ;
+- `/opt/veldra` : le programme `veldrad` et son lanceur ;
+- `/var/lib/veldra` : identité du service, catalogue, réglages, jeton
+  (**à sauvegarder**), lisible par le compte `veldra` seul ; ses propres
+  mises à jour vont dans `/var/lib/veldra/bin` et son journal dans
+  `/var/lib/veldra/journal.log` ;
+- le service systemd `veldra` (`systemctl status veldra`,
+  `journalctl -u veldra`), avec les mêmes variables que l'image Docker et
+  un système en lecture seule pour lui, sauf ses données et le dossier des
+  téléchargements ;
+- si ufw ou firewalld est actif : ports 47812/tcp+udp, 47813/tcp, 47814/udp
+  et 47817/udp ouverts, 47820/tcp et 47821/tcp ouverts au réseau local
+  seulement. Dans la box, ne redirigez que les ports pair à pair, jamais
+  47820 ni 47821.
+
+**Premier démarrage** : ouvrez `http://<adresse de la machine>:47821` (le
+script l'affiche à la fin) dans un navigateur du réseau local pour créer le
+compte. Pas besoin de l'application ; elle peut aussi s'y connecter
+(Réglages › Serveur, port 47820, jeton :
+`sudo runuser -u veldra -- env HOME=/var/lib/veldra XDG_DATA_HOME=/var/lib/veldra /opt/veldra/veldrad jeton`).
+
+**Mises à jour** : comme dans Docker, le serveur installe lui-même les
+versions signées dans `/var/lib/veldra/bin` et le lanceur prend la plus
+récente (retour à la précédente si une version ne démarre pas). Relancer le
+script met aussi à jour à la main : il revérifie, remplace
+`/opt/veldra/veldrad` et redémarre le service, sans toucher aux données ni
+aux dossiers choisis avant.
+
+**Désinstaller** :
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/veldra-opensource/veldra-mesh/main/tools/linux/uninstall-server.sh
+sudo sh uninstall-server.sh            # garde /var/lib/veldra
+sudo sh uninstall-server.sh --purge    # supprime aussi les données et le compte veldra
+```
+
+`--purge` demande confirmation (`--yes` pour ne pas la demander). Un dossier
+de téléchargements ou de partage hors de `/var/lib/veldra` n'est jamais
+supprimé. Un autre dossier où le service doit écrire s'ajoute avec
+`sudo systemctl edit veldra` (`[Service]` puis `ReadWritePaths=/chemin`).
+Le relais installé par l'application en SSH (`veldra-relais`) utilise les
+mêmes ports : désinstallez-le d'abord.
+
 ## Synology (DSM 7.2 et plus récent)
 
 1. **Centre de paquets** : installez **Container Manager**.
@@ -381,3 +462,77 @@ relays other Veldra peers while your PCs are off.
 - Alerts (Settings › Server › Alerts): server silent for 15 minutes (then
   back), less than 10 GB free, server update installed, failed or rolled
   back, shown in the app's and the system's notifications.
+
+### Linux without Docker
+
+On a plain Linux machine with systemd (Debian, Ubuntu, Fedora, Arch…), the
+same server installs without Docker, as a system service. It needs `curl`,
+`python3` and OpenSSL 3 or newer, on a 64-bit Intel/AMD or ARM processor.
+
+In one line:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/veldra-opensource/veldra-mesh/main/tools/linux/install-server.sh | sudo sh
+```
+
+Safer: download the script, read it, then run it:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/veldra-opensource/veldra-mesh/main/tools/linux/install-server.sh
+less install-server.sh
+sudo sh install-server.sh
+```
+
+The script takes the newest signed release for this machine on GitHub (app
+or server-only release), **checks the signature** of its release manifest
+with the same keys as the service (`crates/veldra-core/signature-maj.pub`),
+then the size and SHA-256 of the binary. On any mismatch it installs
+nothing.
+
+| Option | Purpose |
+| --- | --- |
+| `--downloads DIR` | Downloads folder (default `/var/lib/veldra/downloads`). |
+| `--shares DIR` | Folder whose subfolders can be shared (like `/partages` in Docker). `--no-shares` forgets it. |
+| `--no-firewall` | Leaves ufw and firewalld alone. |
+| `--dry-run` | Finds, verifies and downloads the release, installs nothing (no root needed). |
+| `--binary FILE` | Installs this `veldrad` as is, **not verified** (tests only). |
+
+What it installs:
+
+- the `veldra` system user (no login); the service never runs as root;
+- `/opt/veldra`: the `veldrad` program and its launcher;
+- `/var/lib/veldra`: the service's identity, catalogue, settings and token
+  (**back it up**), readable by the `veldra` account only; its own updates
+  go to `/var/lib/veldra/bin` and its log to `/var/lib/veldra/journal.log`;
+- the `veldra` systemd service (`systemctl status veldra`,
+  `journalctl -u veldra`), with the same variables as the Docker image and
+  a read-only system except its data and the downloads folder;
+- if ufw or firewalld is active: 47812/tcp+udp, 47813/tcp, 47814/udp and
+  47817/udp opened, 47820/tcp and 47821/tcp opened to the local network
+  only. On your router, forward only the peer-to-peer ports, never 47820 or
+  47821.
+
+**First start**: open `http://<machine address>:47821` (printed at the end)
+in a browser on the local network to create the account. No app needed; the
+app can also connect to it (Settings › Server, port 47820, token:
+`sudo runuser -u veldra -- env HOME=/var/lib/veldra XDG_DATA_HOME=/var/lib/veldra /opt/veldra/veldrad jeton`).
+
+**Updates**: like in Docker, the server installs signed versions by itself
+into `/var/lib/veldra/bin` and the launcher runs the newest (back to the
+previous one if a version does not start). Running the script again also
+upgrades by hand: it verifies again, replaces `/opt/veldra/veldrad` and
+restarts the service, keeping the data and the folders chosen before.
+
+**Uninstall**:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/veldra-opensource/veldra-mesh/main/tools/linux/uninstall-server.sh
+sudo sh uninstall-server.sh            # keeps /var/lib/veldra
+sudo sh uninstall-server.sh --purge    # also deletes the data and the veldra user
+```
+
+`--purge` asks for confirmation (`--yes` to skip it). A downloads or shares
+folder outside `/var/lib/veldra` is never deleted. Another folder the
+service must write to is added with `sudo systemctl edit veldra`
+(`[Service]` then `ReadWritePaths=/path`). The relay installed by the app
+over SSH (`veldra-relais`) uses the same ports: uninstall it first.

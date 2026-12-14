@@ -3,6 +3,7 @@
  * or the app depending on the session ("Remember me" included).
  */
 import { api, WEB } from './api.js';
+import { initAbout } from './about.js';
 import { initAuth } from './auth.js';
 import { initBackup } from './backup.js';
 import { initCatalogue } from './catalogue.js';
@@ -50,6 +51,7 @@ initShares();
 initWishes();
 initWiki();
 initMesh();
+initAbout();
 const settings = initSettings({
     onRenamed: (session) => shell.showSession(session),
     onDeleted: () => leaveApp(),

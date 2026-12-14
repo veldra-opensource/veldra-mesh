@@ -10,7 +10,8 @@ import { el, errorMessage, toast } from '../ui.js';
 
 const KEYS = ['hors_ligne', 'disque', 'maj'];
 
-export function relayAlerts() {
+/** `intro`: text under the title (who watches the server). */
+export function relayAlerts({ intro = 'srv.alert.intro' } = {}) {
     const inputs = Object.fromEntries(KEYS.map((k) => [k, el('input', { type: 'checkbox' })]));
     const row = (k) => el('label', { class: 'setting switch' },
         el('span', { class: 'setting__label', text: t(`srv.alert.${k}`) }),
@@ -18,7 +19,7 @@ export function relayAlerts() {
         el('span', { class: 'setting__control' }, inputs[k]));
     const root = el('div', { class: 'section__group', hidden: true },
         el('h3', { class: 'section__group-title', text: t('srv.alert.title') }),
-        el('p', { class: 'section__text', text: t('srv.alert.intro') }),
+        el('p', { class: 'section__text', text: t(intro) }),
         ...KEYS.map(row));
     let loaded = false;
 
