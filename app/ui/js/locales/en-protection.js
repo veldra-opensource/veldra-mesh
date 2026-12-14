@@ -59,6 +59,9 @@ export const enProtection = {
     'av.age.peers': '{n} source(s) right now',
     'av.age.fresh': 'Brand-new listing: wait for others to confirm it.',
 
+    'av.rank.tres_fiable': 'Reputation "Very reliable"',
+    'av.rank.neutre': 'Reputation "Mixed reviews"',
+    'av.rank.nouveau': 'New sharer, no reviews yet',
     'av.rank.fiable': 'Reputation "Reliable"',
     'av.rank.douteux': 'Reputation "Doubtful"',
     'av.rank.pieges': 'Reputation "Traps"',

@@ -59,6 +59,9 @@ export const frProtection = {
     'av.age.peers': '{n} source(s) en ce moment',
     'av.age.fresh': 'Fiche toute neuve : attendez que d\'autres la confirment.',
 
+    'av.rank.tres_fiable': 'Réputation « Très fiable »',
+    'av.rank.neutre': 'Réputation « Avis partagés »',
+    'av.rank.nouveau': "Nouveau partageur, pas encore d'avis",
     'av.rank.fiable': 'Réputation « Fiable »',
     'av.rank.douteux': 'Réputation « Douteux »',
     'av.rank.pieges': 'Réputation « Pièges »',
