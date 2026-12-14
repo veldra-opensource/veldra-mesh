@@ -7,6 +7,10 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+### Nouveautés · New
+- 🇫🇷 Catalogue : la croix du bandeau « Import des sources » propose aussi 48 h et « Pour toujours ». Réglages › Scan a un interrupteur pour le réafficher (#225).
+- 🇬🇧 Catalogue: the cross on the "Source import" banner also offers 48 h and "For good". Settings › Scan has a switch to show it again (#225).
+
 ## v0.3.17 · 2026-12-14
 
 ### Corrections · Fixes

@@ -3,8 +3,9 @@
  * MusicBrainz, Open Library, IGDB) live, with what it examined and
  * completed. Only the sources at work are shown; when everything is
  * done, the banner disappears. A click opens the detail in Settings › Scan.
- * The cross hides it for the chosen duration (1 h, 3 h…), kept on this PC:
- * it does not come back before.
+ * The cross hides it for the chosen duration (1 h, 3 h… 48 h) or for good,
+ * kept on this PC: it does not come back before. Settings › Scan has a
+ * switch to show it again.
  */
 import { api } from './api.js';
 import { locale, t } from './i18n.js';
@@ -13,9 +14,12 @@ import { SOURCES, scanState } from './scan.js';
 
 const EVERY = 4000;
 const SNOOZE_KEY = 'veldra.scanStrip.until';
-const SNOOZE_HOURS = [1, 3, 5, 12, 24];
+const SNOOZE_HOURS = [1, 3, 5, 12, 24, 48];
+/** Stored under SNOOZE_KEY when the banner is hidden for good. */
+const FOREVER = 'forever';
 
-const snoozed = () => Number(prefs.get(SNOOZE_KEY) ?? 0) > Date.now();
+const hiddenForGood = () => prefs.get(SNOOZE_KEY) === FOREVER;
+const snoozed = () => hiddenForGood() || Number(prefs.get(SNOOZE_KEY) ?? 0) > Date.now();
 
 export function initScanStrip() {
     const view = document.querySelector('[data-view="catalogue"]');
@@ -23,8 +27,25 @@ export function initScanStrip() {
     const wrap = view.querySelector('[data-scan-wrap]');
     const close = view.querySelector('[data-scan-close]');
     const menu = view.querySelector('[data-scan-snooze]');
+    const toggle = document.querySelector('[data-scan-strip-setting]');
     let timer = null;
     let next = { at: 0, peers: 0 };
+
+    // Settings › Scan: ticked = the banner shows; unticking hides it for good,
+    // ticking again also ends a timed snooze.
+    const syncToggle = () => { if (toggle) toggle.checked = !hiddenForGood(); };
+    syncToggle();
+    toggle?.addEventListener('change', () => {
+        if (toggle.checked) prefs.remove(SNOOZE_KEY);
+        else prefs.set(SNOOZE_KEY, FOREVER);
+    });
+
+    function hide(value) {
+        prefs.set(SNOOZE_KEY, value);
+        syncToggle();
+        showMenu(false);
+        wrap.hidden = true;
+    }
 
     function showMenu(open) {
         menu.hidden = !open;
@@ -34,12 +55,12 @@ export function initScanStrip() {
             el('span', { class: 'scan-snooze__title', text: t('scan.strip.snoozeTitle') }),
             ...SNOOZE_HOURS.map((h) => el('button', {
                 class: 'scan-snooze__item', type: 'button', role: 'menuitem', text: t('scan.strip.hours', { n: h }),
-                onclick: () => {
-                    prefs.set(SNOOZE_KEY, String(Date.now() + h * 3_600_000));
-                    showMenu(false);
-                    wrap.hidden = true;
-                },
-            })));
+                onclick: () => hide(String(Date.now() + h * 3_600_000)),
+            })),
+            el('button', {
+                class: 'scan-snooze__item scan-snooze__item--forever', type: 'button', role: 'menuitem',
+                text: t('scan.strip.forever'), onclick: () => hide(FOREVER),
+            }));
         menu.querySelector('button')?.focus();
     }
     close.addEventListener('click', () => showMenu(menu.hidden));
