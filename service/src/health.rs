@@ -65,7 +65,7 @@ async fn run(
         }
         check_batch(&catalogue, &dht).await;
         let c = catalogue.clone();
-        let _ = tokio::task::spawn_blocking(move || c.lock().map(|c| c.refresh_hidden(now())).ok())
+        let _ = tokio::task::spawn_blocking(move || c.lock().map(|c| c.refresh_hidden()).ok())
             .await;
         crate::disk_sleep::pause(EVERY).await;
     }

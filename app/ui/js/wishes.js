@@ -6,12 +6,14 @@
  * similar first), which is then linked to the work, or to add a
  * new one, already filled in. As soon as
  * the work arrives in the catalogue, the request becomes "Available" and the
- * requester gets a notification on Home.
+ * requester gets a notification on Home. "I have it" can be undone: the
+ * share loses the work (a mistaken film), its listing is republished.
  */
 import { api } from './api.js';
 import { t } from './i18n.js';
 import { bindDialog, debounce, el, errorMessage, icon, setLoading, toast } from './ui.js';
 import { hexCover, openListing } from './desktop/covers.js';
+import { unlinkShares } from './wish-unlink.js';
 
 const REFRESH_MS = 60_000;
 
@@ -30,6 +32,8 @@ export function initWishes() {
     const haveError = haveDialog.querySelector('[data-wish-have-error]');
     bindDialog(haveDialog);
     let entries = [];
+    // Works that one of my shares is linked to ("I have it" said).
+    let linked = new Set();
     let tab = 'toutes';
     let timer = null;
 
@@ -72,10 +76,6 @@ export function initWishes() {
             return;
         }
         const choices = shareChoices(settings.shares ?? [], states);
-        if (!choices.length) {
-            addNew(e);
-            return;
-        }
         const ranked = rankShares(choices, e);
         haveDialog.querySelector('[data-wish-have-help]').textContent = t('wish.haveHelp', { title: label(e) });
         haveError.hidden = true;
@@ -87,12 +87,15 @@ export function initWishes() {
         const draw = () => {
             const q = words(haveFilter.value);
             const shown = ranked.filter((r) => q.every((w) => r.words.includes(w) || r.words.some((x) => x.startsWith(w))));
-            haveList.replaceChildren(...(shown.length ? shown.map((r) => shareChoice(r, e, states)) : [el('li', { class: 'field__help', text: t('wish.haveNone') })]));
+            // Nothing shared yet: the film must first be in "My shares".
+            const none = choices.length ? t('wish.haveNone') : t('wish.haveNoShare');
+            haveList.replaceChildren(...(shown.length ? shown.map((r) => shareChoice(r, e, states)) : [el('li', { class: 'field__help', text: none })]));
         };
         haveFilter.oninput = draw;
+        haveFilter.hidden = !choices.length;
         draw();
         haveDialog.showModal();
-        haveFilter.focus();
+        (choices.length ? haveFilter : haveNew).focus();
     }
 
     function shareChoice(r, e, states) {
@@ -163,6 +166,57 @@ export function initWishes() {
         }
     }
 
+    /**
+     * Undoes "I have it": my shares linked to the work lose it. A library
+     * item that "I have it" had made a separate share goes back to its
+     * library (as it was before); any other share keeps its settings.
+     */
+    async function unlink(e, button) {
+        setLoading(button, true);
+        try {
+            // Settings reread just before: nothing else is overwritten.
+            const current = await api.settings();
+            const shares = unlinkShares(current.shares ?? [], e.work);
+            const saved = await api.saveSettings({ ...current, shares });
+            if (saved?.shares?.some((s) => !s.library && s.tmdb === e.work)) {
+                throw t('wish.unlinkRefused');
+            }
+            toast(t('wish.unlinkDone', { title: label(e) }));
+            document.dispatchEvent(new Event('shares:changed'));
+            document.dispatchEvent(new Event('catalogue:changed'));
+            await refresh();
+            setTimeout(refresh, 3000);
+        } catch (err) {
+            toast(errorMessage(err), 'error');
+        } finally {
+            setLoading(button, false);
+        }
+    }
+
+    /** "Cancel I have it", in two clicks: the second one confirms. */
+    function unlinkButton(e) {
+        let armed = null;
+        const button = el('button', {
+            class: 'btn btn--ghost btn--sm', type: 'button', text: t('wish.unlink'), title: t('wish.unlinkHelp'),
+            onclick: () => {
+                if (!armed) {
+                    button.textContent = t('wish.unlinkConfirm');
+                    button.classList.add('btn--danger');
+                    armed = setTimeout(() => {
+                        armed = null;
+                        button.textContent = t('wish.unlink');
+                        button.classList.remove('btn--danger');
+                    }, 5000);
+                    return;
+                }
+                clearTimeout(armed);
+                armed = null;
+                unlink(e, button);
+            },
+        });
+        return button;
+    }
+
     function card(e) {
         const count = e.by.length;
         return el('article', { class: `wish${e.available ? ' wish--available' : ''}` },
@@ -177,8 +231,9 @@ export function initWishes() {
                             icon('download', 'icon--sm'), t('wish.open'))
                         : [
                             !e.mine && el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: t('wish.metoo'), onclick: () => ask(e.kind, e.tmdb) }),
-                            el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: t('wish.have'), onclick: () => have(e) }),
+                            !linked.has(e.work) && el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: t('wish.have'), title: t('wish.haveTip'), onclick: () => have(e) }),
                         ],
+                    linked.has(e.work) && unlinkButton(e),
                     e.mine && el('button', {
                         class: 'icon-btn', type: 'button', title: t('wish.withdraw'), 'aria-label': t('wish.withdraw'),
                         onclick: async () => {
@@ -212,7 +267,7 @@ export function initWishes() {
     async function refresh() {
         clearTimeout(timer);
         try {
-            entries = await api.wishes();
+            [entries, linked] = await Promise.all([api.wishes(), linkedWorks()]);
             render();
         } catch (err) {
             toast(errorMessage(err), 'error');
@@ -258,6 +313,12 @@ export function initWishes() {
             found.replaceChildren(el('li', { class: 'field__error', text: errorMessage(err) }));
         }
     }, 400));
+
+    /** Works my shares are linked to (empty if the settings can't be read). */
+    async function linkedWorks() {
+        const settings = await api.settings().catch(() => ({}));
+        return new Set((settings.shares ?? []).filter((s) => !s.library && s.tmdb).map((s) => s.tmdb));
+    }
 
     document.addEventListener('view:show', (event) => {
         if (event.detail === 'demandes') refresh();
