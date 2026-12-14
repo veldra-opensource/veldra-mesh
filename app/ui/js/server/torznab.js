@@ -132,8 +132,8 @@ export function relayTorznab() {
         if (!details.hidden) {
             const others = isPrivate ? urls.slice(1) : [];
             details.replaceChildren(
-                ...row(t('tz.url'), el('code', { class: 'code break srv-tz__code', text: address }), copyButton(() => address)),
-                ...(others.length ? row(t('srvtz.otherUrls'), el('span', { class: 'srv-tz__list' }, ...others.map((u) => el('code', { class: 'code srv-tz__code', text: u })))) : []),
+                ...row(t('tz.url'), el('code', { class: 'code break srv-tz__code', text: address, dataset: { moving: '' } }), copyButton(() => address)),
+                ...(others.length ? row(t('srvtz.otherUrls'), el('span', { class: 'srv-tz__list' }, ...others.map((u) => el('code', { class: 'code srv-tz__code', text: u, dataset: { moving: '' } })))) : []),
                 ...row(t('tz.path'), el('code', { class: 'code srv-tz__code', text: state.api_path ?? '/api' })),
                 ...keyValue());
         }
