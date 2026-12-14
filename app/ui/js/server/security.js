@@ -52,14 +52,14 @@ export function connectionCard({ onEdit, onDisconnected, onTrusted }) {
     function show(c, state, error) {
         conn = c;
         if (!c) return;
-        const row = (k, v, cls) => [el('dt', { text: k }), el('dd', { class: cls, text: v })];
+        const row = (k, v, cls, moving) => [el('dt', { text: k }), el('dd', { class: cls, text: v, dataset: moving ? { moving: '' } : {} })];
         const secret = c.kind === 'ssh'
             ? t(c.auth === 'key' ? 'srv.viaKey' : 'srv.viaPassword')
             : t('srv.viaToken');
         info.replaceChildren(
             ...row(t('srv.name'), c.name),
             ...row(t('srv.kind'), t(`srv.type${c.type === 'nas' ? 'Nas' : c.type === 'docker' ? 'Docker' : 'Linux'}`)),
-            ...row(t('srv.address'), address(c), 'mono break'),
+            ...row(t('srv.address'), address(c), 'mono break', true),
             ...row(t('srv.method'), `${secret} · ${t('srv.inKeychain')}`),
             ...(c.fingerprint ? row(t('srv.fingerprint'), c.fingerprint, 'mono break') : []),
             ...(state?.installed && c.kind === 'ssh' && state.mode ? row(t('srv.mode'), state.mode === 'systeme' ? t('srv.modeSystem') : t('srv.modeUser', { user: state.user ?? c.username })) : []));

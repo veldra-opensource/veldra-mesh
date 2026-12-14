@@ -3,18 +3,34 @@
  * the app, but each command goes through the relay's web server
  * (same address, port 47821), which relays it to its service.
  *
- * Sign-in: the app's account (username and password), picked up
- * automatically by the server. The password does not leave this browser:
- * it is used to compute a proof for the challenge drawn by the server.
- * Commands specific to the PC (folders, windows, messaging, account…)
- * answer "not available on the web page".
+ * Sign-in: the server's account (created on this page at the first start,
+ * or the app's account, picked up automatically by the server). The
+ * password does not leave this browser: it is used to compute a proof for
+ * the challenge drawn by the server; when the server must receive a
+ * password (new password, backup), it goes sealed for the server's key
+ * (`seal.js`).
+ *
+ * The app's commands that have a meaning on a server go through its
+ * service (`/v1/…`), through the page itself (`/web/…`: the account's
+ * signature for the chat and messages, "This server", files). What only
+ * concerns a PC (its windows, its keychain, its VPN…) answers "not
+ * available on the web page"; file pickers become an explorer of the
+ * server's folders or a file sent by the browser.
  */
 import { fromHex, hex, hmac, pbkdf2, utf8 } from './pbkdf2.js';
+import { sealJson } from './seal.js';
+import { chooseFiles, pickServerFolder, readFile, saveFile } from './files.js';
 
 const UNAVAILABLE = 'Pas disponible sur la page web du serveur : utilisez l\'application.';
 const PREFS_KEY = 'veldra.web.interface';
 const enc = encodeURIComponent;
-let server = { compte: null, connecte: false, nom: '' };
+/** Addresses Settings › About may open (as `system::is_project_link` in the app). */
+const PROJECT_LINKS = [
+    'https://github.com/veldra-opensource/veldra-mesh',
+    'https://github.com/users/Veldra-opensource/projects/1',
+    'https://git.veldra.cc/veldra-opensource/veldra-mesh',
+];
+let server = { compte: null, connecte: false, nom: '', mode: 'relie', cle: '' };
 
 async function http(method, path, body) {
     const resp = await fetch(path, {
@@ -48,6 +64,46 @@ function session() {
     return server.connecte && server.compte ? { pseudo: server.compte.pseudo, fingerprint: server.compte.fingerprint } : null;
 }
 
+/** Body carrying secrets sealed for the server (passwords). */
+function sealed(secrets, extra = {}) {
+    return { ...extra, sealed: sealJson(server.cle, secrets) };
+}
+
+/** Interface language, for the chat room (as the app does). */
+function locale() {
+    return commands.interface_get()?.locale ?? 'en';
+}
+
+const torrentPath = (id, rest = '') => {
+    if (!/^[0-9a-f]{40}$/i.test(id)) throw 'Torrent introuvable.';
+    return `/v1/torrents/${id}/trackers${rest}`;
+};
+
+async function uploadTorrents(multiple) {
+    const files = (await chooseFiles({ accept: '.torrent,application/x-bittorrent', multiple }))
+        .filter((f) => f.name.toLowerCase().endsWith('.torrent'));
+    const paths = [];
+    for (const file of files) {
+        const { path } = await post('/web/server/televerser', await readFile(file));
+        paths.push(path);
+    }
+    return paths;
+}
+
+/** The server's folders (and files): `mode` and `start` as in `pickServerFolder`. */
+const listFolder = (path, files) => {
+    const query = [path ? `chemin=${enc(path)}` : '', files ? 'fichiers=1' : ''].filter(Boolean).join('&');
+    return get(`/web/server/dossiers${query ? `?${query}` : ''}`);
+};
+const browseFolders = (options) => pickServerFolder(listFolder, options);
+
+/** Where to get each API key (as `keyhelper.rs` in the app). */
+const KEY_PAGES = {
+    tmdb: 'https://www.themoviedb.org/settings/api',
+    acoustid: 'https://acoustid.org/new-application',
+    igdb: 'https://dev.twitch.tv/console/apps',
+};
+
 async function refresh() {
     server = await get('/web/etat');
     return server;
@@ -78,7 +134,6 @@ const commands = {
         await refresh();
         document.documentElement.dispatchEvent(new CustomEvent('veldra:web-shown'));
     },
-    account_info: async () => ({ ...session(), web: true }),
     interface_get: () => {
         try {
             const saved = JSON.parse(localStorage.getItem(PREFS_KEY));
@@ -171,19 +226,193 @@ const commands = {
     goals_set: ({ rules }) => put('/v1/objectifs', rules),
     duplicates: () => get('/v1/doublons'),
     wishes_list: () => get('/v1/demandes'),
-    // What the web page does not do, without an error message.
-    messaging_heartbeat: () => null,
-    // Directory and relays seen by the server (read-only: the web page
-    // announces nobody, for lack of the app's key).
+    // The account: the server's own (standalone server), or the app's.
+    account_info: async () => {
+        const me = await get('/web/me').catch(() => null);
+        // Linked to an app that has not handed its key over yet: none here.
+        return { ...session(), public_key: me?.public_key || '—', remembered: false, web: true, mode: server.mode };
+    },
+    check_pseudo: ({ pseudo }) => post('/web/compte/verifier-pseudo', { pseudo }),
+    rename_pseudo: async ({ newPseudo, password }) => {
+        const reply = await post('/web/compte/pseudo', sealed({ current: password }, { pseudo: newPseudo }));
+        await refresh();
+        return { ...session(), pseudo: reply.pseudo, fingerprint: reply.fingerprint };
+    },
+    change_password: ({ current, newPassword }) => post('/web/compte/mot-de-passe', sealed({ current, password: newPassword })),
+    backup_export: async ({ accountPassword, backupPassword, display }) => {
+        const { name, data } = await post('/web/compte/sauvegarde', sealed({ current: accountPassword, password: backupPassword }, { display }));
+        return saveFile(name, data);
+    },
+
+    // Chat and private messages, signed by the server with the account's key.
+    messaging_heartbeat: ({ online }) => post('/web/me/presence', { online, locale: locale() }).catch(() => null),
     messaging_people: () => get('/v1/messagerie/annuaire'),
     mesh_relays: () => get('/v1/maillage/relais'),
-    chat_messages: () => [],
-    direct_messages: () => [],
-    plugins_list: () => [],
-    firewall_state: () => ({ supported: false, kind: 'aucun' }),
+    chat_messages: () => get(`/web/me/chat?locale=${enc(locale())}`),
+    chat_send: ({ text, replyTo, attachment }) => post('/web/me/chat', { text, reply_to: replyTo ?? null, attachment: attachment ?? null, locale: locale() }),
+    direct_messages: ({ after }) => get(`/web/me/direct?after=${Number(after) || 0}`),
+    direct_send: ({ to, text, replyTo, attachment }) => post('/web/me/direct', { to, text, reply_to: replyTo ?? null, attachment: attachment ?? null }),
+    direct_forget: ({ rows }) => http('DELETE', '/web/me/direct', { rows }),
+    listing_chat: ({ id }) => get(`/web/me/listing-chat/${enc(id)}`),
+    listing_chat_send: ({ id, text, replyTo }) => post(`/web/me/listing-chat/${enc(id)}`, { text, reply_to: replyTo ?? null }),
+    chat_hidden: () => get('/v1/messagerie/masques'),
+    chat_hide: ({ user, pseudo }) => post('/v1/messagerie/masques', { user, pseudo }),
+    chat_unhide: ({ user }) => del(`/v1/messagerie/masques/${enc(user)}`),
+    torrent_preview: ({ data }) => post('/v1/messagerie/torrent', { data }),
+    creator_write: ({ text, images }) => post('/v1/createur/ecrire', { text, images }),
+    creator_inbox: () => ({ creator: false, notes: [] }),
+
+    // Listings: reviews, duplicates, series, goals, requests.
+    listing_reviews: ({ id }) => get(`/v1/catalogue/fiche/${enc(id)}/avis`),
+    listing_review_write: ({ id, rating, text, pseudo }) => post(`/v1/catalogue/fiche/${enc(id)}/avis`, { rating, text, pseudo }),
+    listing_review_withdraw: ({ id }) => del(`/v1/catalogue/fiche/${enc(id)}/avis`),
+    duplicates_of: ({ id }) => (/^[0-9a-f]{32}$/i.test(id) ? get(`/v1/doublons/fiche/${id}`) : []),
+    follow_add: ({ work, title }) => post('/v1/suivis', { work, title }),
+    follow_set: ({ work, quality, auto }) => put(`/v1/suivis/${enc(work)}`, { quality, auto }),
+    follow_remove: ({ work }) => del(`/v1/suivis/${enc(work)}`),
+    follows_seen: () => post('/v1/suivis/vus'),
+    follows_seasons: () => get('/v1/suivis/saisons'),
+    follow_backdrop: ({ work }) => get(`/v1/suivis/fond/${enc(work)}`),
+    goal_set: ({ id, target }) => (target == null ? del(`/v1/objectifs/${enc(id)}`) : put(`/v1/objectifs/${enc(id)}`, target)),
+    wishes_search: ({ query }) => get(`/v1/demandes/recherche?q=${enc(String(query).slice(0, 100).trim())}`),
+    wish_add: ({ kind, tmdb, pseudo }) => post('/v1/demandes', { kind, tmdb, pseudo }),
+    wish_withdraw: ({ work }) => del(`/v1/demandes/${enc(work)}`),
+    weather: ({ city, language }) => get(`/v1/meteo?ville=${enc(city)}&langue=${enc(language)}`),
+    trailer_open: async ({ id, lang }) => {
+        const { url } = await get(`/v1/catalogue/bande-annonce/${enc(id)}?langue=${enc(lang)}`);
+        if (/^https:\/\//.test(url ?? '')) window.open(url, '_blank', 'noopener');
+    },
+
+    // Torrents.
+    torrent_trackers: ({ id }) => get(torrentPath(id)),
+    torrent_trackers_add: ({ id, urls }) => post(torrentPath(id), { urls }),
+    torrent_trackers_remove: ({ id, url }) => post(torrentPath(id, '/retirer'), { url }),
+    torrent_trackers_check: ({ id }) => post(torrentPath(id, '/verifier')),
+    torrent_file: async ({ magnet }) => {
+        const reply = await post('/v1/torrents/fichier', { magnet });
+        if (reply.state !== 'pret') return reply;
+        const name = `${String(reply.name || 'veldra').replace(/[\\/:*?"<>|]/g, '_').slice(0, 150)}.torrent`;
+        return { state: 'enregistre', path: saveFile(name, reply.torrent, { type: 'application/x-bittorrent' }) };
+    },
+    subtitles_download: ({ fileId }) => post('/v1/sous-titres/telecharger', { file_id: fileId }),
+    maker_status: () => get('/v1/outils/torrent'),
+    maker_start: ({ path, trackers }) => post('/v1/outils/torrent', { path, trackers }),
+    compat_status: ({ id, index, lang, start }) => http(start ? 'POST' : 'GET', `/v1/lisible/${enc(id)}/${Number(index)}?langue=${enc(lang)}`),
+    ffmpeg_status: ({ install }) => http(install ? 'POST' : 'GET', '/v1/ffmpeg'),
+    open_magnet: ({ magnet }) => { window.location.href = magnet; },
+
+    // Seedbox and "where to download".
+    seedbox_get: () => get('/v1/seedbox'),
+    seedbox_save: ({ kind, url, username, password }) => put('/v1/seedbox', { kind, url, username, password: password ?? null }),
+    seedbox_forget: () => del('/v1/seedbox'),
+    seedbox_status: () => get('/v1/seedbox/etat'),
+    seedbox_send: ({ magnet }) => post('/v1/seedbox/envoyer', { magnet }),
+    seedbox_publish: ({ hash, pseudo, category }) => post('/v1/seedbox/publier', { hash, category: category ?? null, pseudo: pseudo ?? '' }),
+    seedbox_unpublish: ({ hash }) => del(`/v1/seedbox/publier/${enc(hash)}`),
+    destination_get: () => get('/v1/destination'),
+    destination_save: ({ mode, client }) => put('/v1/destination', { mode: mode ?? null, client: client ?? null }),
+    client_test: () => post('/v1/destination/tester'),
+    client_send: ({ magnet }) => post('/v1/destination/envoyer', { magnet }),
+
+    // API keys: kept by the server.
+    api_keys: () => get('/v1/cles-api'),
+    api_key_set: ({ id, value }) => put('/v1/cles-api', { id, value }),
+    api_key_test: ({ id }) => post(`/v1/cles-api/${enc(id)}/tester`),
+
+    // Shop.
+    shop_list: ({ form, q }) => get(`/v1/boutique?forme=${enc(form ?? '')}&q=${enc(q ?? '')}`),
+    shop_preview: ({ id }) => get(`/v1/boutique/${enc(id)}/apercu`),
+    shop_install: ({ id }) => post(`/v1/boutique/${enc(id)}/installer`),
+    shop_screenshots: ({ id }) => post(`/v1/boutique/${enc(id)}/captures`),
+    shop_auto: ({ id, auto }) => post(`/v1/boutique/${enc(id)}/auto`, { auto }),
+    shop_uninstall: ({ id }) => del(`/v1/boutique/${enc(id)}`),
+    shop_hide: ({ id, hidden }) => post(`/v1/boutique/${enc(id)}/masquer`, { hidden }),
+    shop_hide_author: ({ key, hidden }) => post(`/v1/boutique/auteur/${enc(key)}/masquer`, { hidden }),
+    shop_publish: ({ payload }) => post('/v1/boutique/publier', payload),
+    shop_installed: () => get('/v1/boutique/installes'),
+    plugins_list: () => get('/v1/boutique/plugins'),
+    plugin_test_load: ({ packageB64 }) => post('/v1/boutique/plugins/essai', { package_b64: packageB64 }),
+    plugin_test_remove: () => del('/v1/boutique/plugins/essai'),
+
     torznab_get: () => get('/v1/torznab'),
+    torznab_renew_key: () => post('/v1/torznab/cle'),
+    torznab_set_lan: ({ lan }) => put('/v1/torznab', { lan }),
+
+    // Files: the server's folders, files sent or saved by the browser.
+    pick_folder: () => browseFolders(),
+    pick_file: () => browseFolders({ mode: 'file' }),
+    open_folder: ({ path }) => browseFolders({ mode: 'view', start: path }).then(() => null),
+
+    // Casting to a TV: the server looks for the TVs of its own network.
+    tv_list: () => get('/v1/tele'),
+    tv_search: () => post('/v1/tele/chercher'),
+    tv_send: ({ tv, torrent, index, compat }) => {
+        if (!/^[0-9a-f]{40}$/i.test(torrent)) throw 'Téléchargement introuvable.';
+        return post('/v1/tele/envoyer', { tv, torrent, index, compat: compat ?? null });
+    },
+    tv_control: ({ tv, action }) => {
+        if (!['lecture', 'pause', 'stop'].includes(action)) throw 'Commande inconnue.';
+        return post('/v1/tele/commande', { tv, action });
+    },
+
+    // API keys: the provider's page opens in a new tab; the key is pasted back here.
+    key_helper_open: ({ provider }) => {
+        const url = KEY_PAGES[provider];
+        if (!url) throw 'Service inconnu.';
+        window.open(url, '_blank', 'noopener,noreferrer');
+        return { paste: true };
+    },
+    pick_torrent_file: async () => (await uploadTorrents(false))[0] ?? null,
+    pick_torrent_files: () => uploadTorrents(true),
+    save_text_file: ({ name, text }) => saveFile(name, text, { text: true }),
+
+    // Full screen: the browser's own.
+    fullscreen_enter: () => document.documentElement.requestFullscreen?.().catch(() => {}),
+    fullscreen_leave: () => (document.fullscreenElement ? document.exitFullscreen() : null),
+    fullscreen_mode: ({ on }) => (on ? document.documentElement.requestFullscreen?.().catch(() => {}) : document.fullscreenElement && document.exitFullscreen()),
+    update_restart: () => { location.reload(); },
+    firewall_state: () => ({ supported: false, kind: 'aucun' }),
+
+    // Settings › This server: the server drives itself.
     server_get: () => ({ connections: [], active: null, web: true }),
     server_job: () => ({ job: null }),
+    server_state: () => get('/web/server/etat'),
+    server_config: ({ config }) => put('/web/server/config', config),
+    server_log: () => get('/web/server/journal'),
+    server_action: ({ action }) => post('/web/server/action', { action }),
+    server_torznab: ({ action }) => post('/web/server/torznab', { action }),
+    server_web_page: ({ active, access }) => put('/web/server/pageweb', { active, acces: access }),
+    server_web_open: () => ({ url: location.origin }),
+    server_alerts: async () => (await get('/web/server/alertes')).prefs ?? {},
+    server_alerts_save: async ({ prefs }) => {
+        const current = await get('/web/server/alertes');
+        return put('/web/server/alertes', { ...current, prefs });
+    },
+    // Settings › About: the server's versions; links open in a new tab.
+    about_info: () => ({
+        web: true,
+        version: server.version,
+        server_version: server.server_version,
+        build: server.build,
+        commit: server.commit,
+        os: server.os,
+        arch: server.arch,
+        kind: server.type,
+    }),
+    open_project_link: ({ url }) => {
+        if (!PROJECT_LINKS.some((p) => url === p || url.startsWith(`${p}/`) || url.startsWith(`${p}?`))) throw 'Lien refusé.';
+        window.open(url, '_blank', 'noopener');
+    },
+    this_server_alerts: () => get('/web/server/alertes'),
+    this_server_alerts_save: ({ alerts }) => put('/web/server/alertes', alerts),
+    this_server_alerts_test: () => post('/web/server/alertes/essai'),
+    this_server_account: async () => {
+        const reply = await post('/web/compte/etat');
+        return { ...(reply.account ?? {}), mode: reply.mode, code_left: reply.code_left };
+    },
+    // The server key is the server's own: no copy on a PC to show here.
+    server_key_info: () => ({ web: true }),
+    this_server_code: () => post('/web/compte/code'),
 };
 
 export const webBackend = {
@@ -192,6 +421,47 @@ export const webBackend = {
         if (!run) throw UNAVAILABLE;
         return run(args);
     },
+    /** Where the page serves the Shop plugin files, for this session (media.rs). */
+    pluginBase() {
+        return `${location.origin}/web/plugin/${server.plugins ?? 'none'}/`;
+    },
+    /** A downloaded file for the built-in viewer, served by the page (media.rs). */
+    mediaUrl(id, index, compat = null) {
+        if (!/^[0-9a-f]{40}$/i.test(id)) throw 'Téléchargement introuvable.';
+        return `/web/media/${id.toLowerCase()}/${Number(index)}${compat ? `/compat/${compat}` : ''}`;
+    },
+};
+
+/**
+ * First start (setup.js): the server has no account yet. Creating or
+ * restoring signs in at once; linking an app gives a code, then the app's
+ * password signs in (`signIn`, without reloading the page).
+ */
+export const webSetup = {
+    refresh,
+    checkPseudo: (pseudo) => post('/web/setup/pseudo', { pseudo }),
+    create: async (pseudo, password) => {
+        const reply = await post('/web/setup/create', sealed({ password }, { pseudo }));
+        await refresh();
+        return reply;
+    },
+    restore: async (file, password, accountPassword) => {
+        const { data } = await readFile(file);
+        const reply = await post('/web/setup/restore', sealed({ password, account_password: accountPassword ?? '' }, { file: data }));
+        await refresh();
+        return reply;
+    },
+    code: () => post('/web/setup/code'),
+    signIn: async (password) => {
+        const { salt, iterations, challenge } = await get('/web/defi');
+        const key = await pbkdf2(utf8(password), fromHex(salt), iterations);
+        const proof = hex(hmac(key, utf8(challenge)));
+        await post('/web/connexion', { pseudo: server.compte?.pseudo ?? '', challenge, proof, remember: false });
+        return refresh();
+    },
+    settingsGet: () => get('/v1/settings'),
+    settingsPut: (settings) => put('/v1/settings', settings),
+    pickFolder: () => browseFolders(),
 };
 
 /** Server name and username, for the page banner. */

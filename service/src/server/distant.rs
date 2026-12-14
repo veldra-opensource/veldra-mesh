@@ -337,7 +337,24 @@ pub fn import_keys(keys: &veldra_core::server_key::ServerKeys) -> Result<(), Str
 /// Sends the server its web page account (nickname and key derived from the
 /// password, never the password).
 pub fn push_account(account: &veldra_core::web_account::WebAccount) -> Result<(), String> {
-    let json = serde_json::to_vec(account).map_err(|e| e.to_string())?;
+    push_account_with(account, None)
+}
+
+/// Like [`push_account`], with the account key the application hands over
+/// when the user keeps the application's account (linking with a code).
+/// Only to a container: the key is sealed with its token.
+pub fn push_account_with(
+    account: &veldra_core::web_account::WebAccount,
+    owner: Option<&serde_json::Value>,
+) -> Result<(), String> {
+    let mut value = serde_json::to_value(account).map_err(|e| e.to_string())?;
+    if let Some(owner) = owner.filter(|o| o.is_object()) {
+        if container().is_none() {
+            return Err("Seul un serveur relié par un code reçoit la clé du compte.".into());
+        }
+        value["owner"] = owner.clone();
+    }
+    let json = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
     if let Some(config) = container() {
         let value =
             veldra_core::server_key::seal_bytes_for_transport(&json, &super::token(&config)?)
@@ -348,6 +365,16 @@ pub fn push_account(account: &veldra_core::web_account::WebAccount) -> Result<()
     }
     let (_, out) = once(&relay("compte"), Some(&json))?;
     check(&out)
+}
+
+/// The server's own account (key and web sign-in check), for an
+/// application that takes it when linking. Container only.
+pub fn server_account() -> Result<serde_json::Value, String> {
+    let config = container().ok_or("Seul un serveur relié par un code a un compte à lui.")?;
+    let sealed = super::direct::call(ssh::runtime(), &config, "GET", "compte-serveur", None)?;
+    let raw = veldra_core::server_key::open_bytes_from_transport(&sealed, &super::token(&config)?)
+        .map_err(|e| e.to_string())?;
+    serde_json::from_slice(&raw).map_err(|_| "Réponse illisible du serveur.".into())
 }
 
 /// Turns the server's web page on or off, with its access ("public",

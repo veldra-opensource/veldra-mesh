@@ -126,7 +126,7 @@ export function initServer() {
     const bareNote = el('p', { class: 'srv-card__lead' });
     const bare = el('section', { class: 'srv-card srv-card--note', hidden: true }, bareNote);
 
-    const logText = el('pre', { class: 'srv-journal' });
+    const logText = el('pre', { class: 'srv-journal', dataset: { moving: '' } });
     const logButton = el('button', { class: 'btn btn--ghost btn--sm', type: 'button' }, icon('refresh', 'icon--sm'), el('span', { text: t('srv.refresh') }));
     logButton.addEventListener('click', loadLog);
 
