@@ -11,6 +11,10 @@ On release, that block becomes the version heading.
 - 🇫🇷 Demandes : un « Je l'ai » donné par erreur (mauvais film) s'annule avec le bouton « Annuler « Je l'ai » » de la demande ; le partage n'est plus relié à l'œuvre. La fenêtre « Je l'ai » rappelle que le film doit d'abord être dans « Mes partages » (#226).
 - 🇬🇧 Requests: an "I have it" given by mistake (wrong film) is undone with the request's "Cancel I have it" button; the share is no longer linked to the work. The "I have it" window reminds that the film must first be in "My shares" (#226).
 
+### Corrections · Fixes
+- 🇫🇷 Catalogue : une fiche dont la dernière vérification trouve 0 source n'est plus affichée, même si elle a été vue en ligne il y a quelques minutes ou si un autre Veldra la dit en ligne ; elle est revérifiée une heure plus tard et revient dès qu'une source réapparaît.
+- 🇬🇧 Catalogue: a listing whose last check finds 0 sources is no longer shown, even if it was seen online a few minutes ago or another Veldra says it is online; it is checked again an hour later and comes back as soon as a source reappears.
+
 ## v0.3.17 · 2026-12-14
 
 ### Corrections · Fixes
