@@ -35,7 +35,11 @@ impl Catalogue {
         if words.is_empty() {
             return Ok(Vec::new());
         }
-        let mut filters = vec!["f.added_at > ?".to_owned()];
+        // Never an alert for a listing masked by removal votes.
+        let mut filters = vec![
+            "f.added_at > ?".to_owned(),
+            "f.id NOT IN (SELECT id FROM fiches_removed)".to_owned(),
+        ];
         let mut args: Vec<Value> = vec![(since as i64).into()];
         for w in words.iter().take(8) {
             filters.push("f.title LIKE ? ESCAPE '\\'".into());

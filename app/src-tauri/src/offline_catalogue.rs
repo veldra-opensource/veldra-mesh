@@ -56,6 +56,20 @@ pub fn search(q: &Value) -> Result<Value, String> {
     // `veldra_core::catalogue_sql`). Slower, but the numbers are the
     // same as with the service.
     filters.push(catalogue_sql::HIDE_DEAD.into());
+    // Masked by removal votes, unless searched by exact name. The table
+    // comes with the service of the same version: skipped if absent.
+    let has_removed: bool = db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'fiches_removed')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    if has_removed {
+        filters.push(catalogue_sql::HIDE_REMOVED.into());
+        let exact = catalogue_sql::exact_query(&text("query"));
+        args.extend([exact.clone().into(), exact.into()]);
+    }
     filters.push(catalogue_sql::hide_lesser());
     args.push(catalogue_sql::DOUBTFUL.into());
     if let Some(max) = catalogue_sql::hide_threshold(&settings.hide_publishers) {

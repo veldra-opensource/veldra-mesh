@@ -27,6 +27,7 @@ pub mod health;
 #[cfg(test)]
 mod load;
 pub mod masked;
+pub mod removals;
 pub mod reputation;
 mod reserved;
 pub mod reviews;
@@ -147,6 +148,10 @@ pub struct ListingSummary {
     /// Same file published several times: number of copies (see `copies`).
     #[serde(skip_serializing_if = "one")]
     pub copies: u32,
+    /// Masked by removal votes, shown because its exact name was searched
+    /// (see `removals`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
 }
 
 fn one(n: &u32) -> bool {
@@ -384,6 +389,7 @@ impl Catalogue {
         };
         catalogue.init_complements()?;
         catalogue.init_reviews()?;
+        catalogue.init_removals()?;
         catalogue.init_works()?;
         catalogue.init_hashes()?;
         catalogue.init_health()?;
@@ -393,6 +399,8 @@ impl Catalogue {
         catalogue.init_reputation()?;
         // Reputation of sharers from the kept reviews (see `reputation`).
         catalogue.refresh_reputation(crate::import::text::now())?;
+        // Listings masked by removal votes (see `removals`).
+        catalogue.refresh_removed(crate::import::text::now())?;
         if version < 3 {
             catalogue.index_all_genres()?;
             catalogue.db.execute_batch("PRAGMA user_version = 3;")?;
@@ -981,6 +989,7 @@ impl Catalogue {
         if n > 0 {
             self.drop_orphan_complements()?;
             self.drop_orphan_reviews()?;
+            self.drop_orphan_removals()?;
         }
         Ok(n)
     }
@@ -1062,7 +1071,17 @@ impl Catalogue {
         let mut filters: Vec<String> = Vec::new();
         let mut args: Vec<rusqlite::types::Value> = Vec::new();
 
-        let fts = fts_query(&q.query);
+        // A torrent fingerprint (or a magnet link) finds its listings directly.
+        let hash = veldra_core::catalogue_sql::query_hash(&q.query);
+        let fts = if hash.is_some() {
+            None
+        } else {
+            fts_query(&q.query)
+        };
+        if let Some(hash) = &hash {
+            filters.push("f.id IN (SELECT id FROM fiche_hashes WHERE hash = ?)".into());
+            args.push(hash.clone().into());
+        }
         if let Some(fts) = &fts {
             filters.push("f.id IN (SELECT id FROM fiches_fts WHERE fiches_fts MATCH ?)".into());
             args.push(fts.clone().into());
@@ -1083,6 +1102,10 @@ impl Catalogue {
         }
         // Dead torrents (see `health`): hidden until seen again.
         filters.push(veldra_core::catalogue_sql::HIDE_DEAD.into());
+        // Masked by removal votes, unless searched by exact name (see `removals`).
+        filters.push(veldra_core::catalogue_sql::HIDE_REMOVED.into());
+        let exact = veldra_core::catalogue_sql::exact_query(&q.query);
+        args.extend([exact.clone().into(), exact.into()]);
         // Same file published several times: a single card (see `copies`).
         filters.push(copies::hide_lesser_sql());
         args.push(copies::doubtful_arg());
@@ -1276,7 +1299,8 @@ impl Catalogue {
                     {rating},
                     (SELECT printf('%.4f|%.4f', score, weight) FROM publisher_reputation p
                      WHERE p.publisher = f.publisher),
-                    {copies}
+                    {copies},
+                    EXISTS (SELECT 1 FROM fiches_removed x WHERE x.id = f.id)
              FROM fiches f
              WHERE f.rowid IN (SELECT f.rowid FROM fiches f {full_where}
                                ORDER BY {order} LIMIT {limit} OFFSET {offset})
@@ -1300,6 +1324,7 @@ impl Catalogue {
                 let rating = reviews::parse_rating(r.get(12)?);
                 let reputation: Option<String> = r.get(13)?;
                 let copies: u32 = r.get(14)?;
+                let removed: bool = r.get(15)?;
                 let origin: String = r.get(9)?;
                 Ok(ListingSummary {
                     id: r.get(0)?,
@@ -1321,6 +1346,7 @@ impl Catalogue {
                         .unwrap_or_default(),
                     rating,
                     copies,
+                    removed,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1589,6 +1615,7 @@ impl Catalogue {
         if removed > 0 {
             self.drop_orphan_complements()?;
             self.drop_orphan_reviews()?;
+            self.drop_orphan_removals()?;
             self.db.execute_batch("VACUUM;")?;
         }
         Ok(removed)
