@@ -18,6 +18,8 @@ pub mod show;
 pub mod stats;
 mod tmdb_extra;
 pub mod wishes;
+#[cfg(test)]
+mod abuse_tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};

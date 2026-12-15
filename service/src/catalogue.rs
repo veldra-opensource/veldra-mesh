@@ -20,6 +20,8 @@ pub mod copies;
 mod enrich;
 mod filters;
 #[cfg(test)]
+mod abuse_tests;
+#[cfg(test)]
 mod filters_bench;
 mod fts;
 pub mod hashes;

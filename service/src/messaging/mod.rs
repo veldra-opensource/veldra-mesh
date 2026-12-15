@@ -21,6 +21,8 @@
 //! See `public` (routes between services), `relay` (sends and polls) and
 //! `local` (app API).
 
+#[cfg(test)]
+mod abuse_tests;
 mod directory;
 pub mod listings;
 pub mod local;
