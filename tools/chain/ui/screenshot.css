@@ -3,4 +3,5 @@
 [data-toasts],
 [data-import-status],
 [data-scan-wrap],
+[data-cat-welcome-sync],
 .scan-card__error { display: none !important; }
