@@ -35,18 +35,22 @@ const PER_AUTHOR: i64 = 2000;
 /// Different authors kept per torrent.
 const PER_TARGET: i64 = 300;
 const DAY: i64 = 24 * 3600;
-/// Different people needed, and the weight they must reach together.
+/// Different people needed, the weight they must reach together, and how
+/// many of them must be trusted (me, or a key both stamped and old).
 pub const MIN_VOTERS: u32 = 3;
 const MIN_WEIGHT: f64 = 3.0;
+const MIN_TRUSTED: u32 = 2;
 /// Weight of each kind of voter, and the total weight of a kind at most.
-const W_FULL: f64 = 1.0;
-const W_AGED: f64 = 0.5;
+/// Without trusted voices the caps keep the total under `MIN_WEIGHT`: a
+/// batch of freshly stamped keys alone can never mask a listing.
+const W_TRUSTED: f64 = 1.0;
+const W_KNOWN: f64 = 0.5;
 const W_NEW: f64 = 0.25;
-const CAP_AGED: f64 = 2.0;
-const CAP_NEW: f64 = 1.0;
-/// A key is "old" after two weeks and three reviews or votes received.
-const AGED_AFTER: i64 = 14 * 24 * 3600;
-const AGED_ENTRIES: i64 = 3;
+const CAP_KNOWN: f64 = 1.0;
+const CAP_NEW: f64 = 0.5;
+/// A key is "old" after a month and five reviews or votes received.
+const AGED_AFTER: i64 = 30 * 24 * 3600;
+const AGED_ENTRIES: i64 = 5;
 
 /// The removal votes of a listing, for its page.
 #[derive(Debug, Serialize, PartialEq)]
@@ -69,8 +73,10 @@ pub struct RemovalBoard {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
-    Full,
-    Aged,
+    /// Written here, or a key both stamped and old.
+    Trusted,
+    /// Stamped or old, not both.
+    Known,
     New,
 }
 
@@ -216,15 +222,14 @@ impl Catalogue {
             .collect())
     }
 
-    /// Kind of voter of `author`: written here or stamped key, old key, new key.
+    /// Kind of voter of `author`. A proof-of-work stamp alone is cheap to
+    /// mint for a few keys, so it needs a history to make a trusted voice.
     fn voter_kind(&self, author: &str, mine: bool, now: u64) -> rusqlite::Result<Kind> {
         if mine {
-            return Ok(Kind::Full);
+            return Ok(Kind::Trusted);
         }
         let bits = self.key_work(author)?.map_or(0, |(_, b)| b);
-        if crate::quotas::stamped(bits) {
-            return Ok(Kind::Full);
-        }
+        let stamped = crate::quotas::stamped(bits);
         let (first, count): (Option<i64>, i64) = self.db.query_row(
             "SELECT MIN(at), COUNT(*) FROM (
                  SELECT received_at AS at FROM reviews WHERE author = ?1
@@ -233,7 +238,11 @@ impl Catalogue {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let aged = first.is_some_and(|f| f <= now as i64 - AGED_AFTER) && count >= AGED_ENTRIES;
-        Ok(if aged { Kind::Aged } else { Kind::New })
+        Ok(match (stamped, aged) {
+            (true, true) => Kind::Trusted,
+            (false, false) => Kind::New,
+            _ => Kind::Known,
+        })
     }
 
     /// Votes that count on `target`: (author, reason, written here), the
@@ -251,26 +260,35 @@ impl Catalogue {
             .collect())
     }
 
-    /// Weight of the voters, each kind held to its cap.
-    fn weight(&self, votes: &[(String, String, bool)], now: u64) -> rusqlite::Result<f64> {
+    /// Whether the voters mask the listing: enough people, enough weight
+    /// (each kind held to its cap) and enough trusted voices.
+    fn masks(&self, votes: &[(String, String, bool)], now: u64) -> rusqlite::Result<bool> {
+        if (votes.len() as u32) < MIN_VOTERS {
+            return Ok(false);
+        }
         let mut sums: HashMap<Kind, f64> = HashMap::new();
+        let mut trusted = 0;
         for (author, _, mine) in votes {
             let kind = self.voter_kind(author, *mine, now)?;
             let w = match kind {
-                Kind::Full => W_FULL,
-                Kind::Aged => W_AGED,
+                Kind::Trusted => {
+                    trusted += 1;
+                    W_TRUSTED
+                }
+                Kind::Known => W_KNOWN,
                 Kind::New => W_NEW,
             };
             *sums.entry(kind).or_default() += w;
         }
-        Ok(sums
+        let weight: f64 = sums
             .into_iter()
             .map(|(kind, w)| match kind {
-                Kind::Full => w,
-                Kind::Aged => w.min(CAP_AGED),
+                Kind::Trusted => w,
+                Kind::Known => w.min(CAP_KNOWN),
                 Kind::New => w.min(CAP_NEW),
             })
-            .sum())
+            .sum();
+        Ok(trusted >= MIN_TRUSTED && weight >= MIN_WEIGHT)
     }
 
     /// Recomputes the masked listings. Only reads the targets that received
@@ -287,7 +305,7 @@ impl Catalogue {
         let mut removed: Vec<(String, u32)> = Vec::new();
         for target in targets {
             let votes = self.counted_votes(&target)?;
-            if votes.len() as u32 >= MIN_VOTERS && self.weight(&votes, now)? >= MIN_WEIGHT {
+            if self.masks(&votes, now)? {
                 removed.push((target, votes.len() as u32));
             }
         }
@@ -412,7 +430,19 @@ mod tests {
             .unwrap()
     }
 
-    /// A key that paid its proof-of-work stamp: one full voice.
+    /// A key that has a month-old history of five reviews.
+    fn aged(c: &Catalogue, key: &Identity) {
+        for i in 0..5 {
+            c.db.execute(
+                "INSERT INTO reviews (target, author, written_at, rating, received_at, json)
+                 VALUES (?1, ?2, 1, 5, 0, '{}')",
+                params![format!("{i:0>32}"), key.public_key_hex()],
+            )
+            .unwrap();
+        }
+    }
+
+    /// A key that paid its proof-of-work stamp.
     fn stamped(c: &Catalogue, key: &Identity) {
         c.db.execute(
             "INSERT OR REPLACE INTO key_work (publisher, nonce, bits) VALUES (?1, 0, 24)",
@@ -458,7 +488,8 @@ mod tests {
         assert!(!board.removed && board.can_vote);
         assert!(shown(&c, &id, ""));
 
-        // Me and two stamped keys: the listing is masked.
+        // Me and two freshly stamped keys: a stamp is cheap to mint, so
+        // they are not trusted voices and the listing stays.
         let me = &keys[4];
         assert_eq!(
             c.insert_removal(&vote(&target, me, "malware", 2), now, true),
@@ -470,6 +501,11 @@ mod tests {
             c.insert_removal(&vote(&target, k, "fake", 3), now, false)
                 .unwrap();
         }
+        c.refresh_removed(now).unwrap();
+        assert!(!c.removals_of(&id, "").unwrap().removed);
+        // The same keys with a month of history: trusted, masked.
+        aged(&c, &keys[5]);
+        aged(&c, &keys[6]);
         assert!(c.refresh_removed(now).unwrap() >= 1);
         let board = c.removals_of(&id, &me.public_key_hex()).unwrap();
         assert!(board.removed);
@@ -535,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn old_keys_weigh_half_and_are_capped() {
+    fn stamped_or_old_keys_alone_never_mask() {
         let c = Catalogue::in_memory().unwrap();
         testdata::seed(&c).unwrap();
         c.db.execute_batch("UPDATE fiches SET origin = 'archive'")
@@ -545,32 +581,35 @@ mod tests {
                 .unwrap();
         let target = c.review_target(&id).unwrap().unwrap();
         let now = 100_000_000;
-        // Six old keys (votes received a month ago): 6 × 0.5 = 3, capped at 2.
-        for _ in 0..6 {
+        let cast = |k: &Identity| {
+            c.insert_removal(&vote(&target, k, "spam", 1), now, false)
+                .unwrap();
+        };
+        // Ten stamped keys and ten old keys: many voices, capped at 1 together.
+        for i in 0..20 {
             let k = Identity::generate();
-            c.insert_removal(&vote(&target, &k, "spam", 1), now, false)
-                .unwrap();
-            for i in 0..2 {
-                c.db.execute(
-                    "INSERT INTO removal_votes (target, author, written_at, reason, received_at, json)
-                     VALUES (?1, ?2, 1, 'spam', 0, '{}')",
-                    params![format!("{i:0>32}"), k.public_key_hex()],
-                )
-                .unwrap();
+            if i % 2 == 0 {
+                stamped(&c, &k);
+            } else {
+                aged(&c, &k);
             }
-            c.db.execute(
-                "UPDATE removal_votes SET received_at = 0 WHERE author = ?1",
-                [k.public_key_hex()],
-            )
-            .unwrap();
+            cast(&k);
         }
         c.refresh_removed(now).unwrap();
+        assert_eq!(c.removals_of(&id, "").unwrap().voters, 20);
         assert!(!c.removals_of(&id, "").unwrap().removed);
-        // One more full voice: 2 + 1 = 3, masked.
-        let k = Identity::generate();
-        stamped(&c, &k);
-        c.insert_removal(&vote(&target, &k, "spam", 1), now, false)
-            .unwrap();
+        // One trusted voice (stamped and old): 1 + 1 = 2, still shown.
+        let trusted = || {
+            let k = Identity::generate();
+            stamped(&c, &k);
+            aged(&c, &k);
+            k
+        };
+        cast(&trusted());
+        c.refresh_removed(now).unwrap();
+        assert!(!c.removals_of(&id, "").unwrap().removed);
+        // A second trusted voice: 1 + 2 = 3 with two trusted, masked.
+        cast(&trusted());
         c.refresh_removed(now).unwrap();
         assert!(c.removals_of(&id, "").unwrap().removed);
     }

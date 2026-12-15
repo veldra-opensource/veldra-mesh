@@ -307,10 +307,12 @@ Removal votes (`crates/veldra-core/src/removal.rs`, `service/src/catalogue/remov
 the most recent wins, and a vote without a reason is a withdrawal. Votes pass from peer to peer
 like reviews (`GET /v1/signalements?apres=<line>`, fetched after the reviews). Each Veldra counts
 them itself (`refresh_removed`, after each sync and each local vote): a listing is masked once
-at least 3 different people voted **and** their weight reaches 3. The sharers of the listing
-never count. A vote written here, or by a key with a proof-of-work stamp, weighs 1; an old key
-(two weeks and three reviews or votes) 0.5, at most 2 together; a new key 0.25, at most 1
-together. Same limits as reviews (signature, known target, no vote on one's own shares, future
+at least 3 different people voted, at least 2 of them are trusted, **and** their weight
+reaches 3. The sharers of the listing never count. A trusted voice weighs 1: a vote written
+here, or a key that has both a proof-of-work stamp and a history (a month and five reviews or
+votes received). A stamp alone is cheap to mint for a few keys, so a key that is stamped or old
+but not both weighs 0.5, at most 1 together; a new key 0.25, at most 0.5 together. Without
+trusted voices the total stays under 3, so a batch of fresh keys can never mask a listing. Same limits as reviews (signature, known target, no vote on one's own shares, future
 dates refused, 30 new votes per author per day, 2000 in total, 300 authors per torrent, masked
 sharers dropped). Masked listings go to `fiches_removed` with their exact name key and hash;
 `catalogue_sql::HIDE_REMOVED` drops them from the catalogue search (and so the home page and
