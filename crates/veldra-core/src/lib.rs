@@ -29,6 +29,7 @@ pub mod pseudo;
 pub mod registry;
 pub mod relay_settings;
 pub mod release;
+pub mod removal;
 pub mod review;
 pub mod seal;
 pub mod secrets;
