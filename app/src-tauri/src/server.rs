@@ -370,6 +370,113 @@ pub async fn server_key_restore(
         .map(Some)
 }
 
+/// Links a server set up on its web page, with the 6-digit code shown there
+/// (Settings › Server › Add › "I have a code"). The reply says which account
+/// the server has (`mode` "autonome": the user chooses which one to keep).
+#[tauri::command]
+pub async fn server_link(host: String, code: String) -> CommandResult<Value> {
+    remote("POST", "relier", Some(json!({ "host": host, "code": code }))).await
+}
+
+/// After linking: the user keeps this application's account. The server
+/// receives the web sign-in account and the account key, so its web page
+/// writes (chat, messages) under the same name.
+#[tauri::command]
+pub async fn server_link_keep_app(
+    password: String,
+    state: State<'_, AppState>,
+) -> CommandResult<Value> {
+    let (key, pseudo, fingerprint, secret) = {
+        let guard = state.session.lock().map_err(|_| LOCKED)?;
+        let s = guard.as_ref().ok_or("Vous n'êtes pas connecté.")?;
+        (
+            s.identity.public_key_hex(),
+            s.pseudo.clone(),
+            s.identity.fingerprint(),
+            hex::encode(s.identity.secret_bytes()),
+        )
+    };
+    let store = Arc::clone(&state.store);
+    let checked = password.clone();
+    let mine = fingerprint.clone();
+    let created_at = blocking(move || {
+        store.export(&key, &checked).map_err(message)?;
+        Ok(store
+            .list()
+            .ok()
+            .and_then(|l| l.into_iter().find(|p| p.fingerprint == mine))
+            .map_or(0, |p| p.created_at))
+    })
+    .await?;
+    let account = blocking(move || {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        Ok(WebAccount::new(&pseudo, &fingerprint, &password, now))
+    })
+    .await?;
+    let owner_pseudo = account.pseudo.clone();
+    let body = json!({
+        "account": account,
+        "owner": { "pseudo": owner_pseudo, "secret": secret, "created_at": created_at },
+    });
+    remote("PUT", "compte-relie", Some(body)).await
+}
+
+/// After linking: the user keeps the server's account. Its key becomes an
+/// account of this application (same password as on the server's page),
+/// which is opened right away.
+#[tauri::command]
+pub async fn server_link_keep_server(
+    password: String,
+    state: State<'_, AppState>,
+) -> CommandResult<crate::commands::SessionInfo> {
+    let remote_account = service_timeout(
+        "GET",
+        "/v1/serveur/compte-serveur".into(),
+        None,
+        REMOTE_TIMEOUT,
+    )
+    .await?;
+    let store = Arc::clone(&state.store);
+    let typed = password.clone();
+    let session = blocking(move || {
+        let web = &remote_account["web"];
+        let salt = web["salt"].as_str().and_then(|s| hex::decode(s).ok());
+        let iterations = web["iterations"].as_u64().unwrap_or(0) as u32;
+        let check = web["check"].as_str().unwrap_or_default();
+        let matches = salt.is_some_and(|salt| {
+            let key = web_account::pbkdf2(password.as_bytes(), &salt, iterations);
+            web_account::proof(&key, "veldra-verification") == check
+        });
+        if !matches {
+            return Err("Mot de passe du compte du serveur incorrect.".to_owned());
+        }
+        let pseudo = remote_account["pseudo"].as_str().unwrap_or_default().to_owned();
+        let bytes: [u8; 32] = remote_account["secret"]
+            .as_str()
+            .and_then(|s| hex::decode(s).ok())
+            .and_then(|b| b.try_into().ok())
+            .ok_or("Clé du compte illisible.")?;
+        let identity = veldra_core::Identity::from_secret(&bytes);
+        let created_at = remote_account["created_at"].as_u64().unwrap_or(0);
+        let exported = veldra_core::account::ExportedProfile::from_identity(
+            &pseudo,
+            &identity,
+            &password,
+            created_at,
+            Default::default(),
+        )
+        .map_err(message)?;
+        store.import(&exported).map_err(message)?;
+        store.login(&pseudo, &password).map_err(message)
+    })
+    .await?;
+    let info = crate::commands::open_session(&state, session, false).await?;
+    sync_web_account(info.pseudo.clone(), info.fingerprint.clone(), typed);
+    Ok(info)
+}
+
 async fn remote(method: &'static str, route: &str, body: Option<Value>) -> CommandResult<Value> {
     service_timeout(method, format!("/v1/serveur/{route}"), body, REMOTE_TIMEOUT).await
 }

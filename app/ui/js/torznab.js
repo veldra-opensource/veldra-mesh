@@ -25,9 +25,9 @@ export function initTorznab() {
     if (!section) return;
     let state = null;
 
-    const url = el('code', { class: 'code break' });
+    const url = el('code', { class: 'code break', dataset: { moving: '' } });
     const path = el('code', { class: 'code' });
-    const key = el('code', { class: 'code break' });
+    const key = el('code', { class: 'code break', dataset: { moving: '' } });
     const lanUrls = el('dd');
     const lanRow = [el('dt', { text: t('tz.lanUrl') }), lanUrls];
     const renew = el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: t('tz.renew') });
@@ -81,7 +81,7 @@ export function initTorznab() {
         // Other addresses: the other cards (Tailscale, Docker) and 127.0.0.1
         // for a Prowlarr installed directly on this PC.
         const others = state.lan_open ? [...urls.slice(1), state.local_url].filter(Boolean) : [];
-        lanUrls.replaceChildren(...others.flatMap((u, i) => [i ? el('br') : '', el('code', { class: 'code', text: u })]));
+        lanUrls.replaceChildren(...others.flatMap((u, i) => [i ? el('br') : '', el('code', { class: 'code', text: u, dataset: { moving: '' } })]));
         lanRow.forEach((n) => { n.hidden = !others.length; });
         lanClosed.hidden = state.lan_open || !urls.length;
         lanClosed.textContent = urls.length ? t('tz.lanClosed', { url: urls[0] }) : '';

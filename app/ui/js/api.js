@@ -9,8 +9,11 @@ const tauri = window.__TAURI__?.core;
 let backend = tauri ? { call: (cmd, args) => tauri.invoke(cmd, args) } : null;
 /** Web page of a Docker or NAS server (marked by the server). */
 export const WEB = !tauri && document.documentElement.dataset.web === '1';
-/** Settings sections that only concern the PC: hidden on the web page. */
-export const WEB_HIDDEN_SETTINGS = WEB ? ['s-compte', 's-serveur', 's-vpn', 's-cles', 's-protection'] : [];
+/**
+ * Settings sections that only concern the PC: hidden on the web page
+ * ("Server" is replaced there by "This server").
+ */
+export const WEB_HIDDEN_SETTINGS = WEB ? ['s-serveur', 's-vpn'] : ['s-ce-serveur'];
 
 async function getBackend() {
     if (!backend && WEB) {
@@ -22,6 +25,11 @@ async function getBackend() {
         backend = previewBackend;
     }
     return backend;
+}
+
+/** Server web page: where the Shop plugin files are served (null in the app). */
+export function webPluginBase() {
+    return WEB && backend?.pluginBase ? backend.pluginBase() : null;
 }
 
 /** Client response when the service does not answer (it is then restarted). */
@@ -205,6 +213,16 @@ export const api = {
     serverKeyInfo: () => call('server_key_info'),
     serverKeySave: (password) => call('server_key_save', { password }),
     serverKeyRestore: (password, copy) => call('server_key_restore', { password, copy }),
+    serverLink: (host, code) => call('server_link', { host, code }),
+    serverLinkKeepApp: (password) => call('server_link_keep_app', { password }),
+    serverLinkKeepServer: (password) => call('server_link_keep_server', { password }),
+    thisServerAlerts: () => call('this_server_alerts'),
+    thisServerAlertsSave: (alerts) => call('this_server_alerts_save', { alerts }),
+    thisServerAlertsTest: () => call('this_server_alerts_test'),
+    thisServerAccount: () => call('this_server_account'),
+    thisServerCode: () => call('this_server_code'),
+    aboutInfo: () => call('about_info'),
+    openProjectLink: (url) => call('open_project_link', { url }),
     vpnStatus: () => call('vpn_status'),
     vpnWireguardImport: (path) => call('vpn_wireguard_import', { path }),
     vpnWireguardRemove: (name) => call('vpn_wireguard_remove', { name }),

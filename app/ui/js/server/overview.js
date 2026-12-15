@@ -69,18 +69,20 @@ export function relayOverview({ onTab }) {
         const memLimit = c.ressources?.memoire_mo ? c.ressources.memoire_mo * 1024 * 1024 : 0;
         const rss = st?.memory_bytes ?? 0;
         const cacheBytes = (c.cache_limit_mb ?? 0) * 1024 * 1024;
+        // Memory and disk change all the time: the visual test hides them.
+        const moving = (node) => { node.dataset.moving = ''; return node; };
         tiles.replaceChildren(
             tile('network', t('srv.peers'), st ? formatCount(st.peers) : '—', st ? t('srv.nodesValue', { n: formatCount(st.dht_nodes) }) : t('srv.inactive')),
             tile('layers', t('srv.listings'), formatCount(state.fiches ?? 0), t('srv.listingsPeers', { n: formatCount(state.fiches_pairs ?? 0) })),
             tile('globe', t('srv.reachable'),
                 st ? el('span', { class: st.firewalled ? 'is-warn' : 'is-ok', text: t(st.firewalled ? 'srv.reachNoShort' : 'srv.yes') }) : '—',
                 st ? (st.firewalled ? t('srv.reachNoHelp') : t('srv.reachYesHelp', { ports: `${c.fiche_port}–${c.dht_port}` })) : ''),
-            tile('gauge', t('srv.res.memoryRow'),
+            moving(tile('gauge', t('srv.res.memoryRow'),
                 [formatBytes(rss), memLimit ? el('small', { text: ` / ${formatBytes(memLimit)}` }) : ''],
-                memLimit ? '' : t('srv.noLimit'), memLimit ? rss / memLimit : undefined),
-            tile('folder', t('srv.disk'),
+                memLimit ? '' : t('srv.noLimit'), memLimit ? rss / memLimit : undefined)),
+            moving(tile('folder', t('srv.disk'),
                 [formatBytes(state.data_bytes ?? 0), cacheBytes ? el('small', { text: ` / ${formatBytes(cacheBytes)}` }) : ''],
-                t('srv.diskFree', { free: formatBytes(state.disk_free ?? 0) }), cacheBytes ? (state.data_bytes ?? 0) / cacheBytes : undefined));
+                t('srv.diskFree', { free: formatBytes(state.disk_free ?? 0) }), cacheBytes ? (state.data_bytes ?? 0) / cacheBytes : undefined)));
 
         if (reload || prefs === null) await loadExtras();
         const docker = conn?.kind === 'direct';
@@ -101,8 +103,8 @@ export function relayOverview({ onTab }) {
         // Alerts.
         const on = prefs ? ['hors_ligne', 'disque', 'maj'].filter((k) => prefs[k] !== false).length : null;
         items.push(item('bell', on ? 'orange' : 'muted', on === null ? t('srv.alert.title') : t('srv.sum.alerts', { n: on }), t('srv.sum.alertsHelp'), 'securite'));
-        // Server key.
-        items.push(keyInfo?.copie
+        // Server key (none to back up from its own web page).
+        if (!keyInfo?.web) items.push(keyInfo?.copie
             ? item('key', 'blue', t('srv.sum.keyOk'), keyInfo.fingerprint || '', 'securite')
             : item('key', 'warn', t('srv.sum.keyNo'), t('srv.sum.keyNoHelp'), 'securite'));
         // Torznab.

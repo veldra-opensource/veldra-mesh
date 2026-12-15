@@ -163,6 +163,7 @@ File names are in French: *installateur* = installer, *32bits* = 32-bit.
 | Any Linux distribution | `…-x86_64.AppImage`, or `…-linux-x86_64.tar.gz` then `./installer.sh` (automatic updates) |
 | **macOS 11+**, Apple Silicon (M1…M4) · Intel | `…-macOS-AppleSilicon.dmg` · `…-macOS-Intel.dmg` |
 | **NAS / server** (Synology, QNAP, Unraid…) | Docker image `ghcr.io/veldra-opensource/veldra-mesh`, see [docs/DOCKER.md](docs/DOCKER.md#english) |
+| **Linux server without Docker** | `curl -fsSL https://raw.githubusercontent.com/veldra-opensource/veldra-mesh/main/tools/linux/install-server.sh \| sudo sh` (signed release, systemd service, web page on port 47821), see [docs/DOCKER.md](docs/DOCKER.md#linux-without-docker) |
 
 <details>
 <summary><b>Windows says "Windows protected your PC"</b></summary>

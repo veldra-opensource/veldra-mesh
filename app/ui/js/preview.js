@@ -721,6 +721,8 @@ const commands = {
         };
     },
     update_status: () => ({ ...maj, app_build: 1764868800 }),
+    about_info: () => ({ version: '0.1.0', server_version: '', build: 1764868800, commit: 'abc1234', platform: 'windows-x86_64', os: 'windows', arch: 'x86_64', portable: false }),
+    open_project_link: ({ url }) => { window.open(url, '_blank', 'noopener'); },
     update_check: () => updateCheck(),
     update_set_source: ({ source }) => Object.assign(maj, {
         source,

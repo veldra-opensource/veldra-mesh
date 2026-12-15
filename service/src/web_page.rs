@@ -29,6 +29,10 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tiny_http::{Header, Method, Request, Response, Server};
 
+mod media;
+pub mod owner;
+mod setup;
+mod this_server;
 mod tls;
 use veldra_core::web_account::WebAccount;
 use veldra_core::{fsutil, local_api, paths};
@@ -188,6 +192,43 @@ pub fn set_account(account: &WebAccount) -> Result<(), String> {
     Ok(())
 }
 
+/// Account sent by an application (direct connection or SSH relay): the
+/// web sign-in account, and possibly the account key the application hands
+/// over (`owner`, the user keeps the application's account when linking).
+pub fn account_from_app(raw: &[u8]) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    struct Given {
+        pseudo: String,
+        secret: String,
+        #[serde(default)]
+        created_at: u64,
+    }
+    #[derive(serde::Deserialize)]
+    struct FromApp {
+        #[serde(flatten)]
+        account: WebAccount,
+        #[serde(default)]
+        owner: Option<Given>,
+    }
+    let sent: FromApp = serde_json::from_slice(raw).map_err(|_| "Compte illisible.".to_owned())?;
+    let given = match sent.owner {
+        Some(g) => {
+            let bytes: [u8; 32] = hex::decode(&g.secret)
+                .ok()
+                .and_then(|b| b.try_into().ok())
+                .ok_or("Clé du compte illisible.")?;
+            let identity = veldra_core::Identity::from_secret(&bytes);
+            if identity.fingerprint() != sent.account.fingerprint {
+                return Err("La clé ne correspond pas au compte.".into());
+            }
+            Some(owner::Owner::new(&g.pseudo, &identity, g.created_at, owner::Mode::Linked))
+        }
+        None => None,
+    };
+    owner::linked(&sent.account.fingerprint, given)?;
+    set_account(&sent.account)
+}
+
 // --- Sessions, challenges, failures ----------------------------------------
 
 fn sessions() -> &'static Mutex<HashMap<String, Instant>> {
@@ -265,6 +306,25 @@ fn record_fail(ip: IpAddr) {
     let entry = all.entry(ip).or_insert((0, Instant::now()));
     entry.0 += 1;
     entry.1 = Instant::now();
+}
+
+/// Key of a session's Shop plugin files (`/web/plugin/<key>/…`): their
+/// sandboxed iframe sends no cookie, so the address carries this key instead.
+/// Derived from the session, it ends with it and never shows the cookie.
+fn plugin_key(session: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(&Sha256::digest(format!("veldra-plugin:{session}"))[..16])
+}
+
+/// Is `key` the plugin key of a live session?
+fn plugin_key_ok(key: &str) -> bool {
+    if key.len() != 32 {
+        return false;
+    }
+    let mut all = sessions().lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    all.retain(|_, until| *until > now);
+    all.keys().any(|id| veldra_core::local_api::constant_time_eq(&plugin_key(id), key))
 }
 
 fn session_of(request: &Request) -> Option<String> {
@@ -409,7 +469,12 @@ fn handle(mut request: Request) {
         }
         let mut body = Vec::new();
         let _ = request.as_reader().take(MAX_BODY).read_to_end(&mut body);
-        let timeout = Duration::from_secs(if path.contains("/recherche") { 120 } else { 30 });
+        // A search waits for the peers; sending to a TV wakes it first.
+        let timeout = Duration::from_secs(if path.contains("/recherche") || path.starts_with("/v1/tele/envoyer") {
+            120
+        } else {
+            30
+        });
         return match local_api::request_with_timeout(
             method.as_str(),
             &url,
@@ -434,29 +499,75 @@ fn handle(mut request: Request) {
     static_file(request, &path);
 }
 
-fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
-    match (method, path) {
-        (Method::Get, "/web/etat") => {
-            let connected = session_of(&request).is_some();
-            let acc = account();
-            send_json(
-                request,
-                200,
-                &json!({
-                    "compte": acc.as_ref().map(WebAccount::public),
-                    "connecte": connected,
-                    "nom": server_name(),
-                    "acces": running().get().map(|a| a.name()),
-                }),
-                Vec::new(),
-            );
+/// Opens a session for this browser; returns its cookie.
+fn open_session(long: bool) -> Header {
+    let life = match (public(), long) {
+        (true, true) => SESSION_PUBLIC_LONG,
+        (true, false) => SESSION_PUBLIC,
+        (false, true) => SESSION_LONG,
+        (false, false) => SESSION,
+    };
+    let id = random_hex();
+    sessions()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id.clone(), Instant::now() + life);
+    let cookie = format!(
+        "{COOKIE}={id}; Path=/; HttpOnly; SameSite=Strict{}{}",
+        if public() { "; Secure" } else { "" },
+        if long {
+            format!("; Max-Age={}", life.as_secs())
+        } else {
+            String::new()
         }
-        (Method::Get, "/web/defi") => {
+    );
+    header("Set-Cookie", &cookie)
+}
+
+fn read_body(request: &mut Request, limit: u64) -> Vec<u8> {
+    let mut body = Vec::new();
+    let _ = request.as_reader().take(limit).read_to_end(&mut body);
+    body
+}
+
+/// What the page needs before signing in: account, mode, versions.
+fn page_state(session: Option<&str>) -> Value {
+    let acc = account();
+    let connected = session.is_some();
+    json!({
+        "plugins": session.map(plugin_key),
+        "compte": acc.as_ref().map(WebAccount::public),
+        "connecte": connected,
+        "nom": server_name(),
+        "acces": running().get().map(|a| a.name()),
+        "mode": owner::mode_name(),
+        "signe": owner::load().is_some(),
+        "cle": setup::seal_key().public_hex(),
+        "type": this_server::install_kind(),
+        "version": veldra_core::release::VERSION,
+        "server_version": veldra_core::release::SERVER_VERSION,
+        "build": veldra_core::release::current_build(),
+        "commit": veldra_core::release::COMMIT,
+        "platform": veldra_core::release::platform(),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "direct": crate::direct::listen::port().is_some(),
+    })
+}
+
+fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
+    let session = session_of(&request);
+    let connected = session.is_some();
+    let rest = path.trim_start_matches("/web/");
+    let (head, tail) = rest.split_once('/').unwrap_or((rest, ""));
+    match (method, head) {
+        (Method::Get, "etat") => send_json(request, 200, &page_state(session.as_deref()), Vec::new()),
+        (Method::Get, "defi") => {
             let Some(acc) = account() else {
                 return error(
                     request,
                     409,
-                    "Aucun compte reçu de l'application : ouvrez Veldra Mesh sur votre PC et connectez-vous une fois.",
+                    "Ce serveur n'a pas encore de compte : créez-le sur cette page.",
                 );
             };
             send_json(
@@ -466,18 +577,17 @@ fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
                 Vec::new(),
             );
         }
-        (Method::Post, "/web/connexion") => {
+        (Method::Post, "connexion") => {
             if locked_out(ip) {
                 return error(request, 429, "Trop d'essais : réessayez dans 10 minutes.");
             }
-            let mut body = Vec::new();
-            let _ = request.as_reader().take(4096).read_to_end(&mut body);
+            let body = read_body(&mut request, 4096);
             let value: Value = serde_json::from_slice(&body).unwrap_or_default();
             let challenge = value["challenge"].as_str().unwrap_or_default();
             let proof = value["proof"].as_str().unwrap_or_default();
             let pseudo = value["pseudo"].as_str().unwrap_or_default();
             let Some(acc) = account() else {
-                return error(request, 409, "Aucun compte reçu de l'application.");
+                return error(request, 409, "Ce serveur n'a pas encore de compte.");
             };
             let same_pseudo = pseudo.to_lowercase() == acc.pseudo.to_lowercase();
             if !take_challenge(challenge) || !same_pseudo || !acc.check(challenge, proof) {
@@ -488,35 +598,15 @@ fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(&ip);
-            let long = value["remember"].as_bool() == Some(true);
-            let life = match (public(), long) {
-                (true, true) => SESSION_PUBLIC_LONG,
-                (true, false) => SESSION_PUBLIC,
-                (false, true) => SESSION_LONG,
-                (false, false) => SESSION,
-            };
-            let id = random_hex();
-            sessions()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id.clone(), Instant::now() + life);
-            let cookie = format!(
-                "{COOKIE}={id}; Path=/; HttpOnly; SameSite=Strict{}{}",
-                if public() { "; Secure" } else { "" },
-                if long {
-                    format!("; Max-Age={}", life.as_secs())
-                } else {
-                    String::new()
-                }
-            );
+            let cookie = open_session(value["remember"].as_bool() == Some(true));
             send_json(
                 request,
                 200,
                 &json!({ "pseudo": acc.pseudo, "fingerprint": acc.fingerprint }),
-                vec![header("Set-Cookie", &cookie)],
+                vec![cookie],
             );
         }
-        (Method::Post, "/web/deconnexion") => {
+        (Method::Post, "deconnexion") => {
             if let Some(id) = session_of(&request) {
                 sessions()
                     .lock()
@@ -531,13 +621,149 @@ fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
                 vec![header("Set-Cookie", &cookie)],
             );
         }
+        // First start and linking hand out the server: only from the local
+        // network, under a local name (no DNS rebinding through a web page
+        // of another site).
+        (Method::Post, "setup" | "relier") if !local_caller(&request, ip) => error(
+            request,
+            403,
+            "Premier démarrage et liaison : seulement depuis le réseau local, par l'adresse du serveur.",
+        ),
+        // First start: no account yet (each route checks it).
+        (Method::Post, "setup") => {
+            if locked_out(ip) {
+                return error(request, 429, "Trop d'essais : réessayez dans 10 minutes.");
+            }
+            let limit = if tail == "restore" { (setup::MAX_BACKUP as u64) * 2 } else { 64 * 1024 };
+            let body: Value = serde_json::from_slice(&read_body(&mut request, limit)).unwrap_or_default();
+            match setup::first_start(tail, &body) {
+                Ok(out) => {
+                    let extra = if out.sign_in { vec![open_session(false)] } else { Vec::new() };
+                    send_json(request, 200, &out.value, extra);
+                }
+                Err((code, message)) => {
+                    if code == 401 {
+                        record_fail(ip);
+                    }
+                    error(request, code, &message)
+                }
+            }
+        }
+        // An application's PC links itself with the code shown on the page.
+        (Method::Post, "relier") => {
+            if locked_out(ip) {
+                return error(request, 429, "Trop d'essais : réessayez dans 10 minutes.");
+            }
+            let body: Value = serde_json::from_slice(&read_body(&mut request, 4096)).unwrap_or_default();
+            match setup::link(&body) {
+                Ok(value) => send_json(request, 200, &value, Vec::new()),
+                Err((code, message)) => {
+                    if code == 401 {
+                        record_fail(ip);
+                    }
+                    error(request, code, &message)
+                }
+            }
+        }
+        // Shop plugin files: their sandboxed iframe sends no cookie, the
+        // address carries the session's plugin key (media.rs).
+        (Method::Get, "plugin") => match tail.split_once('/') {
+            Some((key, file)) if plugin_key_ok(key) => media::plugin(request, key, file),
+            _ => error(request, 404, "Introuvable."),
+        },
+        _ if !connected => error(request, 401, "Session expirée : reconnectez-vous."),
+        (Method::Post, "compte") => {
+            if locked_out(ip) {
+                return error(request, 429, "Trop d'essais : réessayez dans 10 minutes.");
+            }
+            let body: Value = serde_json::from_slice(&read_body(&mut request, 64 * 1024)).unwrap_or_default();
+            match setup::account(tail, &body) {
+                Ok(out) => {
+                    let extra = if out.sign_in { vec![open_session(false)] } else { Vec::new() };
+                    send_json(request, 200, &out.value, extra);
+                }
+                Err((code, message)) => {
+                    if code == 401 {
+                        record_fail(ip);
+                    }
+                    error(request, code, &message)
+                }
+            }
+        }
+        // The built-in viewer and the shop's backgrounds (the app's own schemes).
+        (Method::Get, "media" | "boutique") => media::respond(request, rest),
+        (_, "me") => {
+            let url = request.url().to_owned();
+            let query = url.split_once('?').map_or("", |(_, q)| q).to_owned();
+            let body = read_body(&mut request, MAX_BODY);
+            let parts: Vec<&str> = tail.split('/').filter(|p| !p.is_empty()).collect();
+            match owner::route(method.as_str(), &parts, &query, &body) {
+                Ok(value) => send_json(request, 200, &value, Vec::new()),
+                Err((code, message)) => error(request, code, &message),
+            }
+        }
+        (_, "server") => {
+            let url = request.url().to_owned();
+            let query = url.split_once('?').map_or("", |(_, q)| q).to_owned();
+            let body = read_body(&mut request, MAX_BODY);
+            let parts: Vec<&str> = tail.split('/').filter(|p| !p.is_empty()).collect();
+            match this_server::route(method, &parts, &query, &body) {
+                Ok((value, restart)) => {
+                    send_json(request, 200, &value, Vec::new());
+                    if restart {
+                        crate::update::restart_in_place();
+                    }
+                }
+                Err((code, message)) => error(request, code, &message),
+            }
+        }
         _ => error(request, 404, "Route inconnue."),
     }
 }
 
+/// A caller on the local network that names the server by a local address
+/// or name. A page of another site that points its own name at this server
+/// (DNS rebinding) sends that name as `Host` and is refused.
+fn local_caller(request: &Request, ip: IpAddr) -> bool {
+    let host = request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Host"))
+        .map(|h| h.value.as_str().to_ascii_lowercase())
+        .unwrap_or_default();
+    crate::direct::local_address(ip) && local_host(&host)
+}
+
+/// `Host` value naming this server locally: an address, `localhost`, a name
+/// without a dot, a local suffix, or the server's own name.
+fn local_host(host: &str) -> bool {
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        rest.split(']').next().unwrap_or_default()
+    } else {
+        host.rsplit_once(':').map_or(host, |(h, _)| h)
+    };
+    if name.is_empty() {
+        return false;
+    }
+    name.parse::<IpAddr>().is_ok()
+        || name == "localhost"
+        || !name.contains('.')
+        || [".local", ".lan", ".home", ".internal", ".home.arpa", ".localhost", ".ts.net"]
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
+        || name.eq_ignore_ascii_case(&server_name())
+}
+
+/// Background work of the page on a relay: the server account's network
+/// presence and the server's own alerts.
+pub fn start_background() {
+    owner::start_keeper();
+    this_server::start_alerts();
+}
+
 /// Name of the server shown on the page (variable `VELDRA_NOM`, otherwise name of
 /// the machine).
-fn server_name() -> String {
+pub(crate) fn server_name() -> String {
     std::env::var("VELDRA_NOM")
         .ok()
         .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
@@ -560,6 +786,10 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
+const FAVICONS: &str = "    <link rel=\"icon\" href=\"/favicon.ico\" sizes=\"any\">\n    \
+    <link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"/icons/32x32.png\">\n    \
+    <link rel=\"apple-touch-icon\" href=\"/icons/apple-touch-icon.png\">\n</head>";
+
 fn static_file(request: Request, path: &str) {
     let rel = path.trim_start_matches('/');
     let rel = if rel.is_empty() { "index.html" } else { rel };
@@ -568,7 +798,10 @@ fn static_file(request: Request, path: &str) {
     };
     if rel == "index.html" {
         // Marks the page: the interface then goes through this server.
-        let html = String::from_utf8_lossy(data).replacen("<html", "<html data-web=\"1\"", 1);
+        let html = String::from_utf8_lossy(data)
+            .replacen("<html", "<html data-web=\"1\"", 1)
+            // The app's icon in the browser tab (embedded by build.rs).
+            .replacen("</head>", FAVICONS, 1);
         return send(
             request,
             200,
@@ -606,6 +839,9 @@ mod tests {
     fn embedded_interface() {
         assert!(interface::file("index.html").is_some_and(|f| f.starts_with(b"<!")));
         assert!(interface::file("js/app.js").is_some());
+        assert!(interface::file("favicon.ico").is_some());
+        assert!(interface::file("icons/apple-touch-icon.png").is_some_and(|f| f.starts_with(b"\x89PNG")));
+        assert_eq!(content_type("favicon.ico"), "image/x-icon");
         assert!(!interface::FILES
             .iter()
             .any(|(n, _, _)| n.starts_with("vendor/")));
@@ -672,6 +908,25 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 10, "stylesheets not embedded");
+    }
+
+    #[test]
+    fn plugin_keys() {
+        let key = plugin_key("abc");
+        assert_eq!(key.len(), 32);
+        assert_ne!(key, plugin_key("abd"));
+        assert!(!plugin_key_ok(&key));
+        assert!(!plugin_key_ok("short"));
+    }
+
+    #[test]
+    fn local_names_only() {
+        for host in ["192.168.1.30:47821", "[fd00::1]:47821", "localhost:47821", "nas", "nas.local:47821", "box.home.arpa"] {
+            assert!(local_host(host), "{host}");
+        }
+        for host in ["", "evil.example.com", "evil.example.com:47821", "192.168.1.30.evil.com"] {
+            assert!(!local_host(host), "{host}");
+        }
     }
 
     #[test]
