@@ -55,8 +55,8 @@ impl Trap {
 /// them is a disguise.
 const DECOYS: &[&str] = &[
     "mp4", "mkv", "avi", "mov", "wmv", "m4v", "mpg", "mpeg", "webm", "ts", "mp3", "flac", "wav",
-    "ogg", "m4a", "aac", "pdf", "epub", "mobi", "cbz", "cbr", "doc", "docx", "xls", "xlsx",
-    "txt", "rtf", "nfo", "srt", "jpg", "jpeg", "png", "gif", "bmp", "zip", "rar", "7z", "iso",
+    "ogg", "m4a", "aac", "pdf", "epub", "mobi", "cbz", "cbr", "doc", "docx", "xls", "xlsx", "txt",
+    "rtf", "nfo", "srt", "jpg", "jpeg", "png", "gif", "bmp", "zip", "rar", "7z", "iso",
 ];
 /// Shortcuts that launch a command when opened.
 const SHORTCUTS: &[&str] = &["lnk", "pif", "scf"];
@@ -148,14 +148,16 @@ pub fn spot(items: &[Item], category: Option<&str>, announced: Option<u64>) -> V
         }
     }
     let total: u64 = items.iter().map(|i| i.size).sum();
-    if let (Some(announced), Some(biggest)) =
-        (announced, programs.iter().max_by_key(|i| i.size))
-    {
+    if let (Some(announced), Some(biggest)) = (announced, programs.iter().max_by_key(|i| i.size)) {
         if announced >= BIG && total.saturating_mul(10) < announced {
             traps.push(Trap::new(
                 "programme_minuscule",
                 &biggest.path,
-                Some(format!("{} / {}", size_text(biggest.size), size_text(announced))),
+                Some(format!(
+                    "{} / {}",
+                    size_text(biggest.size),
+                    size_text(announced)
+                )),
             ));
         }
     }
@@ -210,7 +212,10 @@ mod tests {
     #[test]
     fn program_in_a_movie() {
         let items = [item("F/Film.mkv", 1), item("F/Codec-Setup.exe", 1)];
-        assert_eq!(codes(&spot(&items, Some("film"), None)), ["programme_inattendu"]);
+        assert_eq!(
+            codes(&spot(&items, Some("film"), None)),
+            ["programme_inattendu"]
+        );
         assert!(spot(&items, Some("jeu"), None).is_empty());
         // Unknown listing: no category, no verdict on it.
         assert!(spot(&items, None, None).is_empty());
@@ -218,12 +223,18 @@ mod tests {
 
     #[test]
     fn tiny_program_in_a_huge_torrent() {
-        let items = [item("Jeu/setup.exe", 2 * 1024 * 1024), item("Jeu/LISEZ-MOI.txt", 900)];
+        let items = [
+            item("Jeu/setup.exe", 2 * 1024 * 1024),
+            item("Jeu/LISEZ-MOI.txt", 900),
+        ];
         let traps = spot(&items, Some("jeu"), Some(40 * BIG));
         assert_eq!(codes(&traps), ["programme_minuscule"]);
         assert_eq!(traps[0].detail.as_deref(), Some("2.0 Mio / 40.0 Gio"));
         // A real installer with its data files is not tiny.
-        let items = [item("Jeu/setup.exe", 2 * 1024 * 1024), item("Jeu/data.bin", 39 * BIG)];
+        let items = [
+            item("Jeu/setup.exe", 2 * 1024 * 1024),
+            item("Jeu/data.bin", 39 * BIG),
+        ];
         assert!(spot(&items, Some("jeu"), Some(40 * BIG)).is_empty());
     }
 
@@ -246,6 +257,9 @@ mod tests {
             size: 1,
             executable: true,
         }];
-        assert_eq!(codes(&spot(&items, Some("film"), None)), ["programme_inattendu"]);
+        assert_eq!(
+            codes(&spot(&items, Some("film"), None)),
+            ["programme_inattendu"]
+        );
     }
 }

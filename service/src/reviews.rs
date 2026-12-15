@@ -11,6 +11,14 @@ use veldra_core::review::{clean_text, ReviewBody, MAX_NAME, REVIEW_VERSION};
 use crate::api::{body, internal, Reply, Services};
 
 #[derive(Deserialize)]
+struct Vote {
+    /// `true` the listing is bare, `false` it is not, `null` withdraws.
+    value: Option<bool>,
+    #[serde(default)]
+    pseudo: String,
+}
+
+#[derive(Deserialize)]
 struct Write {
     rating: u8,
     #[serde(default)]
@@ -21,6 +29,9 @@ struct Write {
 
 /// Response if the address is one of ours, otherwise `None`.
 pub fn route(s: &Services, request: &mut Request, parts: &[&str]) -> Option<Reply> {
+    if let ["v1", "catalogue", "fiche", id, "vide"] = parts {
+        return Some(vote(s, request, id));
+    }
     let ["v1", "catalogue", "fiche", id, "avis"] = parts else {
         return None;
     };
@@ -39,7 +50,9 @@ pub fn route(s: &Services, request: &mut Request, parts: &[&str]) -> Option<Repl
                 if !(1..=5).contains(&w.rating) {
                     return Err((400, "Choisissez une note de 1 à 5 étoiles.".into()));
                 }
-                write(s, &id, w.rating, clean_text(&w.text), &w.pseudo)
+                let bare = mine(s, &id, &me)?.and_then(|m| m.2);
+                write(s, &id, w.rating, clean_text(&w.text), &w.pseudo, bare)?;
+                board(s, &id, &me)
             }
             Method::Delete => {
                 let name = s
@@ -50,7 +63,10 @@ pub fn route(s: &Services, request: &mut Request, parts: &[&str]) -> Option<Repl
                     .mine
                     .map(|m| m.author_name)
                     .unwrap_or_default();
-                write(s, &id, 0, String::new(), &name)
+                // The bare vote, if any, stays.
+                let bare = mine(s, &id, &me)?.and_then(|m| m.2);
+                write(s, &id, 0, String::new(), &name, bare)?;
+                board(s, &id, &me)
             }
             _ => Err((405, "Méthode non prise en charge.".into())),
         }
@@ -58,8 +74,57 @@ pub fn route(s: &Services, request: &mut Request, parts: &[&str]) -> Option<Repl
     Some(reply)
 }
 
-/// Signs and stores the review (or its revocation), then returns the listing's reviews.
-fn write(s: &Services, id: &str, rating: u8, text: String, pseudo: &str) -> Reply {
+fn board(s: &Services, id: &str, me: &str) -> Reply {
+    let board = s.readers.get().reviews_of(id, me).map_err(internal)?;
+    Ok(json!(board))
+}
+
+/// My review of a listing: stars, text and bare vote.
+type MyReview = (u8, String, Option<bool>);
+
+/// My current review on listing `id`.
+fn mine(s: &Services, id: &str, me: &str) -> Result<Option<MyReview>, (u16, String)> {
+    let cat = s.catalogue.lock().map_err(internal)?;
+    let Some(target) = cat.review_target(id).map_err(internal)? else {
+        return Ok(None);
+    };
+    cat.my_review(&target, me).map_err(internal)
+}
+
+/// `/v1/catalogue/fiche/{id}/vide`: GET the answers to "is this listing
+/// bare?", POST mine. The answer is signed with my review of the listing
+/// (stars and text kept), so it reaches peers the same way.
+fn vote(s: &Services, request: &mut Request, id: &str) -> Reply {
+    let me = s.review_key.public_key_hex();
+    let id = s.readers.get().current_id(id).map_err(internal)?;
+    crate::api::hidden_adult(s, &id)?;
+    match request.method() {
+        Method::Get => {}
+        Method::Post => {
+            let v: Vote = body(request)?;
+            let (rating, text, _) = mine(s, &id, &me)?.unwrap_or_default();
+            write(s, &id, rating, text, &v.pseudo, v.value)?;
+        }
+        _ => return Err((405, "Méthode non prise en charge.".into())),
+    }
+    let votes = s
+        .catalogue
+        .lock()
+        .map_err(internal)?
+        .bare_votes(&id, &me)
+        .map_err(internal)?;
+    Ok(json!(votes))
+}
+
+/// Signs and stores the review (or its revocation).
+fn write(
+    s: &Services,
+    id: &str,
+    rating: u8,
+    text: String,
+    pseudo: &str,
+    bare: Option<bool>,
+) -> Result<(), (u16, String)> {
     let cat = s.catalogue.lock().map_err(internal)?;
     let Some(target) = cat.review_target(id).map_err(internal)? else {
         return Err((404, "Fiche introuvable.".into()));
@@ -85,6 +150,7 @@ fn write(s: &Services, id: &str, rating: u8, text: String, pseudo: &str) -> Repl
             pseudo.to_owned()
         },
         written_at,
+        bare,
     }
     .sign(&s.review_key)
     .map_err(|e| (400, e.to_string()))?;
@@ -92,6 +158,5 @@ fn write(s: &Services, id: &str, rating: u8, text: String, pseudo: &str) -> Repl
         .map_err(|e| (400, e))?;
     // My rating weighs the most on the sharer's reputation.
     let _ = cat.refresh_reputation(now);
-    let board = cat.reviews_of(id, &me).map_err(internal)?;
-    Ok(json!(board))
+    Ok(())
 }

@@ -163,6 +163,14 @@ jobs:
           NOUVEAUTES="$(printf '%s' "$NOUVEAUTES" | tr -d '\r\n' | cut -c1-150)"
           echo "tag=serveur-v$V" >> "$GITHUB_OUTPUT"
           echo "nom=Serveur $V — $NOUVEAUTES" >> "$GITHUB_OUTPUT"
+      - name: Ce qui change (CHANGELOG)
+        id: notes
+        run: |
+          {
+            echo 'texte<<FIN_NOTES'
+            node outils/github/notes-version.mjs latest
+            echo 'FIN_NOTES'
+          } >> "$GITHUB_OUTPUT"
       - name: Signer la fiche de version
         env:
           CLE_SIGNATURE_MAJ: ${{ secrets.CLE_SIGNATURE_MAJ }}
@@ -180,6 +188,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ${{ steps.nom.outputs.nom }}
           body: |
+            ${{ steps.notes.outputs.texte }}
             Version du serveur seul (relais Docker, NAS ou Linux). Les serveurs déjà installés la reçoivent tout seuls (signature vérifiée), sans mise à jour de l'application.
 
             Nouvelle installation : `docker compose pull && docker compose up -d` (image `ghcr.io/veldra-opensource/veldra-mesh`), ou Réglages › Serveur dans l'application.

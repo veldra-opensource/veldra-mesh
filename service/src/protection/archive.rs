@@ -35,7 +35,8 @@ pub fn encrypted(path: &Path) -> Option<bool> {
         if size == 0 || size > MAX_7Z_HEADER {
             return None;
         }
-        file.seek(SeekFrom::Start(32u64.checked_add(offset)?)).ok()?;
+        file.seek(SeekFrom::Start(32u64.checked_add(offset)?))
+            .ok()?;
         let mut header = vec![0u8; size as usize];
         file.read_exact(&mut header).ok()?;
         return Some(header.windows(4).any(|w| w == [0x06, 0xf1, 0x07, 0x01]));

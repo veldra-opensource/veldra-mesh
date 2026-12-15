@@ -13,6 +13,19 @@ const MAX_PER_LISTING: i64 = 3;
 /// Clock advance tolerated on the date of a complement.
 const MAX_CLOCK_SKEW: u64 = 24 * 3600;
 
+/// Which complement of a listing is shown (alias `c`): the one whose work
+/// the most publishers agree on, then the one from the best rated
+/// publisher (known ones only), then the first received. Never the most
+/// recent: a date is chosen by its signer, so a stranger could otherwise
+/// replace an honest summary with an ad by dating theirs later.
+pub(super) const CHOICE_ORDER: &str = "ORDER BY
+    (SELECT COUNT(*) FROM complements o WHERE o.fiche_id = c.fiche_id
+        AND json_extract(o.json, '$.tmdb') = json_extract(c.json, '$.tmdb')
+        AND json_extract(o.json, '$.kind') = json_extract(c.json, '$.kind')) DESC,
+    COALESCE((SELECT CASE WHEN r.weight >= 0.5 THEN r.score ELSE 0 END
+        FROM publisher_reputation r WHERE r.publisher = c.publisher), 0) DESC,
+    c.rowid ASC";
+
 impl Catalogue {
     pub(super) fn init_complements(&self) -> rusqlite::Result<()> {
         self.db.execute_batch(
@@ -85,9 +98,13 @@ impl Catalogue {
             params![b.listing, b.publisher, b.published_at as i64, json],
         )
         .map_err(|e| e.to_string())?;
-        let work = format!("{}:{}", b.kind, b.tmdb);
-        if super::works::is_valid(&work) {
-            super::works::set(db, &b.listing, Some(&work)).map_err(|e| e.to_string())?;
+        // The work of the listing follows the chosen complement, not the last
+        // one received.
+        if let Some(chosen) = self.complement_for(&b.listing).map_err(|e| e.to_string())? {
+            let work = format!("{}:{}", chosen.body.kind, chosen.body.tmdb);
+            if super::works::is_valid(&work) {
+                super::works::set(db, &b.listing, Some(&work)).map_err(|e| e.to_string())?;
+            }
         }
         Ok(true)
     }
@@ -97,8 +114,9 @@ impl Catalogue {
         let json: Option<String> = self
             .db
             .query_row(
-                "SELECT json FROM complements WHERE fiche_id = ?1
-                 ORDER BY published_at DESC LIMIT 1",
+                &format!(
+                    "SELECT c.json FROM complements c WHERE c.fiche_id = ?1 {CHOICE_ORDER} LIMIT 1"
+                ),
                 [listing_id],
                 |r| r.get(0),
             )

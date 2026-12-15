@@ -88,12 +88,14 @@ const NFO_DEMO = String.raw`  ███╗   ██╗ ██████╗ █
   Audio ........ AAC 2.0 · partition de 1922
   Sous-titres .. Intertitres FR, EN (SRT)`;
 const SHARE_MEDIA = { resolution: '1080p', codec: 'HEVC 10 bits', audio: 'AAC 2.0', langues: 'Muet', sous_titres: 'FR, EN', 'nfo.1': NFO_DEMO };
+const bareVotes = { yes: 3, no: 1, mine: null };
 function listingExtra(f) {
     const now = Math.floor(Date.now() / 1000);
     const key = f.id.slice(0, 2);
     const ws = '&ws=https%3A%2F%2Farchive.org%2Fdownload%2Fexemple%2F&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce';
     const extra = {
         a1: { variant: '1080p · VOSTFR', genres: GENRES.a1, nfo: NFO_DEMO, health: { peers: 0, checked_at: now - 7200, alive_at: now - 4 * 86400 }, origin: 'pair', publisher_name: 'Lecteur_77', publisher_fingerprint: 'E41B', publisher: 'c'.repeat(64), reputation: { rank: 'fiable', score: 1.12, reviewers: 12 } },
+        e1: { publisher_bare: { listings: 12, bare: 9, yes: 3, no: 1, warn: true }, reputation: { rank: 'nouveau', score: 0, reviewers: 0 } },
         c1: { origin: 'pair', reputation: { rank: 'douteux', score: -0.62, reviewers: 5 } },
         c2: { origin: 'pair', reputation: { rank: 'pieges', score: -1.4, reviewers: 9 } },
         a5: { variant: '720p · VOSTFR · WEB', genres: GENRES.a5, health: { peers: 37, checked_at: now - 900, alive_at: now - 900 }, magnet: `magnet:?xt=urn:btih:${'a5'.repeat(20)}&dn=Pioneer.One.S01${ws}` },
@@ -126,6 +128,9 @@ LISTINGS.push(
     { ...fiche('d1', 'film', 'Night of the Living Dead', 1968, 'George A. Romero', 1.9 * GB, { realisation: 'George A. Romero', duree: '96 min' }, 'Des survivants se barricadent dans une ferme.'), origin: 'pair', publisher_name: 'Cinephile_42', publisher_fingerprint: '9A2C', magnet: `magnet:?xt=urn:btih:${'d1'.repeat(20)}&dn=Night.of.the.Living.Dead.1968` },
     // Same case, but another Veldra announced a number of sources.
     { ...fiche('d2', 'film', 'Carnival of Souls', 1962, 'Herk Harvey', 1.1 * GB, { realisation: 'Herk Harvey', duree: '78 min' }, 'Après un accident, une organiste est hantée par une silhouette.'), origin: 'pair', publisher_name: 'Cinephile_42', publisher_fingerprint: '9A2C', magnet: `magnet:?xt=urn:btih:${'d2'.repeat(20)}&dn=Carnival.of.Souls.1962`, health: { peers: 4000, checked_at: Math.floor(Date.now() / 1000) - 300, alive_at: Math.floor(Date.now() / 1000) - 300, by_peer: true } },
+    // Bare listing (#29): no description, no picture, no details, from a
+    // sharer who mostly sends such listings: warning and vote.
+    { ...fiche('e1', 'logiciel', 'Bitter.component', null, '', 1.2 * MB, {}, ''), origin: 'pair', publisher_name: 'kouphrou', publisher_fingerprint: '6356', publisher: 'e'.repeat(64), licence: '', bare: true, publisher_bare_warn: true },
     { ...fiche('c2', 'logiciel', 'Suite Pro 2026 activée', 2026, 'Version complète', 3 * GB, {}, 'Lancez setup.exe.'), publisher_name: 'Free_Soft', publisher_fingerprint: 'F7EE', publisher_rank: 'pieges' },
 );
 // Trust of the sharers (#29): every level, "Nouveau" by default.
@@ -150,6 +155,15 @@ function previewReviews() {
     all.forEach((r) => { stars[r.rating - 1] += 1; });
     const average = all.reduce((sum, r) => sum + r.rating, 0) / all.length;
     return { target: 'ab'.repeat(20), can_review: true, rating: { average, count: all.length }, stars, mine: myReview, items };
+}
+const myRemovals = new Map();
+function previewRemoval(id) {
+    const f = LISTINGS.find((x) => x.id === id);
+    const reasons = /FILM COMPLET/.test(f?.title ?? '') ? { fake: 2 } : {};
+    const mine = myRemovals.get(id) ?? null;
+    if (mine) reasons[mine] = (reasons[mine] ?? 0) + 1;
+    const voters = Object.values(reasons).reduce((a, b) => a + b, 0);
+    return { target: 'ab'.repeat(20), can_vote: f?.origin !== 'moi', mine, voters, reasons, needed: 3, removed: voters >= 3 };
 }
 const chNow = () => Math.floor(Date.now() / 1000);
 let libraryConfig = { enabled: true, model: 'plex', root: '', templates: {}, server: { enabled: false, kind: 'jellyfin', url: '', token: '' } };
@@ -363,12 +377,12 @@ const commands = {
         const sorters = { titre: (a, b) => a.title.localeCompare(b.title), annee: (a, b) => b.year - a.year, taille: (a, b) => b.size_bytes - a.size_bytes };
         if (sorters[q.sort]) items.sort(sorters[q.sort]);
         // Dubious sharers: after all the others, like the service.
-        const low = (f) => Number(['douteux', 'pieges'].includes(f.publisher_rank));
+        const low = (f) => Number(['douteux', 'pieges'].includes(f.publisher_rank) || Boolean(f.bare));
         items.sort((a, b) => low(a) - low(b));
         const eps = [{ season: 3, episode: null, complete: true }, { season: 1, episode: 5, complete: false }, { season: null, episode: null, complete: true }];
         const variants = ['1080p · MULTI · BluRay · x265', '720p · VOSTFR · WEB', '4K · VFF · WEB · HDR', null];
         const ratings = [{ average: 4.4, count: 12 }, null, { average: 3, count: 2 }];
-        const withEp = (f, i) => ({ ...(f.category === 'serie' ? { ...f, episode: eps[i % eps.length] } : f), variant: variants[i % variants.length], genres: genreOf(f), rating: ratings[i % ratings.length] ?? undefined, copies: f.category === 'film' && i % 4 === 0 ? 3 : undefined });
+        const withEp = (f, i) => ({ ...(f.category === 'serie' ? { ...f, episode: eps[i % eps.length] } : f), variant: variants[i % variants.length], genres: genreOf(f), rating: ratings[i % ratings.length] ?? undefined, copies: f.category === 'film' && i % 4 === 0 ? 3 : undefined, ...(f.bare ? { variant: undefined, rating: undefined } : {}) });
         return { total: items.length, counts, genres, items: items.slice(q.offset, q.offset + q.limit).map(withEp), suggestion: items.length === 0 && words.length ? LISTINGS[0].title : undefined };
     },
     catalogue_copies: ({ id }) => {
@@ -394,9 +408,28 @@ const commands = {
         myReview = { author: 'a'.repeat(64), author_name: pseudo || 'Anonyme', author_fingerprint: '4F2A', rating, text, written_at: Math.floor(Date.now() / 1000), mine: true };
         return previewReviews();
     },
+    listing_bare_votes: () => ({ ...bareVotes }),
+    listing_bare_vote: ({ value }) => {
+        if (bareVotes.mine === true) bareVotes.yes--;
+        if (bareVotes.mine === false) bareVotes.no--;
+        if (value === true) bareVotes.yes++;
+        if (value === false) bareVotes.no++;
+        bareVotes.mine = value;
+        return { ...bareVotes };
+    },
     listing_review_withdraw: () => {
         myReview = null;
         return previewReviews();
+    },
+    // Removal votes: the trap listing already has two.
+    listing_removal: ({ id }) => previewRemoval(id),
+    listing_removal_vote: ({ id, reason }) => {
+        myRemovals.set(id, reason);
+        return previewRemoval(id);
+    },
+    listing_removal_withdraw: ({ id }) => {
+        myRemovals.delete(id);
+        return previewRemoval(id);
     },
     catalogue_listing_recheck: async ({ id }) => {
         await new Promise((resolve) => { setTimeout(resolve, 1500); });
@@ -421,6 +454,7 @@ const commands = {
     catalogue_mask: () => ({ removed: 3 }),
     catalogue_unmask: () => ({ found: true }),
     // Trust of a sharer (#29): Lecteur_77 ('c…') well rated, the others new.
+    publisher_listings: () => ['Nova.pack', 'x_files_2'].map((title, i) => ({ id: `f${i}`.padEnd(32, '0'), title, category: 'logiciel', published_at: 1765000000, average: 0, count: 0, bare: true })),
     publishers_reputation: ({ keys }) => Object.fromEntries(keys.map((k) => [k, k === 'c'.repeat(64)
         ? { rank: 'fiable', score: 1.12, reviewers: 12 } : { rank: 'nouveau', score: 0, reviewers: 0 }])),
     publisher_profile: ({ publisher }) => (publisher === 'c'.repeat(64) ? {
@@ -442,6 +476,22 @@ const commands = {
             { id: 'a4'.padEnd(32, '0'), title: 'Sintel', variant: '720p', average: 2.3, count: 3 },
             { id: 'a6'.padEnd(32, '0'), title: 'Ghosts I–IV', average: 3, count: 2 },
         ],
+        recent: LISTINGS.filter((f) => f.id.startsWith('a')).slice(0, 8).map((f, i) => ({ id: f.id, title: f.title, category: f.category, published_at: f.published_at - i * 86400 * 3, average: [4.9, 4.7, 4.4, 2.3, 0, 3, 4.1, 0][i], count: [9, 6, 5, 3, 0, 2, 4, 0][i], bare: false })),
+        received: [
+            { listing: 'a1'.padEnd(32, '0'), title: 'Nosferatu', author_name: 'Margaux', rating: 5, text: 'Superbe restauration, les intertitres FR sont parfaits.', written_at: 1765400000 },
+            { listing: 'a4'.padEnd(32, '0'), title: 'Sintel', author_name: 'Tom_42', rating: 2, text: 'Son décalé d’une seconde à partir de la moitié.', written_at: 1765300000 },
+            { listing: 'a2'.padEnd(32, '0'), title: 'Le Voyage dans la Lune', author_name: 'CinéPhil', rating: 5, text: '', written_at: 1765200000 },
+            { listing: 'a3'.padEnd(32, '0'), title: 'Big Buck Bunny', author_name: 'Lina', rating: 4, text: 'Bonne qualité, rien à redire.', written_at: 1765100000 },
+        ],
+        me: false,
+    } : publisher === 'e'.repeat(64) ? {
+        publisher, name: 'kouphrou', fingerprint: '6356', since: 1765411200, listings: 12, rated_listings: 1, reviews: 1, average: 2,
+        reputation: { rank: 'nouveau', score: -0.1, reviewers: 1 },
+        breakdown: [{ kind: 'new', voices: 1, average: 2, share: 1, capped: false }],
+        best: [], worst: [{ id: 'e1'.padEnd(32, '0'), title: 'Bitter.component', average: 2, count: 1 }],
+        bare: { listings: 12, bare: 9, warn: true },
+        recent: ['Bitter.component', 'Sweet.module', 'core_v2.bin', 'pack_final', 'Raven.Setup', 'update.dat', 'Lumen.component', 'files_013', 'Orbit 2026', 'misc.rar'].map((title, i) => ({ id: (i ? `e${i + 1}` : 'e1').padEnd(32, '0'), title, category: 'logiciel', published_at: 1765411200 + i * 3600, average: i ? 0 : 2, count: i ? 0 : 1, bare: ![3, 8].includes(i) })),
+        received: [{ listing: 'e1'.padEnd(32, '0'), title: 'Bitter.component', author_name: 'Margaux', rating: 2, text: 'Aucune info, impossible de savoir ce que c’est.', written_at: 1765500000 }],
         me: false,
     } : { publisher, name: '', fingerprint: publisher.slice(0, 4).toUpperCase(), since: 0, listings: 2, rated_listings: 0, reviews: 0, reputation: { rank: 'nouveau', score: 0, reviewers: 0 }, breakdown: [], best: [], worst: [], me: false }),
     // Followed channels: two sharers already followed.

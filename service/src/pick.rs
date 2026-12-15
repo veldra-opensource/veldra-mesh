@@ -883,7 +883,10 @@ mod tests {
             .iter()
             .filter_map(|i| i.torrent.as_ref().map(|n| (i.path.clone(), n.state)))
             .collect();
-        println!("done in {:?}; neighboring .torrent files: {near:?}", t.elapsed());
+        println!(
+            "done in {:?}; neighboring .torrent files: {near:?}",
+            t.elapsed()
+        );
         let t = Instant::now();
         let again = analyse_live(&dir, false).unwrap();
         println!("asked again: {:?}, done={}", t.elapsed(), again.done);

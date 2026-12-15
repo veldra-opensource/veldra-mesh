@@ -169,6 +169,7 @@ const commands = {
     catalogue_mask: ({ publisher, name }) => post('/v1/catalogue/masques', { publisher: publisher.toLowerCase(), name }),
     catalogue_unmask: ({ publisher }) => del(`/v1/catalogue/masques/${enc(publisher.toLowerCase())}`),
     publisher_profile: ({ publisher }) => get(`/v1/catalogue/publisher/${enc(publisher.toLowerCase())}`),
+    publisher_listings: ({ publisher, offset, limit }) => post(`/v1/catalogue/publisher/${enc(publisher.toLowerCase())}/fiches`, { offset, limit }),
     publishers_reputation: ({ keys }) => post('/v1/catalogue/publishers/reputation', { keys }),
     channels_list: () => get('/v1/chaines'),
     channel_follow: ({ publisher, name }) => post('/v1/chaines', { publisher: publisher.toLowerCase(), name }),

@@ -283,6 +283,15 @@ export const articles = [
             { h: "Les avis des autres" },
             { p: "Chaque fiche peut recevoir une note et un avis signés. Les partageurs dont les fiches sont mal notées sont rangés en bas du catalogue, ou cachés si vous le demandez. Tout est expliqué dans le guide « Avis et confiance des partageurs »." },
 
+            { h: "Proposer la suppression d'une fiche" },
+            { p: "Une fiche fausse, piégée, du spam ou un contenu choquant ? Tout en bas de la fiche, **Proposer la suppression**, puis choisissez la raison. Votre vote est signé et part vers les autres Veldra, comme un avis." },
+            { list: [
+                "Une seule voix ne change rien : il faut **au moins 3 personnes**. Le partageur de la fiche ne compte pas, et les comptes tout neufs comptent peu (contre les faux comptes).",
+                "Une fois masquée, la fiche n'apparaît plus dans le catalogue, l'accueil, les alertes ni Torznab, pour personne.",
+                "Elle n'est pas effacée : en tapant son **nom exact de torrent** ou son **empreinte** (ou un lien magnet), on la retrouve, avec la mention « Masquée par la communauté ».",
+                "Vous pouvez retirer votre proposition à tout moment, depuis le même bouton.",
+            ] },
+
             { h: "Torrents sans source masqués" },
             { p: "Toutes les 10 minutes, votre PC vérifie sur le réseau que des torrents du catalogue ont bien des sources. Une fiche dont les vérifications ne trouvent **aucune source** est retirée du catalogue, même si un autre utilisateur l'avait vue en ligne peu avant : un faux « vivant » ne suffit plus à la réafficher, il déclenche juste une nouvelle vérification. Elle revient dès qu'une source réapparaît. Les fiches d'Archive.org et les vôtres ne sont jamais masquées." },
 
@@ -327,8 +336,9 @@ export const articles = [
                 "Une pastille bouclier **Confiance** avec une jauge de 5 crans donne le niveau du partageur : **Très fiable**, **Fiable**, **Correct**, **Nouveau**, **Douteux** ou **Pièges signalés**.",
                 "Sur les **cartes du catalogue**, elle n'apparaît que pour **Douteux** et **Pièges signalés**, pour ne pas encombrer. Elle est aussi dans la **vue liste**, dans le **chat** et dans la **liste des connectés**.",
                 "Sur la **fiche**, le bloc **Partageur** montre son niveau, « noté par N personnes » et un lien vers son profil.",
-                "Le **profil** du partageur explique d'où vient le niveau : la part de chaque type d'avis, ses fiches les mieux et les moins bien notées. La fenêtre **« Comment c'est calculé »** détaille le calcul.",
+                "Le **profil** du partageur explique d'où vient le niveau : la part de chaque type d'avis, ses fiches les mieux et les moins bien notées. Il liste aussi **toutes ses fiches** et **les avis reçus** : un clic ouvre la fiche concernée. La fenêtre **« Comment c'est calculé »** détaille le calcul.",
                 "Rappel : personne n'est noté directement, le niveau vient seulement des avis laissés sur ses fiches.",
+                "Une **fiche vide** (ni description, ni image, ni infos) est rangée après les fiches complètes. Si un partageur qui n'est pas Fiable envoie surtout des fiches vides, un avertissement **« Fiches vides »** s'affiche. Sur une fiche vide, vous pouvez répondre **« Oui, c'est vrai »** ou **« Non, c'est faux »** : les « oui » baissent sa confiance, et si les « non » l'emportent, l'avertissement disparaît.",
                 "Les fiches des partageurs mal notés sont toujours rangées **en bas** du catalogue. Dans **Réglages › Catalogue**, vous choisissez de cacher ceux signalés comme pièges, les douteux aussi, ou rien.",
             ] },
             { go: "Ouvrir Réglages › Catalogue", view: 'reglages', page: 's-catalogue' },
