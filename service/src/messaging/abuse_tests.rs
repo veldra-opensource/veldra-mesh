@@ -11,50 +11,76 @@ use super::public::{Announced, Presences};
 use super::rooms::Rooms;
 use super::{now, Messaging};
 
-/// ATTACK 6 — chat flood: one key (no proof of work, no per-author
-/// limit in language rooms) pushes 300 messages and the whole history
-/// of the room is gone for everyone who joins afterwards.
+/// ATTACK 6 (closed) — chat flood: one key pushing 300 messages used to
+/// wipe the whole history of the room. Now one author keeps at most 100
+/// messages per room and sends at most 5 per minute.
 #[test]
-fn abuse_one_author_wipes_a_room_history() {
+fn closed_one_author_cannot_wipe_a_room_history() {
     let mut rooms = Rooms::default();
     let t = now();
     let alice = Identity::generate();
     for i in 0..50 {
-        let m = ChatMessage::new(&alice, "alice", "fr", &format!("salut {i}"), None, t - 600)
-            .unwrap();
+        let at = t - 20_000 + i * 61;
+        let m = ChatMessage::new(&alice, "alice", "fr", &format!("salut {i}"), None, at).unwrap();
         assert!(rooms.add(m, t));
     }
     let bot = Identity::generate();
+    // All at once: refused after 5.
+    let burst = (0..20)
+        .filter(|i| {
+            let m = ChatMessage::new(&bot, "promo", "fr", &format!("IPTV {i}"), None, t).unwrap();
+            rooms.add(m, t)
+        })
+        .count();
+    assert_eq!(burst, 5);
+    // Spread over the day (dates are chosen by the signer): only the 100
+    // most recent stay, the others' history is untouched.
     for i in 0..300 {
-        let m = ChatMessage::new(&bot, "promo", "fr", &format!("IPTV 2€ cheap-iptv.example {i}"), None, t)
-            .unwrap();
-        assert!(rooms.add(m, t), "message {i} accepted");
+        let at = t - 18_000 + i * 61;
+        let m = ChatMessage::new(
+            &bot,
+            "promo",
+            "fr",
+            &format!("IPTV cheap-iptv.example {i}"),
+            None,
+            at,
+        )
+        .unwrap();
+        rooms.add(m, t);
     }
     let history = rooms.recent("fr", t);
-    assert_eq!(history.len(), 300);
-    assert!(history.iter().all(|m| m.pseudo == "promo"), "no honest message left");
+    assert_eq!(history.iter().filter(|m| m.pseudo == "alice").count(), 50);
+    assert_eq!(history.iter().filter(|m| m.pseudo == "promo").count(), 100);
 }
 
-/// ATTACK 7 — room squatting: one message in 64 made-up rooms ("zza",
-/// "zzb"...), and no new room can open on this service any more (rooms
-/// are never removed, even once empty).
+/// ATTACK 7 (closed) — room squatting: one message in 64 made-up rooms
+/// used to stop any new room from opening, for good. Now the room with the
+/// fewest authors gives way, and expired rooms are forgotten.
 #[test]
-fn abuse_made_up_rooms_block_new_rooms() {
+fn closed_made_up_rooms_do_not_block_new_rooms() {
     let mut rooms = Rooms::default();
     let t = now();
     let bot = Identity::generate();
+    let alice = Identity::generate();
+    let bob = Identity::generate();
+    for (who, name) in [(&alice, "alice"), (&bob, "bob")] {
+        let m = ChatMessage::new(who, name, "fr", "Salut", None, t - 100).unwrap();
+        assert!(rooms.add(m, t));
+    }
     for i in 0..64u8 {
         let room = format!("z{}{}", (b'a' + i / 26) as char, (b'a' + i % 26) as char);
         let m = ChatMessage::new(&bot, "promo", &room, "x", None, t).unwrap();
         assert!(rooms.add(m, t));
     }
-    let alice = Identity::generate();
     let m = ChatMessage::new(&alice, "alice", "de", "Hallo!", None, t).unwrap();
-    assert!(!rooms.add(m, t), "the German room cannot open");
-    // A day later, the squatting messages are too old... and still block.
+    assert!(rooms.add(m, t), "the German room opens");
+    assert_eq!(rooms.recent("fr", t).len(), 2, "the busy room stays");
     let later = t + 2 * 24 * 3600;
-    let m = ChatMessage::new(&alice, "alice", "de", "Hallo?", None, later).unwrap();
-    assert!(!rooms.add(m, later), "still blocked after the messages expired");
+    let m = ChatMessage::new(&alice, "alice", "es", "¡Hola!", None, later).unwrap();
+    assert!(
+        rooms.add(m, later),
+        "opens after the squatting messages expired"
+    );
 }
 
 fn fake_service(m: &Messaging, port: u16, users: usize, t: u64) {

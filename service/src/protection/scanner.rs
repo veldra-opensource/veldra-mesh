@@ -155,7 +155,11 @@ impl Antivirus {
 }
 
 fn last_line(out: &str) -> &str {
-    out.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim()
+    out.lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim()
 }
 
 /// Runs the scanner and returns its exit code and its output.

@@ -65,7 +65,14 @@ impl Answer {
     /// Known and flagged by no engine: one or two detections are below the
     /// block threshold but still give "prudence", never "verifie".
     pub fn is_known_clean(&self) -> bool {
-        matches!(self, Self::Known { bad: false, malicious: None | Some(0), .. })
+        matches!(
+            self,
+            Self::Known {
+                bad: false,
+                malicious: None | Some(0),
+                ..
+            }
+        )
     }
 }
 
@@ -118,7 +125,8 @@ pub fn vt_turn() -> bool {
             return false;
         }
         c.2 += 1;
-        let wait = c.0.map_or(Duration::ZERO, |last| VT_GAP.saturating_sub(last.elapsed()));
+        let wait =
+            c.0.map_or(Duration::ZERO, |last| VT_GAP.saturating_sub(last.elapsed()));
         c.0 = Some(Instant::now() + wait);
         wait
     };
@@ -185,7 +193,9 @@ pub async fn malwarebazaar(client: &reqwest::Client, key: &str, sha256: &str) ->
 
 /// CIRCL hashlookup answer: the file is in a list of known software.
 pub fn read_known_software(json: &Value) -> Answer {
-    let bad = json["KnownMalicious"].as_str().is_some_and(|s| !s.is_empty());
+    let bad = json["KnownMalicious"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty());
     let label = ["ProductName", "FileName"]
         .iter()
         .find_map(|k| json[*k].as_str())
@@ -214,7 +224,8 @@ pub async fn known_software(client: &reqwest::Client, sha256: &str) -> Answer {
         let json: Value = serde_json::from_slice(&response.bytes().await?).context("JSON")?;
         Ok(read_known_software(&json))
     };
-    run.await.unwrap_or_else(|e: anyhow::Error| error(format!("{e:#}")))
+    run.await
+        .unwrap_or_else(|e: anyhow::Error| error(format!("{e:#}")))
 }
 
 #[cfg(test)]
@@ -228,7 +239,12 @@ mod tests {
             {"malicious": 0, "suspicious": 0, "undetected": 70, "harmless": 2}}}});
         assert_eq!(
             read_virustotal(&clean),
-            Answer::Known { malicious: Some(0), engines: Some(72), label: None, bad: false }
+            Answer::Known {
+                malicious: Some(0),
+                engines: Some(72),
+                label: None,
+                bad: false
+            }
         );
         let bad = json!({"data": {"attributes": {"last_analysis_stats":
             {"malicious": 41, "suspicious": 1, "undetected": 30, "harmless": 0},
@@ -256,10 +272,21 @@ mod tests {
         let found = json!({"query_status": "ok", "data": [{"signature": "RedLineStealer"}]});
         assert_eq!(
             read_malwarebazaar(&found),
-            Answer::Known { malicious: None, engines: None, label: Some("RedLineStealer".into()), bad: true }
+            Answer::Known {
+                malicious: None,
+                engines: None,
+                label: Some("RedLineStealer".into()),
+                bad: true
+            }
         );
-        assert_eq!(read_malwarebazaar(&json!({"query_status": "hash_not_found"})), Answer::Unknown);
-        assert!(matches!(read_malwarebazaar(&json!({"query_status": "unknown_auth_key"})), Answer::Error { .. }));
+        assert_eq!(
+            read_malwarebazaar(&json!({"query_status": "hash_not_found"})),
+            Answer::Unknown
+        );
+        assert!(matches!(
+            read_malwarebazaar(&json!({"query_status": "unknown_auth_key"})),
+            Answer::Error { .. }
+        ));
     }
 
     #[test]
@@ -267,14 +294,25 @@ mod tests {
         let nsrl = json!({"FileName": "blender.exe", "ProductName": "Blender", "source": "NSRL"});
         assert_eq!(
             read_known_software(&nsrl),
-            Answer::Known { malicious: None, engines: None, label: Some("Blender".into()), bad: false }
+            Answer::Known {
+                malicious: None,
+                engines: None,
+                label: Some("Blender".into()),
+                bad: false
+            }
         );
         assert!(read_known_software(&json!({"KnownMalicious": "malshare"})).is_bad());
     }
 
     #[test]
     fn answers_as_the_interface_reads_them() {
-        assert_eq!(serde_json::to_value(Answer::NoKey).unwrap(), json!({"state": "sans_cle"}));
-        assert_eq!(serde_json::to_value(Answer::Unknown).unwrap(), json!({"state": "inconnu"}));
+        assert_eq!(
+            serde_json::to_value(Answer::NoKey).unwrap(),
+            json!({"state": "sans_cle"})
+        );
+        assert_eq!(
+            serde_json::to_value(Answer::Unknown).unwrap(),
+            json!({"state": "inconnu"})
+        );
     }
 }

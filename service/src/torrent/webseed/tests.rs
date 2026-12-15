@@ -338,7 +338,10 @@ fn supervisor_finishes_a_torrent_without_peers() {
         }
         false
     };
-    assert!(wait(&|| find(&hash).is_some_and(|t| t.state == "actif"), 30));
+    assert!(wait(
+        &|| find(&hash).is_some_and(|t| t.state == "actif"),
+        30
+    ));
 
     let limits = Limits {
         max_active: 4,
