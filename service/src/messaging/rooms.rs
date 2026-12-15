@@ -14,6 +14,13 @@ const MAX_ROOMS: usize = 64;
 const MAX_ATTACHMENT_BYTES: usize = 16 * 1024 * 1024;
 /// Attachments sent with a room's history to another service.
 const BACKLOG_ATTACHMENT_BYTES: usize = 2 * 1024 * 1024;
+/// Messages of one author kept per room (a third of them): a flood only pushes out the
+/// flooder's own older messages, never the others' history.
+const PER_AUTHOR: usize = 100;
+/// At most this many messages of one author within `BURST_SECS`
+/// (dates signed by the author, so checked on both sides).
+const BURST: usize = 5;
+const BURST_SECS: u64 = 60;
 
 #[derive(Default)]
 pub struct Rooms {
@@ -27,16 +34,30 @@ impl Rooms {
         if now.saturating_sub(message.sent_at) > MAX_AGE || !message.is_valid(now) {
             return false;
         }
-        if !self.rooms.contains_key(&message.room) && self.rooms.len() >= MAX_ROOMS {
+        if !self.rooms.contains_key(&message.room) && !self.make_room(now) {
             return false;
         }
         let room = self.rooms.entry(message.room.clone()).or_default();
         if room.iter().any(|m| m.id == message.id) {
             return false;
         }
+        let burst = room
+            .iter()
+            .filter(|m| m.from == message.from && m.sent_at.abs_diff(message.sent_at) < BURST_SECS)
+            .count();
+        if burst >= BURST {
+            return false;
+        }
         // Sorted by date: a message picked up late takes its place.
+        let author = message.from.clone();
         let at = room.partition_point(|m| m.sent_at <= message.sent_at);
         room.insert(at, message);
+        let own = room.iter().filter(|m| m.from == author).count();
+        if own > PER_AUTHOR {
+            if let Some(oldest) = room.iter().position(|m| m.from == author) {
+                room.remove(oldest);
+            }
+        }
         while room.len() > KEEP {
             room.pop_front();
         }
@@ -53,6 +74,35 @@ impl Rooms {
                 carried -= a.carried();
                 a.data = None;
             }
+        }
+        true
+    }
+
+    /// Makes space for a new room: forgets the rooms whose messages all
+    /// expired, then, if still full, the room with the fewest authors (least
+    /// recently active first). Rooms made up by one sender to fill the table
+    /// thus give way, while the busy rooms stay.
+    fn make_room(&mut self, now: u64) -> bool {
+        self.rooms.retain(|_, r| {
+            r.back()
+                .is_some_and(|m| now.saturating_sub(m.sent_at) <= MAX_AGE)
+        });
+        if self.rooms.len() < MAX_ROOMS {
+            return true;
+        }
+        let weakest = self
+            .rooms
+            .iter()
+            .map(|(name, r)| {
+                let mut authors: Vec<&str> = r.iter().map(|m| m.from.as_str()).collect();
+                authors.sort_unstable();
+                authors.dedup();
+                let last = r.back().map_or(0, |m| m.sent_at);
+                (authors.len(), last, name.clone())
+            })
+            .min();
+        if let Some((_, _, name)) = weakest {
+            self.rooms.remove(&name);
         }
         true
     }

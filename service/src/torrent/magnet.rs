@@ -101,9 +101,7 @@ pub(super) async fn source_or_magnet(magnet: &str, hash: &str) -> AddTorrent<'st
     if let Some(url) = torrent_url(magnet) {
         match fetch_torrent(&url, hash).await {
             Ok(bytes) => return AddTorrent::from_bytes(bytes),
-            Err(e) => eprintln!(
-                "torrent: source .torrent discarded ({e:#}), metadata from peers"
-            ),
+            Err(e) => eprintln!("torrent: source .torrent discarded ({e:#}), metadata from peers"),
         }
     }
     AddTorrent::from_url(magnet.to_owned())

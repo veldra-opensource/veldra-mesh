@@ -12,6 +12,8 @@ use veldra_core::genres::{genres_of, is_known, rules as genre_rules};
 use veldra_core::identity::fingerprint_of;
 use veldra_core::listing::{Category, Listing};
 
+#[cfg(test)]
+mod abuse_tests;
 pub mod alerts;
 pub mod bare;
 mod by_work;
@@ -1235,13 +1237,7 @@ impl Catalogue {
             tracker.passed(steps::Step::Page);
             let mut items = Vec::new();
             if q.offset < high_total {
-                items = self.page(
-                    &where_clause(&high),
-                    &high_args,
-                    order,
-                    limit,
-                    q.offset,
-                )?;
+                items = self.page(&where_clause(&high), &high_args, order, limit, q.offset)?;
             }
             let room = limit.saturating_sub(items.len() as u32);
             if room > 0 && low_total > 0 {
@@ -1483,9 +1479,12 @@ impl Catalogue {
         }
         self.db
             .query_row(
-                "SELECT json_extract(json, '$.image_hex') FROM complements
-                 WHERE fiche_id = ?1 AND json_extract(json, '$.image_hex') IS NOT NULL
-                 ORDER BY published_at DESC LIMIT 1",
+                &format!(
+                    "SELECT json_extract(c.json, '$.image_hex') FROM complements c
+                     WHERE c.fiche_id = ?1 AND json_extract(c.json, '$.image_hex') IS NOT NULL
+                     {} LIMIT 1",
+                    complements::CHOICE_ORDER
+                ),
                 [id],
                 |r| r.get(0),
             )
