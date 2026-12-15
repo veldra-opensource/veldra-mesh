@@ -10,7 +10,7 @@
 #             CHAIN_URL, CHAIN_REF and JETON in the environment)
 #   build     builds veldrad, veldra-e2e (release) and the app (debug) as the
 #             "ci" account, then the test catalogues (3,000 and 100,000 listings)
-#   mesh | ui | load | prowlarr | linux   one stage (see tools/chain/README.md)
+#   mesh | ui | load | prowlarr | linux | docker   one stage (see tools/chain/README.md)
 set -euo pipefail
 
 STEP="${1:?step}"
@@ -31,6 +31,8 @@ setup)
     command -v docker >/dev/null || need+=(docker.io)
     command -v jq >/dev/null || need+=(jq)
     command -v iptables >/dev/null || need+=(iptables)
+    # BuildKit, for the real Dockerfile (docker stage).
+    docker buildx version >/dev/null 2>&1 || need+=(docker-buildx)
     if [ "${#need[@]}" -gt 0 ]; then
         apt-get update -qq
         apt-get install -y -qq "${need[@]}"
@@ -95,5 +97,6 @@ ui) UI_OUT="$ROOT/ui-results" bash "$CODE/tools/chain/ui.sh" "$BIN" "$ROOT/catal
 load) bash "$CODE/tools/chain/load.sh" "$BIN" "$ROOT/catalogue-100000/catalogue.sqlite3" ;;
 prowlarr) bash "$CODE/tools/chain/prowlarr.sh" "$BIN" "$ROOT/catalogue-3000/catalogue.sqlite3" ;;
 linux) bash "$CODE/tools/chain/linux.sh" "$BIN" ;;
+docker) bash "$CODE/tools/chain/docker.sh" "$BIN" ;;
 *) echo "unknown step: $STEP" >&2; exit 2 ;;
 esac
