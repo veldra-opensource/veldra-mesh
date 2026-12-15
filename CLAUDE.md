@@ -99,6 +99,10 @@ runner, build or test there.
 - **Every PR adds its line to `CHANGELOG.md`** under "Unreleased" (French then
   English, the changelog stays bilingual for users). On release, that block
   takes the version number.
+- **Release notes start with what changed** (French then English), before
+  the install instructions: the release workflows take it from the version's
+  `CHANGELOG.md` section (`outils/github/notes-version.mjs`), so each
+  changelog line says what was fixed or added, with its issue number.
 - **Release calendar** (docs/HOW-WE-WORK.md): on each release, move it to
   "Latest releases" and announce the next one (weekend dates, planned content).
 
@@ -115,3 +119,6 @@ runner, build or test there.
   approval.
 - Write a password, token, key, private IP address or machine name in the
   repository (it is public) or in a message.
+- Sign anything as Claude: no "Generated with Claude Code", claude.ai link,
+  "Requested by" line or `Co-Authored-By: Claude` trailer in commits, PRs,
+  issues, release notes or discussions.

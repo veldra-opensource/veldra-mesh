@@ -1008,10 +1008,7 @@ async fn round_loop(q: Arc<Quic>) {
 async fn finish(tasks: &mut tokio::task::JoinSet<()>) {
     let all = async { while tasks.join_next().await.is_some() {} };
     if tokio::time::timeout(PHASE, all).await.is_err() {
-        debug(format_args!(
-            "step too long, {} tasks dropped",
-            tasks.len()
-        ));
+        debug(format_args!("step too long, {} tasks dropped", tasks.len()));
         tasks.abort_all();
         while tasks.join_next().await.is_some() {}
     }

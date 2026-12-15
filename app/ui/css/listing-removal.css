@@ -1,0 +1,37 @@
+/* "Propose removal" on a listing (js/listing-removal.js). */
+.removal-sep { border: 0; border-top: 1px solid var(--color-border); margin: var(--space-2) 0 var(--space-1); }
+.removal-btn { color: var(--color-danger); border-color: color-mix(in srgb, var(--color-danger) 40%, var(--color-border)); }
+.removal-btn span { white-space: nowrap; }
+.removal-btn--on { background-color: color-mix(in srgb, var(--color-danger) 10%, transparent); }
+.removal-help { margin: 6px 2px 0; font-size: 0.76rem; line-height: 1.35; color: var(--color-text-muted); }
+
+.removal-card { padding: 14px 16px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--color-warning) 50%, var(--color-border)); background-color: color-mix(in srgb, var(--color-warning) 7%, var(--color-surface)); }
+.removal-card--removed { border-color: color-mix(in srgb, var(--color-danger) 55%, var(--color-border)); background-color: color-mix(in srgb, var(--color-danger) 7%, var(--color-surface)); }
+.removal-card h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 1rem; }
+.removal-card h4 .icon { color: var(--color-warning); }
+.removal-card--removed h4 .icon { color: var(--color-danger); }
+.removal-card p { margin: 6px 0 0; font-size: 0.86rem; }
+.removal-card small { display: block; margin-top: 8px; font-size: 0.78rem; color: var(--color-text-muted); }
+.removal-meter { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; font-size: 0.84rem; }
+.removal-dots { display: flex; flex: none; gap: 5px; }
+.removal-dots span { width: 22px; height: 8px; border-radius: 4px; background-color: var(--color-border); }
+.removal-dots span.on { background-color: var(--color-warning); }
+.removal-card--removed .removal-dots span.on { background-color: var(--color-danger); }
+.removal-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.removal-reasons span { padding: 2px 8px; border-radius: var(--radius-full); font-size: 0.76rem; border: 1px solid var(--color-border); background-color: var(--color-surface-raised); }
+.removal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.removal-slot:empty, .removal-action:empty { display: none; }
+
+.removal-dialog { max-width: 560px; }
+.removal-dialog .modal__body > p { margin: 0 0 12px; }
+.removal-opts { display: grid; gap: 8px; }
+.removal-opt { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 10px; font-size: 0.88rem; cursor: pointer; }
+.removal-opt:has(input:checked) { border-color: color-mix(in srgb, var(--color-danger) 60%, var(--color-border)); background-color: color-mix(in srgb, var(--color-danger) 7%, transparent); }
+.removal-opt input { margin-top: 3px; accent-color: var(--color-danger); }
+.removal-opt strong { display: block; font-weight: 600; }
+.removal-opt small { font-size: 0.78rem; color: var(--color-text-muted); }
+.removal-rules { display: grid; gap: 6px; margin: 12px 0 0; padding: 12px 14px; list-style: none; border-radius: 10px; font-size: 0.8rem; background-color: var(--color-surface-raised); }
+.removal-rules li { display: flex; align-items: flex-start; gap: 8px; }
+.removal-rules .icon { flex: none; margin-top: 1px; color: var(--color-text-muted); }
+
+.removed-badge { display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--radius-full); font-size: 0.72rem; font-weight: 700; color: var(--color-on-solid); background-color: var(--color-danger); }
