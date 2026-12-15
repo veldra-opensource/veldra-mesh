@@ -33,6 +33,9 @@ On release, that block becomes the version heading.
 - 🇫🇷 Catalogue : une fiche reçue d'un autre Veldra dont le titre se résume au nom du logiciel (« Veldra », « Veldra Mesh », « VELDRA 1080p »…) n'est plus affichée ni retransmise ; celles déjà reçues sont retirées une fois en arrière-plan. Les vrais titres qui contiennent le mot restent (#228).
 - 🇬🇧 Catalogue: a listing received from another Veldra whose title is only the software's name ("Veldra", "Veldra Mesh", "VELDRA 1080p"…) is no longer shown nor passed on; those already received are removed once in the background. Real titles containing the word stay (#228).
 
+- 🇫🇷 Catalogue : la croix du bandeau « Import des sources » propose aussi 48 h et « Pour toujours ». Réglages › Scan a un interrupteur pour le réafficher (#225).
+- 🇬🇧 Catalogue: the cross on the "Source import" banner also offers 48 h and "For good". Settings › Scan has a switch to show it again (#225).
+
 ## v0.3.17 · 2026-12-14
 
 ### Corrections · Fixes
