@@ -553,6 +553,16 @@ jobs:
           else
             echo "tag=v$INPUT_VERSION" >> "$GITHUB_OUTPUT"
           fi
+      - name: Ce qui change (CHANGELOG)
+        id: notes
+        env:
+          TAG: ${{ steps.nom.outputs.tag }}
+        run: |
+          {
+            echo 'texte<<FIN_NOTES'
+            node outils/github/notes-version.mjs "$TAG"
+            echo 'FIN_NOTES'
+          } >> "$GITHUB_OUTPUT"
       - name: Signer la fiche de version
         env:
           CLE_SIGNATURE_MAJ: ${{ secrets.CLE_SIGNATURE_MAJ }}
@@ -566,6 +576,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Veldra Mesh ${{ steps.nom.outputs.tag }}
           body: |
+            ${{ steps.notes.outputs.texte }}
             **🇫🇷 Français** · [🇬🇧 English below](#-install-veldra-mesh)
 
             ## Installer Veldra Mesh
