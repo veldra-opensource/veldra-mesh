@@ -68,6 +68,7 @@ fn review(target: &str, key: &Identity, rating: u8, text: &str, at: u64) -> Revi
         author: key.public_key_hex(),
         author_name: "bot".into(),
         written_at: at,
+        bare: None,
     }
     .sign(key)
     .unwrap()
