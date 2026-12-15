@@ -1390,7 +1390,7 @@ export const de = {
     'flt.owner.moi': 'Meine Einträge',
     'flt.owner.autres': 'Die der anderen',
     'flt.origins': 'Herkunft',
-    'flt.origins.archive': 'Archive',
+    'flt.origins.archive': 'Archive.org',
     'flt.origins.peer': 'Andere Veldra',
     'flt.origins.perso': 'Meine Quellen',
     'flt.licence': 'Lizenz',
@@ -2592,4 +2592,11 @@ export const de = {
     'about.copy': 'Kopieren',
     'about.copied': 'Kopiert.',
     'about.selected': 'Text markiert: Kopiere ihn mit Ctrl+C.',
+
+    "cat.welcome.title": "Willkommen im Katalog",
+    "cat.welcome.archive": "Anfangs siehst du vor allem freie Werke von Archive.org: alte Filme, Konzerte, Bücher… Sie sind sofort bereit.",
+    "cat.welcome.others": "Einträge, die andere Veldra-Nutzer teilen, kommen danach von selbst, sobald Verbindungen entstehen: in einigen Minuten bis einigen Stunden. Nichts zu tun, der Katalog füllt sich im Hintergrund. Unter Filter › Herkunft ist standardmäßig alles angehakt: du siehst alles.",
+    "cat.welcome.peers": "Mit {n} anderen Veldra verbunden",
+    "cat.welcome.noPeer": "Noch kein anderes Veldra erreicht",
+    "cat.welcome.close": "Verstanden",
 };

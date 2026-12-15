@@ -36,6 +36,10 @@ On release, that block becomes the version heading.
 - 🇫🇷 Catalogue : la croix du bandeau « Import des sources » propose aussi 48 h et « Pour toujours ». Réglages › Scan a un interrupteur pour le réafficher (#225).
 - 🇬🇧 Catalogue: the cross on the "Source import" banner also offers 48 h and "For good". Settings › Scan has a switch to show it again (#225).
 
+### Corrections · Fixes
+- 🇫🇷 Catalogue : un bandeau explique aux nouveaux utilisateurs, les premiers jours, que les œuvres d'Archive.org s'affichent d'abord et que les fiches des autres Veldra arrivent ensuite toutes seules (avec le nombre de Veldra joints). Dans Filtres › Provenance, tout est coché par défaut, et les cases « Autres Veldra », « Avec affiche » et « Avec résumé » affichent de nouveau leur nom (#227).
+- 🇬🇧 Catalogue: for the first days, a banner tells newcomers that Archive.org works show up first and that the other Veldra listings arrive on their own afterwards (with how many Veldra are reached). In Filters › Origin everything is ticked by default, and the "Other Veldras", "With poster" and "With summary" chips show their name again (#227).
+
 ## v0.3.17 · 2026-12-14
 
 ### Corrections · Fixes

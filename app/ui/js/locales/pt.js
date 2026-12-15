@@ -1390,7 +1390,7 @@ export const pt = {
     'flt.owner.moi': 'Minhas fichas',
     'flt.owner.autres': 'As dos outros',
     'flt.origins': 'Origem',
-    'flt.origins.archive': 'Archive',
+    'flt.origins.archive': 'Archive.org',
     'flt.origins.peer': 'Outros Veldra',
     'flt.origins.perso': 'Minhas fontes',
     'flt.licence': 'Licença',
@@ -2592,4 +2592,11 @@ export const pt = {
     'about.copy': 'Copiar',
     'about.copied': 'Copiado.',
     'about.selected': 'Texto selecionado: copie com Ctrl+C.',
+
+    "cat.welcome.title": "Bem-vindo ao catálogo",
+    "cat.welcome.archive": "No início você vê sobretudo obras livres do Archive.org: filmes antigos, concertos, livros… Ficam prontas na hora.",
+    "cat.welcome.others": "As fichas compartilhadas por outros usuários do Veldra chegam depois sozinhas, conforme as conexões acontecem: de alguns minutos a algumas horas. Nada a fazer, o catálogo se preenche em segundo plano. Em Filtros › Origem tudo vem marcado por padrão: você vê tudo.",
+    "cat.welcome.peers": "Conectado a {n} outro(s) Veldra",
+    "cat.welcome.noPeer": "Nenhum outro Veldra alcançado ainda",
+    "cat.welcome.close": "Entendi",
 };
