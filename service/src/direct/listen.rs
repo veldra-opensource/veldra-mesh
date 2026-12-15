@@ -131,7 +131,9 @@ pub fn start() {
     let token = match token() {
         Ok((t, created)) => {
             if created {
-                eprintln!("direct connection: new token created (to paste in Settings › Server): {t}");
+                eprintln!(
+                    "direct connection: new token created (to paste in Settings › Server): {t}"
+                );
             } else {
                 eprintln!("direct connection: token shown by `veldrad jeton`");
             }

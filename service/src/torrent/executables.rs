@@ -348,10 +348,7 @@ pub enum Contents {
         traps: Vec<crate::protection::traps::Trap>,
     },
     #[serde(rename = "erreur")]
-    Error {
-        code: &'static str,
-        detail: String,
-    },
+    Error { code: &'static str, detail: String },
 }
 
 impl Engine {
@@ -510,7 +507,10 @@ mod tests {
         assert!(Alert::new(found.clone(), Some("film".into())).unexpected);
         assert!(Alert::new(found.clone(), Some("serie".into())).unexpected);
         assert!(Alert::new(found.clone(), Some("musique".into())).unexpected);
-        assert!(Alert::new(found.clone(), None).unexpected, "unknown listing");
+        assert!(
+            Alert::new(found.clone(), None).unexpected,
+            "unknown listing"
+        );
         assert!(!Alert::new(found.clone(), Some("logiciel".into())).unexpected);
         assert!(!Alert::new(found, Some("jeu".into())).unexpected);
     }

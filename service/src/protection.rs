@@ -335,12 +335,20 @@ fn locked_archives(items: &[(Item, PathBuf)], spotted: &mut Vec<Trap>) {
         .find(|(i, p)| traps::mentions_password(&i.path) || traps::mentions_password(&read_note(p)))
         .map(|(i, _)| i.path.clone());
     for (item, path) in items.iter().filter(|(i, _)| traps::is_archive(&i.path)) {
-        if spotted.iter().any(|t| t.file == item.path && t.code.starts_with("archive_")) {
+        if spotted
+            .iter()
+            .any(|t| t.file == item.path && t.code.starts_with("archive_"))
+        {
             continue;
         }
         if archive::encrypted(path) == Some(true) {
             spotted.push(Trap {
-                code: if note.is_some() { "archive_mot_de_passe" } else { "archive_chiffree" }.into(),
+                code: if note.is_some() {
+                    "archive_mot_de_passe"
+                } else {
+                    "archive_chiffree"
+                }
+                .into(),
                 file: item.path.clone(),
                 detail: note.clone(),
             });
@@ -388,7 +396,14 @@ pub fn start(ctx: Context) {
                         r.announced_size_of_hash(&id).ok().flatten(),
                     )
                 };
-                let check = run(&ctx.engine, &id, &items, &options, category.as_deref(), announced);
+                let check = run(
+                    &ctx.engine,
+                    &id,
+                    &items,
+                    &options,
+                    category.as_deref(),
+                    announced,
+                );
                 if check.verdict.as_deref() == Some("menace") {
                     let mut check = check;
                     match ctx.engine.pause(&id) {
@@ -446,7 +461,11 @@ fn run(
     check.total = picked.len() as u32;
     set_check(id, &check);
     check.antivirus = Some(if !options.local_scan {
-        AntivirusCheck { engine: None, outcome: None, skipped: Some("desactive".into()) }
+        AntivirusCheck {
+            engine: None,
+            outcome: None,
+            skipped: Some("desactive".into()),
+        }
     } else if let Some(av) = Antivirus::find() {
         let mut outcome = Outcome::Clean;
         for (n, (_, path)) in picked.iter().enumerate() {
@@ -462,9 +481,17 @@ fn run(
             check.done = n as u32 + 1;
             set_check(id, &check);
         }
-        AntivirusCheck { engine: Some(av.engine), outcome: Some(outcome), skipped: None }
+        AntivirusCheck {
+            engine: Some(av.engine),
+            outcome: Some(outcome),
+            skipped: None,
+        }
     } else {
-        AntivirusCheck { engine: None, outcome: None, skipped: Some("absent".into()) }
+        AntivirusCheck {
+            engine: None,
+            outcome: None,
+            skipped: Some("absent".into()),
+        }
     });
 
     if options.signature {
@@ -473,7 +500,9 @@ fn run(
         let signed: Vec<usize> = picked
             .iter()
             .enumerate()
-            .filter(|(_, (i, _))| signature::SIGNED_KINDS.contains(&traps::extension(&i.path).as_str()))
+            .filter(|(_, (i, _))| {
+                signature::SIGNED_KINDS.contains(&traps::extension(&i.path).as_str())
+            })
             .map(|(n, _)| n)
             .collect();
         let paths: Vec<&Path> = signed.iter().map(|&n| picked[n].1.as_path()).collect();
@@ -521,7 +550,10 @@ fn fingerprints(engine: &Engine, id: &str, picked: &[(Item, PathBuf)], check: &m
                 .unwrap_or_default()
         });
         let stale = |a: &Option<Answer>| {
-            matches!(a, None | Some(Answer::NoKey | Answer::Quota | Answer::Error { .. }))
+            matches!(
+                a,
+                None | Some(Answer::NoKey | Answer::Quota | Answer::Error { .. })
+            )
         };
         if let Some(client) = &client {
             if stale(&known.virustotal) {
@@ -576,7 +608,12 @@ mod tests {
     }
 
     fn clean() -> Answer {
-        Answer::Known { malicious: Some(0), engines: Some(70), label: None, bad: false }
+        Answer::Known {
+            malicious: Some(0),
+            engines: Some(70),
+            label: None,
+            bad: false,
+        }
     }
 
     fn finished(files: Vec<FileCheck>, av: Outcome, traps: Vec<Trap>) -> Check {
@@ -593,37 +630,88 @@ mod tests {
 
     #[test]
     fn verdicts() {
-        let ok = finished(vec![file("a.exe", Some(clean()), None)], Outcome::Clean, vec![]);
+        let ok = finished(
+            vec![file("a.exe", Some(clean()), None)],
+            Outcome::Clean,
+            vec![],
+        );
         assert_eq!(ok.verdict.as_deref(), Some("verifie"));
         assert_eq!(ok.state, "fini");
         // Known from the lists of software, without VirusTotal key.
-        let nsrl = Answer::Known { malicious: None, engines: None, label: Some("VLC".into()), bad: false };
-        let ok = finished(vec![file("vlc.exe", Some(Answer::NoKey), Some(nsrl))], Outcome::Clean, vec![]);
+        let nsrl = Answer::Known {
+            malicious: None,
+            engines: None,
+            label: Some("VLC".into()),
+            bad: false,
+        };
+        let ok = finished(
+            vec![file("vlc.exe", Some(Answer::NoKey), Some(nsrl))],
+            Outcome::Clean,
+            vec![],
+        );
         assert_eq!(ok.verdict.as_deref(), Some("verifie"));
         // Unknown file: caution.
-        let unknown = finished(vec![file("a.exe", Some(Answer::Unknown), None)], Outcome::Clean, vec![]);
+        let unknown = finished(
+            vec![file("a.exe", Some(Answer::Unknown), None)],
+            Outcome::Clean,
+            vec![],
+        );
         assert_eq!(unknown.verdict.as_deref(), Some("prudence"));
         // A trap is enough for caution.
-        let trap = Trap { code: "raccourci".into(), file: "x.lnk".into(), detail: None };
-        let c = finished(vec![file("a.exe", Some(clean()), None)], Outcome::Clean, vec![trap]);
+        let trap = Trap {
+            code: "raccourci".into(),
+            file: "x.lnk".into(),
+            detail: None,
+        };
+        let c = finished(
+            vec![file("a.exe", Some(clean()), None)],
+            Outcome::Clean,
+            vec![trap],
+        );
         assert_eq!(c.verdict.as_deref(), Some("prudence"));
         // Antivirus or known malware: threat.
-        let av = Outcome::Threat { name: "Trojan".into(), file: None };
+        let av = Outcome::Threat {
+            name: "Trojan".into(),
+            file: None,
+        };
         assert_eq!(
-            finished(vec![file("a.exe", Some(clean()), None)], av, vec![]).verdict.as_deref(),
+            finished(vec![file("a.exe", Some(clean()), None)], av, vec![])
+                .verdict
+                .as_deref(),
             Some("menace")
         );
-        let bad = Answer::Known { malicious: Some(41), engines: Some(72), label: None, bad: true };
+        let bad = Answer::Known {
+            malicious: Some(41),
+            engines: Some(72),
+            label: None,
+            bad: true,
+        };
         assert_eq!(
-            finished(vec![file("a.exe", Some(bad), None)], Outcome::Clean, vec![]).verdict.as_deref(),
+            finished(vec![file("a.exe", Some(bad), None)], Outcome::Clean, vec![])
+                .verdict
+                .as_deref(),
             Some("menace")
         );
     }
 
     #[test]
     fn programs_checked_first() {
-        let item = |p: &str, size| (Item { path: p.into(), size, executable: false }, PathBuf::from(p));
-        let items = [item("a/film.mkv", 9), item("a/data.zip", 5), item("a/setup.exe", 1), item("a/b.exe", 3)];
+        let item = |p: &str, size| {
+            (
+                Item {
+                    path: p.into(),
+                    size,
+                    executable: false,
+                },
+                PathBuf::from(p),
+            )
+        };
+        let items = [
+            item("a/film.mkv", 9),
+            item("a/data.zip", 5),
+            item("a/setup.exe", 1),
+            item("a/b.exe", 3),
+        ];
         let (picked, more) = to_check(&items);
         let names: Vec<&str> = picked.iter().map(|(i, _)| i.path.as_str()).collect();
         assert_eq!(names, ["a/b.exe", "a/setup.exe", "a/data.zip"]);
@@ -650,8 +738,22 @@ mod tests {
         let note = dir.path().join("LISEZ-MOI.txt");
         std::fs::write(&note, "Mot de passe : 1234").unwrap();
         let items = vec![
-            (Item { path: "x/x.zip".into(), size: 38, executable: false }, zip),
-            (Item { path: "x/LISEZ-MOI.txt".into(), size: 19, executable: false }, note),
+            (
+                Item {
+                    path: "x/x.zip".into(),
+                    size: 38,
+                    executable: false,
+                },
+                zip,
+            ),
+            (
+                Item {
+                    path: "x/LISEZ-MOI.txt".into(),
+                    size: 19,
+                    executable: false,
+                },
+                note,
+            ),
         ];
         let mut spotted = Vec::new();
         locked_archives(&items, &mut spotted);

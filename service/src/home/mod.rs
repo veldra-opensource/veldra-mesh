@@ -3,6 +3,8 @@
 //! goals, duplicates and requests. A single thread makes the round every
 //! minute; the local API routes are in `api`.
 
+#[cfg(test)]
+mod abuse_tests;
 pub mod alerts;
 pub mod api;
 pub mod channels;
