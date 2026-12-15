@@ -269,3 +269,9 @@
 @container (max-width: 820px) {
     .srv-grid, .srv-grid--wide, .srv-ports, .srv-summary { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Add › "I have a code" */
+.srv-link { display: grid; gap: var(--space-3); justify-items: start; padding-top: var(--space-3); border-top: 1px solid var(--color-border); }
+.srv-link > .srv-auth { width: 100%; }
+.srv-link__code { font-family: var(--font-mono, ui-monospace, monospace); letter-spacing: 0.1em; }
+.srv-options--2 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }

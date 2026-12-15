@@ -452,6 +452,17 @@ fn route(request: &mut Request, s: &Services) -> Reply {
         return reply;
     }
 
+    if let Some(query) = url.strip_prefix("/v1/meteo?") {
+        let get = |name: &str| {
+            query.split('&').find_map(|kv| {
+                let (k, v) = kv.split_once('=')?;
+                (k == name).then(|| decode_query(v))
+            })
+        };
+        let (city, lang) = (get("ville").unwrap_or_default(), get("langue").unwrap_or_default());
+        return s.rt.block_on(crate::web_tools::weather(&city, &lang));
+    }
+
     if let Some(rest) = url.strip_prefix("/v1/calendrier") {
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         let path: Vec<&str> = path.trim_start_matches('/').split('/').collect();
@@ -935,6 +946,27 @@ fn route(request: &mut Request, s: &Services) -> Reply {
             Ok(serde_json::json!({}))
         }
         (Method::Get, ["v1", "createur", "lettres"]) => to_json(s.creator_mail.all()),
+        // Written on a server's web page: sealed here, as the app does.
+        (Method::Post, ["v1", "createur", "ecrire"]) => {
+            let ask: serde_json::Value = body_up_to(request, 4 * 1024 * 1024)?;
+            let letter = crate::web_tools::creator_letter(&ask)?;
+            if !s.creator_mail.add(&letter, crate::creator_mail::HERE) {
+                return Err((400, "Lettre refusée.".into()));
+            }
+            Ok(serde_json::json!({}))
+        }
+        (Method::Get, ["v1", "cles-api"]) => Ok(crate::web_tools::api_keys()),
+        (Method::Put, ["v1", "cles-api"]) => {
+            let ask: serde_json::Value = body(request)?;
+            let reply = crate::web_tools::api_key_set(&ask)?;
+            s.wake_enrich.notify_one();
+            s.wake_meta.notify_one();
+            Ok(reply)
+        }
+        (Method::Post, ["v1", "cles-api", id, "tester"]) => {
+            let ok = s.rt.block_on(crate::web_tools::api_key_test(id))?;
+            Ok(json!(ok))
+        }
         (Method::Get, ["v1", "vpn"]) => {
             let network = s
                 .settings
@@ -1290,6 +1322,35 @@ fn relaunch(s: &Services, source: Option<&str>) -> Result<(), (u16, String)> {
         s.wake_meta.notify_one();
     }
     Ok(())
+}
+
+/// Decodes a query value (`%XX`, `+`).
+pub(crate) fn decode_query(v: &str) -> String {
+    let bytes = v.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%')
+            .then(|| bytes.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (hex, bytes[i]) {
+            (Some(b), _) => {
+                out.push(b);
+                i += 3;
+            }
+            (None, b'+') => {
+                out.push(b' ');
+                i += 1;
+            }
+            (None, b) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 pub(crate) fn body<T: DeserializeOwned>(request: &mut Request) -> Result<T, (u16, String)> {

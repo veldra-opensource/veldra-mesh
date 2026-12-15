@@ -35,6 +35,15 @@ pub fn keep(account: &WebAccount) -> Result<(), String> {
     Ok(())
 }
 
+/// Keeps the account without sending it (the caller sends it itself).
+pub fn keep_quietly(account: &WebAccount) -> Result<(), String> {
+    if !account.valid() {
+        return Err("Compte invalide.".into());
+    }
+    let raw = serde_json::to_vec(account).map_err(|e| e.to_string())?;
+    fsutil::write_private(&path(), &raw).map_err(|e| e.to_string())
+}
+
 /// Does the server need the account? (`state`: relay state.)
 pub fn outdated(state: &serde_json::Value) -> bool {
     if state["page_web"].is_null() {

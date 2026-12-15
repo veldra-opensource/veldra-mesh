@@ -161,6 +161,7 @@ Toutes les versions sont dans la **[dernière Release](https://github.com/Veldra
 | Toute distribution Linux | `…-x86_64.AppImage`, ou `…-linux-x86_64.tar.gz` puis `./installer.sh` (mises à jour automatiques) |
 | **macOS 11+**, Apple Silicon (M1…M4) · Intel | `…-macOS-AppleSilicon.dmg` · `…-macOS-Intel.dmg` |
 | **NAS / serveur** (Synology, QNAP, Unraid…) | Image Docker `ghcr.io/veldra-opensource/veldra-mesh`, voir [docs/DOCKER.md](docs/DOCKER.md) |
+| **Serveur Linux sans Docker** | `curl -fsSL https://raw.githubusercontent.com/veldra-opensource/veldra-mesh/main/tools/linux/install-server.sh \| sudo sh` (version signée, service systemd, page web sur le port 47821), voir [docs/DOCKER.md](docs/DOCKER.md#linux-sans-docker) |
 
 <details>
 <summary><b>Windows affiche « Windows a protégé votre ordinateur »</b></summary>

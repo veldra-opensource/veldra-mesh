@@ -2,7 +2,7 @@
  * Tools shared by the Shop windows: thumbnails, addresses of
  * installed files, labels.
  */
-import { api } from '../api.js';
+import { api, WEB } from '../api.js';
 import { t } from '../i18n.js';
 import { el, prefs } from '../ui.js';
 
@@ -14,11 +14,12 @@ export function softwareAccepted() {
 }
 
 const IN_APP = Boolean(window.__TAURI__);
-const BASE = navigator.userAgent.includes('Windows') ? 'http://boutique.localhost/' : 'boutique://localhost/';
+// On a server's web page, the page serves the same files (web_page/media.rs).
+const BASE = WEB ? '/web/boutique/' : navigator.userAgent.includes('Windows') ? 'http://boutique.localhost/' : 'boutique://localhost/';
 
-/** Address of an installed background, or of a screenshot; `null` outside the app. */
+/** Address of an installed background, or of a screenshot; `null` in the preview. */
 export function fileUrl(id, capture) {
-    if (!IN_APP || !/^[0-9a-f]{32}$/.test(id)) return null;
+    if ((!IN_APP && !WEB) || !/^[0-9a-f]{32}$/.test(id)) return null;
     return capture === undefined ? `${BASE}${id}` : `${BASE}${id}/capture/${capture}`;
 }
 

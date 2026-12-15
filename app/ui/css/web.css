@@ -1,0 +1,51 @@
+/* Server web page (js/web/): banner, first start, This server, folder explorer. */
+
+.web-banner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 6px 16px; font-size: 0.82rem; color: var(--color-text-muted); background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface)); border-bottom: 1px solid var(--color-border); }
+.web-banner strong { color: var(--color-text); }
+.web-note { margin: 0; font-size: 0.85rem; color: var(--color-text-muted); }
+html[data-web] #auth .tabs, html[data-web] #auth .form__hint, html[data-web] #auth [data-region-tab] { display: none !important; }
+html[data-web] .web-gone { display: none !important; }
+html[data-setup] #auth { visibility: hidden; }
+
+/* First start */
+.web-setup { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: start center; overflow-y: auto; padding: var(--space-8) var(--space-4); background-color: var(--color-background); }
+.web-setup__card { display: grid; gap: var(--space-6); width: min(760px, 100%); padding: var(--space-8); }
+.web-setup__head { display: flex; align-items: center; gap: var(--space-4); }
+.web-setup__head .muted { margin: var(--space-1) 0 0; }
+.web-setup__logo { width: 48px; height: 48px; flex: none; color: var(--color-primary); }
+.web-setup__title { margin: 0; font-size: 1.4rem; }
+.web-setup__steps { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin: 0; padding: 0; list-style: none; }
+.web-setup__steps li { display: flex; align-items: center; gap: var(--space-2); font-size: 0.86rem; font-weight: 600; color: var(--color-text-muted); }
+.web-setup__num { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--color-border); border-radius: 50%; font-size: 0.78rem; }
+.web-setup__steps li[aria-current="true"] { color: var(--color-text); }
+.web-setup__steps li[aria-current="true"] .web-setup__num { border-color: var(--color-primary); background-color: var(--color-primary); color: var(--color-on-solid); }
+.web-setup__steps li.is-done .web-setup__num { border-color: var(--color-success); background-color: var(--color-success); color: var(--color-on-solid); }
+.web-setup__body > [hidden], .web-setup__body [hidden] { display: none !important; }
+.web-setup__ways { justify-content: flex-start; }
+.web-setup__foot { display: flex; align-items: center; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+.web-setup__foot[hidden] { display: none; }
+.web-setup__space { flex: 1; }
+.web-setup__done { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) 0; text-align: center; }
+.web-setup__done-icon { width: 48px; height: 48px; color: var(--color-success); }
+
+/* Link an app: the code */
+.web-steps { margin: 0; padding-left: 1.2em; color: var(--color-text-muted); font-size: 0.9rem; line-height: 1.6; }
+.web-code-box { display: grid; gap: var(--space-1); }
+.web-code-box[hidden] { display: none; }
+.web-code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 2rem; letter-spacing: 0.15em; color: var(--color-text); }
+
+/* Folder explorer of the server */
+.web-folders { width: min(620px, calc(100vw - 2 * var(--space-6))); }
+.web-folders__path { flex: 1; }
+.web-folders__up { transform: rotate(180deg); }
+.web-folders__list { display: grid; gap: 2px; max-height: 50vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.web-folders__item { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); border: 0; background: none; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
+.web-folders__item:hover, .web-folders__item:focus-visible { background-color: var(--color-surface-raised); }
+
+/* Settings › This server: the same narrow-width layout as Settings › Server
+   (server.css stacks its cards under 820 px of section width). */
+#s-ce-serveur { container-type: inline-size; }
+.settings-sections:has(> #s-ce-serveur:not([hidden])) { max-width: 1320px; }
+.web-folders__item:disabled { cursor: default; color: var(--color-text-muted); }
+.web-folders__item:disabled:hover { background: none; }
+.web-folders__size { margin-left: auto; font-size: 0.8rem; }
