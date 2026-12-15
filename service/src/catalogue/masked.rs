@@ -81,6 +81,7 @@ impl Catalogue {
             .map_err(|e| e.to_string())?;
         // Its reviews too, and their weight on the reputation of others.
         self.drop_reviews_of(publisher).map_err(|e| e.to_string())?;
+        self.drop_removals_of(publisher).map_err(|e| e.to_string())?;
         // `lower`: listings kept before uppercase keys were refused.
         let removed = self
             .remove_where("lower(publisher) = ?1", publisher)

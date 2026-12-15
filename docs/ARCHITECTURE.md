@@ -32,6 +32,7 @@ code and docs for each French one you may meet there.
 | retraits | revocations | Signed list of withdrawn plugins / listings |
 | avis | review | Signed rating/comment on a listing |
 | vide (fiche vide) | bare (bare listing) | Listing with no description, picture or details |
+| signalement | removal vote | Signed request to mask a listing |
 | souhait, envie | wish | A request for content someone wants |
 | demande | request | A wish published on the DHT (`veldra:demande:v1`) |
 | salon | room | Chat room (one per listing, or public) |
@@ -313,6 +314,27 @@ warning. Tables `fiches_bare` and `publisher_bare` are rebuilt with the reputati
 Local API: `GET` and `POST {value, pseudo}` on `/v1/catalogue/fiche/{id}/vide`; the
 profile lists every listing (`POST /v1/catalogue/publisher/{key}/fiches {offset, limit}`)
 and the reviews received.
+
+Removal votes (`crates/veldra-core/src/removal.rs`, `service/src/catalogue/removals.rs`,
+`service/src/removals.rs`): "Propose removal" at the bottom of a listing, with a reason
+(`fake`, `malware`, `spam`, `illegal`). The vote is signed by the author's share key (prefix
+`veldra-signalement:`), targets the torrent like a review, one vote per author and per torrent,
+the most recent wins, and a vote without a reason is a withdrawal. Votes pass from peer to peer
+like reviews (`GET /v1/signalements?apres=<line>`, fetched after the reviews). Each Veldra counts
+them itself (`refresh_removed`, after each sync and each local vote): a listing is masked once
+at least 3 different people voted, at least 2 of them are trusted, **and** their weight
+reaches 3. The sharers of the listing never count. A trusted voice weighs 1: a vote written
+here, or a key that has both a proof-of-work stamp and a history (a month and five reviews or
+votes received). A stamp alone is cheap to mint for a few keys, so a key that is stamped or old
+but not both weighs 0.5, at most 1 together; a new key 0.25, at most 0.5 together. Without
+trusted voices the total stays under 3, so a batch of fresh keys can never mask a listing. Same limits as reviews (signature, known target, no vote on one's own shares, future
+dates refused, 30 new votes per author per day, 2000 in total, 300 authors per torrent, masked
+sharers dropped). Masked listings go to `fiches_removed` with their exact name key and hash;
+`catalogue_sql::HIDE_REMOVED` drops them from the catalogue search (and so the home page and
+Torznab), peer search answers, keyword alerts and the offline read, **unless** the query is
+their exact torrent name or fingerprint (`exact_query`). A 40-character fingerprint or a magnet
+link typed in the search finds its listings directly. Nothing is deleted. Local API: `GET`,
+`POST {reason}` and `DELETE` on `/v1/catalogue/fiche/{id}/suppression`.
 
 Share wishes (`service/src/wants.rs`): a download with nobody to
 send it is announced on the DHT at the SHA-1 address of `veldra:demande:v1:<hash>`.
