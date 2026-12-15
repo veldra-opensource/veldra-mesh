@@ -13,8 +13,8 @@ use crate::state::AppState;
 
 #[derive(Serialize)]
 pub struct SessionInfo {
-    pseudo: String,
-    fingerprint: String,
+    pub(crate) pseudo: String,
+    pub(crate) fingerprint: String,
     /// Set if "Remember me" could not be saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     remember_error: Option<String>,
