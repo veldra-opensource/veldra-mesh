@@ -31,6 +31,8 @@ On release, that block becomes the version heading.
 
 
 ### Corrections · Fixes
+- 🇫🇷 Serveur Docker / NAS : sa page web propose aussi « Proposer la suppression » et « Fiche vide ? » sur une fiche, comme l'application
+- 🇬🇧 Docker / NAS server: its web page also offers "Propose removal" and "Bare listing?" on a listing, like the app
 - 🇫🇷 Catalogue : une fiche dont la dernière vérification trouve 0 source n'est plus affichée, même si elle a été vue en ligne il y a quelques minutes ou si un autre Veldra la dit en ligne ; elle est revérifiée une heure plus tard et revient dès qu'une source réapparaît.
 - 🇬🇧 Catalogue: a listing whose last check finds 0 sources is no longer shown, even if it was seen online a few minutes ago or another Veldra says it is online; it is checked again an hour later and comes back as soon as a source reappears.
 - 🇫🇷 Anti-spam : une demande datée dans le futur est refusée (elle ne disparaissait jamais) ; le chat limite chaque personne à 5 messages par minute et à un tiers de l'historique d'un salon (une seule personne ne peut plus effacer la discussion) ; des salons inventés en masse ne bloquent plus l'ouverture d'un nouveau salon ; le résumé et l'affiche ajoutés à la fiche d'un autre sont choisis selon l'accord et la confiance, plus selon la date (un inconnu ne peut plus remplacer un résumé par une pub) (#233).
