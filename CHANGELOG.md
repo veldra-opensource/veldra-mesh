@@ -44,6 +44,13 @@ On release, that block becomes the version heading.
 - 🇫🇷 Catalogue : une fiche reçue d'un autre Veldra dont le titre se résume au nom du logiciel (« Veldra », « Veldra Mesh », « VELDRA 1080p »…) n'est plus affichée ni retransmise ; celles déjà reçues sont retirées une fois en arrière-plan. Les vrais titres qui contiennent le mot restent (#228).
 - 🇬🇧 Catalogue: a listing received from another Veldra whose title is only the software's name ("Veldra", "Veldra Mesh", "VELDRA 1080p"…) is no longer shown nor passed on; those already received are removed once in the background. Real titles containing the word stay (#228).
 
+- 🇫🇷 Catalogue : la croix du bandeau « Import des sources » propose aussi 48 h et « Pour toujours ». Réglages › Scan a un interrupteur pour le réafficher (#225).
+- 🇬🇧 Catalogue: the cross on the "Source import" banner also offers 48 h and "For good". Settings › Scan has a switch to show it again (#225).
+
+### Corrections · Fixes
+- 🇫🇷 Catalogue : un bandeau explique aux nouveaux utilisateurs, les premiers jours, que les œuvres d'Archive.org s'affichent d'abord et que les fiches des autres Veldra arrivent ensuite toutes seules (avec le nombre de Veldra joints). Dans Filtres › Provenance, tout est coché par défaut, et les cases « Autres Veldra », « Avec affiche » et « Avec résumé » affichent de nouveau leur nom (#227).
+- 🇬🇧 Catalogue: for the first days, a banner tells newcomers that Archive.org works show up first and that the other Veldra listings arrive on their own afterwards (with how many Veldra are reached). In Filters › Origin everything is ticked by default, and the "Other Veldras", "With poster" and "With summary" chips show their name again (#227).
+
 ### Projet · Project
 - 🇫🇷 Notes de version : chaque version publiée sur GitHub (application et serveur) commence par ce qui a changé, en français puis en anglais, repris de ce journal.
 - 🇬🇧 Release notes: every version published on GitHub (app and server) starts with what changed, in French then English, taken from this changelog.

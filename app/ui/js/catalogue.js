@@ -23,6 +23,7 @@ import { followButton } from './channels.js';
 import { laterButton, laterIds, laterMark } from './later.js';
 import { listingCopies } from './listing-copies.js';
 import { moreProgress, randomId, stepNow } from './catalogue-more.js';
+import { welcomeBanner } from './catalogue-welcome.js';
 
 export { CATEGORIES, episodeBadge, poster } from './catalogue-cards.js';
 const PAGE = 50;
@@ -72,6 +73,9 @@ export function initCatalogue() {
     const search = document.querySelector('[data-search]');
     const dialog = document.getElementById('listing-dialog');
     bindDialog(dialog);
+    // First days: "Archive.org first, the rest is on its way" (before the
+    // display modes, which mark this PC as an older installation).
+    chips.before(welcomeBanner());
 
     const state = {
         category: null, genre: null, query: '', offset: 0, loaded: false, request: 0, later: false,
