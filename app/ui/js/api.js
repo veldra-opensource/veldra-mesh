@@ -114,6 +114,7 @@ export const api = {
     catalogueMask: (publisher, name) => call('catalogue_mask', { publisher, name }),
     catalogueUnmask: (publisher) => call('catalogue_unmask', { publisher }),
     publisherProfile: (publisher) => call('publisher_profile', { publisher }),
+    publisherListings: (publisher, offset, limit) => call('publisher_listings', { publisher, offset, limit }),
     publishersReputation: (keys) => call('publishers_reputation', { keys }),
     channels: () => call('channels_list'),
     channelFollow: (publisher, name) => call('channel_follow', { publisher, name }),
@@ -308,6 +309,8 @@ export const api = {
     wishAdd: (kind, tmdb, pseudo) => call('wish_add', { kind, tmdb, pseudo }),
     wishWithdraw: (work) => call('wish_withdraw', { work }),
     listingReviews: (id) => call('listing_reviews', { id }),
+    listingBareVotes: (id) => call('listing_bare_votes', { id }),
+    listingBareVote: (id, value, pseudo) => call('listing_bare_vote', { id, value, pseudo }),
     listingReviewWrite: (id, rating, text, pseudo) => call('listing_review_write', { id, rating, text, pseudo }),
     listingReviewWithdraw: (id) => call('listing_review_withdraw', { id }),
 };
