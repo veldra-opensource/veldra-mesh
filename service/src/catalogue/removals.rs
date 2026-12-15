@@ -457,9 +457,16 @@ mod tests {
         testdata::seed(&c).unwrap();
         c.db.execute_batch("UPDATE fiches SET origin = 'archive'")
             .unwrap();
+        // A listing whose name has several words, so that its first word
+        // alone is not an exact-name search (the row order of a bare
+        // "LIMIT 1" depends on the indexes).
         let id: String =
-            c.db.query_row("SELECT id FROM fiches LIMIT 1", [], |r| r.get(0))
-                .unwrap();
+            c.db.query_row(
+                "SELECT id FROM fiche_search WHERE name LIKE '% %' ORDER BY id LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         let target = c.review_target(&id).unwrap().unwrap();
         let name: String =
             c.db.query_row("SELECT name FROM fiche_search WHERE id = ?1", [&id], |r| {
