@@ -15,6 +15,13 @@ Workflow: [`.forgejo/workflows/chain.yml`](../../.forgejo/workflows/chain.yml).
 | 6 | **Torznab** against a real Prowlarr | WSL, Docker | [`prowlarr.sh`](prowlarr.sh) |
 | 7 | **Real Linux**: the published .deb installed with apt on Debian 13 and Ubuntu 24.04, then updated to the candidate | WSL, Docker | [`linux.sh`](linux.sh) |
 
+Outside the chain, by hand: the **Docker / NAS server** check
+([`docker.yml`](../../.forgejo/workflows/docker.yml), [`docker.sh`](docker.sh))
+starts the published image and one built from the commit with the real
+`Dockerfile` (healthcheck, PUID, token, direct connection refused without a
+signature, server web page), then both with an app node of the commit, which
+must all find each other.
+
 ## Nothing reaches the real mesh
 
 Stages 3 to 7 run `veldrad` in Docker containers on a private network
