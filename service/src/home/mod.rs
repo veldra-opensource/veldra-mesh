@@ -3,6 +3,8 @@
 //! goals, duplicates and requests. A single thread makes the round every
 //! minute; the local API routes are in `api`.
 
+#[cfg(test)]
+mod abuse_tests;
 pub mod alerts;
 pub mod api;
 pub mod channels;
@@ -18,8 +20,6 @@ pub mod show;
 pub mod stats;
 mod tmdb_extra;
 pub mod wishes;
-#[cfg(test)]
-mod abuse_tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};

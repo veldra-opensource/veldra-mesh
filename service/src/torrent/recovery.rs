@@ -285,9 +285,7 @@ fn drop_from_session(dir: &Path, dropped: HashSet<String>) -> Vec<String> {
         for ext in ["torrent", "bitv"] {
             let _ = std::fs::remove_file(dir.join(format!("{hash}.{ext}")));
         }
-        eprintln!(
-            "share {hash}: a file no longer opens, torrent removed before being redone"
-        );
+        eprintln!("share {hash}: a file no longer opens, torrent removed before being redone");
     }
     out
 }

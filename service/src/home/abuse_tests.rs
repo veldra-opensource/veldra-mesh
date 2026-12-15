@@ -28,14 +28,23 @@ fn wish(key: &Identity, tmdb: u64, title: &str, name: &str, at: u64) -> Wish {
     .unwrap()
 }
 
-/// ATTACK 9 — immortal request: dated in the year 2100, it never expires,
-/// and is passed on from peer to peer (each service re-serves what it got).
+/// ATTACK 9 (closed) — immortal request: dated in the year 2100, it would
+/// never expire and be passed on from peer to peer. Now refused.
 #[test]
-fn abuse_future_dated_request_never_expires() {
+fn closed_future_dated_request_is_refused() {
     let me = Wishes::in_memory(Identity::generate());
     let bot = Identity::generate();
-    me.receive(vec![wish(&bot, 999_001, "AD cheap-iptv.example", "promo", 4_102_444_800)]);
-    assert_eq!(me.public().len(), 1, "kept and relayed to the others");
+    me.receive(vec![wish(
+        &bot,
+        999_001,
+        "AD cheap-iptv.example",
+        "promo",
+        4_102_444_800,
+    )]);
+    assert!(me.public().is_empty());
+    // A few hours ahead (a wrong clock) still goes through.
+    me.receive(vec![wish(&bot, 999_002, "Film", "fan", now() + 3 * 3600)]);
+    assert_eq!(me.public().len(), 1);
 }
 
 /// ATTACK 10 — title and poster hijack: the first request of a work sets
@@ -46,7 +55,13 @@ fn abuse_first_request_sets_title_and_poster_of_a_work() {
     let me = Wishes::in_memory(Identity::generate());
     let t = now();
     let bot = Identity::generate();
-    let mut list = vec![wish(&bot, 603, "Matrix 4K → cheap-iptv.example", "cheap-iptv.example", t)];
+    let mut list = vec![wish(
+        &bot,
+        603,
+        "Matrix 4K → cheap-iptv.example",
+        "cheap-iptv.example",
+        t,
+    )];
     for i in 0..5 {
         let real = Identity::generate();
         list.push(wish(&real, 603, "Matrix", &format!("fan{i}"), t));
@@ -72,11 +87,22 @@ fn abuse_sybil_requests_push_out_real_ones() {
     for k in 0..100u64 {
         let bot = Identity::generate();
         let list = (0..30)
-            .map(|i| wish(&bot, 100_000 + k * 100 + i, "AD cheap-iptv.example", "promo", t))
+            .map(|i| {
+                wish(
+                    &bot,
+                    100_000 + k * 100 + i,
+                    "AD cheap-iptv.example",
+                    "promo",
+                    t,
+                )
+            })
             .collect();
         me.receive(list);
     }
     let kept = me.public();
     assert_eq!(kept.len(), 3000);
-    assert!(kept.iter().all(|w| w.body.title.starts_with("AD")), "real requests gone");
+    assert!(
+        kept.iter().all(|w| w.body.title.starts_with("AD")),
+        "real requests gone"
+    );
 }

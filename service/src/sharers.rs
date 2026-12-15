@@ -401,10 +401,7 @@ mod tests {
             assert!(q.allow("iroh:x", 10));
         }
         assert!(!q.allow("iroh:x", 10));
-        assert!(
-            q.allow("iroh:y", 10),
-            "another requester has its own quota"
-        );
+        assert!(q.allow("iroh:y", 10), "another requester has its own quota");
         assert!(q.allow("iroh:x", 10 + HOUR), "new hour");
         let ip: IpAddr = "203.0.113.5".parse().unwrap();
         assert!(q.may_dial(ip, H, 0));

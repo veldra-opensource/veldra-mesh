@@ -95,7 +95,14 @@ fn abuse_sybil_keys_multiply_the_listing_quota() {
     for k in 0..20 {
         let key = Identity::generate();
         let page: Vec<Listing> = (0..10)
-            .map(|i| listing(&key, &format!("FREE IPTV {k}-{i} >>> cheap-iptv.example"), "", t))
+            .map(|i| {
+                listing(
+                    &key,
+                    &format!("FREE IPTV {k}-{i} >>> cheap-iptv.example"),
+                    "",
+                    t,
+                )
+            })
             .collect();
         accepted += crate::peers::admit(&cat, &daily, &page, &BTreeMap::new()).unwrap();
     }
@@ -113,27 +120,61 @@ fn abuse_ad_text_and_links_are_accepted() {
     let ad = "🔥 PROMO 🔥 Netflix 4K 2€/mois → https://cheap-iptv.example ☎ +33 6 00 00 00 00 \
               Telegram @spam_bot "
         .repeat(30);
-    let l = listing(&key, "Dune 2 2024 MULTi 2160p — visit cheap-iptv.example", &ad, now());
-    assert_eq!(crate::peers::admit(&cat, &daily, &[l], &BTreeMap::new()), Ok(1));
+    let l = listing(
+        &key,
+        "Dune 2 2024 MULTi 2160p — visit cheap-iptv.example",
+        &ad,
+        now(),
+    );
+    assert_eq!(
+        crate::peers::admit(&cat, &daily, &[l], &BTreeMap::new()),
+        Ok(1)
+    );
 }
 
-/// ATTACK 3 — complement hijack: anyone can sign a "complement" (summary +
-/// poster) for SOMEONE ELSE's listing; the most recent one is shown.
+/// ATTACK 3 (closed) — complement hijack: anyone can sign a "complement"
+/// (summary + poster) for SOMEONE ELSE's listing. The most recent one used
+/// to be shown, so a stranger dating theirs later replaced the honest
+/// summary. Now the choice goes by agreement, reputation, then arrival.
 #[test]
-fn abuse_complement_hijacks_another_sharers_listing() {
+fn closed_complement_cannot_hijack_by_date() {
     let cat = Mutex::new(Catalogue::in_memory().unwrap());
     let target = honest_peer_listing(&cat);
     let c = cat.lock().unwrap();
     let t = now();
     let honest = Identity::generate();
-    assert_eq!(c.insert_complement(&complement(&target, &honest, "Zombies.", t - 60)), Ok(true));
-    // The spammer dates its complement 23 h ahead (tolerated skew):
-    // it stays "the most recent" for a day and can be renewed forever.
+    assert_eq!(
+        c.insert_complement(&complement(&target, &honest, "Zombies.", t - 60)),
+        Ok(true)
+    );
     let spammer = Identity::generate();
     let ad = "Watch it in 4K on https://cheap-iptv.example";
-    assert_eq!(c.insert_complement(&complement(&target, &spammer, ad, t + 23 * 3600)), Ok(true));
+    assert_eq!(
+        c.insert_complement(&complement(&target, &spammer, ad, t + 23 * 3600)),
+        Ok(true)
+    );
     let shown = c.complement_for(&target).unwrap().unwrap();
-    assert_eq!(shown.body.overview, ad, "the ad replaces the honest summary");
+    assert_eq!(shown.body.overview, "Zombies.", "the honest summary stays");
+    // A badly rated publisher never wins, even if first.
+    drop(c);
+    let target = honest_peer_listing(&cat);
+    let c = cat.lock().unwrap();
+    assert_eq!(
+        c.insert_complement(&complement(&target, &spammer, ad, t)),
+        Ok(true)
+    );
+    assert_eq!(
+        c.insert_complement(&complement(&target, &honest, "Zombies.", t)),
+        Ok(true)
+    );
+    c.db.execute(
+        "INSERT OR REPLACE INTO publisher_reputation (publisher, score, weight, reviewers)
+         VALUES (?1, -2.0, 3.0, 6)",
+        [spammer.public_key_hex()],
+    )
+    .unwrap();
+    let shown = c.complement_for(&target).unwrap().unwrap();
+    assert_eq!(shown.body.overview, "Zombies.");
 }
 
 /// ATTACK 4 — complement squatting: three throwaway keys take the three
@@ -146,7 +187,10 @@ fn abuse_three_keys_lock_complements_forever() {
     let t = now();
     for _ in 0..3 {
         let k = Identity::generate();
-        assert_eq!(c.insert_complement(&complement(&target, &k, "spam", t - 10)), Ok(true));
+        assert_eq!(
+            c.insert_complement(&complement(&target, &k, "spam", t - 10)),
+            Ok(true)
+        );
     }
     let honest = Identity::generate();
     assert_eq!(
@@ -166,10 +210,20 @@ fn abuse_fake_reviews_lock_a_listing() {
     let t = now();
     for _ in 0..300 {
         let bot = Identity::generate();
-        let r = review(&target, &bot, 1, "FAKE, go to https://cheap-iptv.example instead", t);
+        let r = review(
+            &target,
+            &bot,
+            1,
+            "FAKE, go to https://cheap-iptv.example instead",
+            t,
+        );
         assert_eq!(c.insert_review(&r, t, false), Ok(true));
     }
     let real = Identity::generate();
     let r = review(&target, &real, 5, "Works, thanks!", t);
-    assert_eq!(c.insert_review(&r, t, false), Ok(false), "the real review is refused");
+    assert_eq!(
+        c.insert_review(&r, t, false),
+        Ok(false),
+        "the real review is refused"
+    );
 }

@@ -254,10 +254,7 @@ pub fn import_keys(keys: veldra_core::server_key::ServerKeys) -> std::io::Result
             veldra_core::fsutil::write_private(&data.join(name), &raw)?;
         }
     }
-    eprintln!(
-        "server key: backup restored ({})",
-        keys.fingerprint
-    );
+    eprintln!("server key: backup restored ({})", keys.fingerprint);
     Ok(())
 }
 
@@ -484,10 +481,7 @@ mod tests {
         assert_eq!(next.cache_limit_mb, 8192);
         assert!(!next.hide_adult);
         assert_eq!(next.network.listing_port, 50_000);
-        assert!(
-            next.sources.custom.is_empty(),
-            "no folder on a relay"
-        );
+        assert!(next.sources.custom.is_empty(), "no folder on a relay");
     }
 
     #[test]

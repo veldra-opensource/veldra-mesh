@@ -23,6 +23,8 @@ const LIFETIME: u64 = 60 * 86_400;
 /// Received requests kept, in total and per person.
 const TOTAL: usize = 3000;
 const PER_REQUESTER: usize = 30;
+/// Clock advance tolerated on the date of a received request.
+const MAX_CLOCK_SKEW: u64 = 24 * 3600;
 /// Requests in progress per user of this PC.
 pub const MAX_MINE: usize = 30;
 
@@ -174,7 +176,10 @@ impl Wishes {
         let mut state = self.lock();
         let mut changed = false;
         for wish in list.into_iter().take(TOTAL) {
-            if wish.body.requester == me || expired(&wish) || !wish.verify() {
+            // Dated in the future: refused, otherwise it would never expire
+            // (and would win over every later version).
+            let future = wish.body.requested_at > now().saturating_add(MAX_CLOCK_SKEW);
+            if wish.body.requester == me || future || expired(&wish) || !wish.verify() {
                 continue;
             }
             let same = |w: &Wish| {

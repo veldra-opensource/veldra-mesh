@@ -175,12 +175,16 @@ mod tests {
     fn powershell_lines() {
         assert_eq!(
             read_line("Valid|CN=VideoLAN, O=VideoLAN, C=FR"),
-            Signature::Signed { by: "VideoLAN".into() }
+            Signature::Signed {
+                by: "VideoLAN".into()
+            }
         );
         assert_eq!(read_line("NotSigned|"), Signature::Unsigned);
         assert_eq!(
             read_line("HashMismatch|CN=Evil"),
-            Signature::Invalid { detail: "HashMismatch".into() }
+            Signature::Invalid {
+                detail: "HashMismatch".into()
+            }
         );
     }
 

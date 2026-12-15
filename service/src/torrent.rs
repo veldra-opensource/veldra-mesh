@@ -167,7 +167,9 @@ impl Engine {
                     // The engine cannot bind to the VPN adapter: nothing
                     // goes out, rather than going through the normal connection.
                     Err(e) if vpn_device().is_some() => {
-                        eprintln!("VPN: torrent engine not bound to the adapter ({e:#}), traffic cut");
+                        eprintln!(
+                            "VPN: torrent engine not bound to the adapter ({e:#}), traffic cut"
+                        );
                         rt.block_on(Session::new_with_opts(
                             dir.clone(),
                             options_cut(settings, &folders, torrents_dir.clone()),
@@ -390,7 +392,10 @@ impl Engine {
         let h = self.handle(id)?;
         // A virus was found in it (#212): it is not shared again.
         anyhow::ensure!(
-            crate::protection::check_of(id).and_then(|c| c.verdict).as_deref() != Some("menace"),
+            crate::protection::check_of(id)
+                .and_then(|c| c.verdict)
+                .as_deref()
+                != Some("menace"),
             "Un virus a été trouvé dans ce téléchargement : il ne peut pas être repris. \
              Supprimez les fichiers."
         );
