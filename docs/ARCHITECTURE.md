@@ -31,6 +31,7 @@ code and docs for each French one you may meet there.
 | boutique | shop | Plugin store (Settings › Shop) |
 | retraits | revocations | Signed list of withdrawn plugins / listings |
 | avis | review | Signed rating/comment on a listing |
+| vide (fiche vide) | bare (bare listing) | Listing with no description, picture or details |
 | souhait, envie | wish | A request for content someone wants |
 | demande | request | A wish published on the DHT (`veldra:demande:v1`) |
 | salon | room | Chat room (one per listing, or public) |
@@ -298,6 +299,20 @@ its author's key like "Hide everything from..." (listings and reviews). The aver
 on the catalogue cards, the detail on the listing. Received reviews are passed on with their
 listing. Those written on this PC stay. Local API: `GET`, `POST {rating, text, pseudo}`
 and `DELETE` on `/v1/catalogue/fiche/{id}/avis`.
+
+Bare listings (`service/src/catalogue/bare.rs`): a listing with no description, picture,
+year, tags, external identifier or details beyond the torrent name (complements from
+peers included) is "bare". Bare listings come after the complete ones in the catalogue,
+like those of doubtful sharers. A sharer who is not "fiable" and whose listings here are
+at least 5 and 60 % bare gets a warning. The review carries an optional signed field
+`bare` (`true`/`false`): the answer to "is this listing bare or useless?", so it is about
+a listing, never a person. It is left out of the signed bytes when unset, so older
+reviews keep their signature; older versions drop reviews that carry it. A "yes" without
+stars counts as a two-star voice in the sharer's trust; more "no" than "yes" removes the
+warning. Tables `fiches_bare` and `publisher_bare` are rebuilt with the reputation.
+Local API: `GET` and `POST {value, pseudo}` on `/v1/catalogue/fiche/{id}/vide`; the
+profile lists every listing (`POST /v1/catalogue/publisher/{key}/fiches {offset, limit}`)
+and the reviews received.
 
 Share wishes (`service/src/wants.rs`): a download with nobody to
 send it is announced on the DHT at the SHA-1 address of `veldra:demande:v1:<hash>`.

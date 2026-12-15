@@ -45,6 +45,15 @@ pub struct ReviewView {
     pub mine: bool,
 }
 
+/// Answers to "is this listing bare or useless?" (#29).
+#[derive(Debug, Default, Serialize, PartialEq)]
+pub struct BareVotes {
+    pub yes: u32,
+    pub no: u32,
+    /// My answer, if any.
+    pub mine: Option<bool>,
+}
+
 /// The reviews of a listing.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct ReviewBoard {
@@ -73,7 +82,12 @@ impl Catalogue {
                  PRIMARY KEY (target, author)
              );
              CREATE INDEX IF NOT EXISTS reviews_author ON reviews(author, received_at);",
-        )
+        )?;
+        // Bare-listing vote (#29), added after the first version: NULL = no vote.
+        let _ = self
+            .db
+            .execute("ALTER TABLE reviews ADD COLUMN bare INTEGER", []);
+        Ok(())
     }
 
     /// What a review on listing `id` targets: its torrent, otherwise the listing.
@@ -174,8 +188,8 @@ impl Catalogue {
         self.db
             .execute(
                 "INSERT OR REPLACE INTO reviews
-                     (target, author, written_at, rating, received_at, mine, json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                     (target, author, written_at, rating, received_at, mine, json, bare)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     b.target,
                     b.author,
@@ -183,7 +197,8 @@ impl Catalogue {
                     b.rating,
                     now as i64,
                     mine,
-                    json
+                    json,
+                    b.bare
                 ],
             )
             .map_err(err)?;
@@ -200,6 +215,55 @@ impl Catalogue {
             )
             .optional()
             .map(|at| at.map(|at| at.max(0) as u64))
+    }
+
+    /// My current review on `target`: (stars, text, bare vote), to change one
+    /// part without losing the others.
+    pub fn my_review(
+        &self,
+        target: &str,
+        me: &str,
+    ) -> rusqlite::Result<Option<(u8, String, Option<bool>)>> {
+        let json: Option<String> = self
+            .db
+            .query_row(
+                "SELECT json FROM reviews WHERE target = ?1 AND author = ?2",
+                params![target, me],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(json
+            .and_then(|j| serde_json::from_str::<Review>(&j).ok())
+            .map(|r| (r.body.rating, r.body.text, r.body.bare)))
+    }
+
+    /// Answers to "is this listing bare?" on listing `id` (its torrents
+    /// included): one per author, their most recent.
+    pub fn bare_votes(&self, id: &str, me: &str) -> rusqlite::Result<BareVotes> {
+        let mut stmt = self.db.prepare(
+            "SELECT author, bare FROM reviews
+             WHERE bare IS NOT NULL AND (target = ?1
+                 OR target IN (SELECT hash FROM fiche_hashes WHERE id = ?1))
+             ORDER BY written_at DESC",
+        )?;
+        let rows = stmt.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))?;
+        let mut seen = std::collections::HashSet::new();
+        let mut votes = BareVotes::default();
+        for row in rows {
+            let (author, bare) = row?;
+            if !seen.insert(author.clone()) {
+                continue;
+            }
+            if bare {
+                votes.yes += 1;
+            } else {
+                votes.no += 1;
+            }
+            if author == me {
+                votes.mine = Some(bare);
+            }
+        }
+        Ok(votes)
     }
 
     /// Transmissible reviews after the cursor `after` (row number),
@@ -342,6 +406,7 @@ mod tests {
             author: key.public_key_hex(),
             author_name: "alice".into(),
             written_at: at,
+            bare: None,
         }
         .sign(key)
         .unwrap()
