@@ -119,7 +119,7 @@ impl Catalogue {
     /// the user must be able to rate them. For received reviews, nothing
     /// distinguishes a share from an import at the author's: the rule therefore
     /// only applies on this PC (a second key would get around it anyway).
-    fn target_state(&self, target: &str) -> rusqlite::Result<(bool, bool)> {
+    pub(super) fn target_state(&self, target: &str) -> rusqlite::Result<(bool, bool)> {
         self.db.query_row(
             "SELECT COUNT(*) > 0, COALESCE(MAX(f.origin = ?2), 0) FROM fiches f
              WHERE f.id = ?1 OR f.id IN (SELECT id FROM fiche_hashes WHERE hash = ?1)",

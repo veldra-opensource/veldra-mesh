@@ -50,6 +50,7 @@ mod quic;
 mod quotas;
 mod relay;
 mod release_name;
+mod removals;
 mod rendezvous;
 mod rescan;
 mod resources;

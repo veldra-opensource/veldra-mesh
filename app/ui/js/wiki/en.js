@@ -282,6 +282,15 @@ export const articles = [
             { h: "Other people's reviews" },
             { p: "Each listing can receive a signed rating and review. Sharers whose listings are badly rated go to the bottom of the catalogue, or are hidden if you ask. Everything is explained in the guide \"Reviews and sharer trust\"." },
 
+            { h: "Proposing to remove a listing" },
+            { p: "A fake or trapped listing, spam or shocking content? At the very bottom of the listing, **Propose removal**, then pick the reason. Your vote is signed and travels to the other Veldras, like a review." },
+            { list: [
+                "A single voice changes nothing: it takes **at least 3 people**. The listing's sharer does not count, and brand-new accounts weigh little (against fake accounts).",
+                "Once masked, the listing no longer shows in the catalogue, the home page, alerts or Torznab, for anyone.",
+                "It is not deleted: typing its **exact torrent name** or its **fingerprint** (or a magnet link) still finds it, marked \"Masked by the community\".",
+                "You can withdraw your proposal at any time, from the same button.",
+            ] },
+
             { h: "Torrents without sources are hidden" },
             { p: "Every 10 minutes, your PC checks on the network that catalogue torrents really have sources. A listing whose checks find **no source at all** is removed from the catalogue, even if another user saw it online shortly before: a false \"alive\" is no longer enough to show it again, it only triggers a new check. It comes back as soon as a source reappears. Archive.org listings and your own are never hidden." },
 
