@@ -283,6 +283,15 @@ export const articles = [
             { h: "Les avis des autres" },
             { p: "Chaque fiche peut recevoir une note et un avis signés. Les partageurs dont les fiches sont mal notées sont rangés en bas du catalogue, ou cachés si vous le demandez. Tout est expliqué dans le guide « Avis et confiance des partageurs »." },
 
+            { h: "Proposer la suppression d'une fiche" },
+            { p: "Une fiche fausse, piégée, du spam ou un contenu choquant ? Tout en bas de la fiche, **Proposer la suppression**, puis choisissez la raison. Votre vote est signé et part vers les autres Veldra, comme un avis." },
+            { list: [
+                "Une seule voix ne change rien : il faut **au moins 3 personnes**. Le partageur de la fiche ne compte pas, et les comptes tout neufs comptent peu (contre les faux comptes).",
+                "Une fois masquée, la fiche n'apparaît plus dans le catalogue, l'accueil, les alertes ni Torznab, pour personne.",
+                "Elle n'est pas effacée : en tapant son **nom exact de torrent** ou son **empreinte** (ou un lien magnet), on la retrouve, avec la mention « Masquée par la communauté ».",
+                "Vous pouvez retirer votre proposition à tout moment, depuis le même bouton.",
+            ] },
+
             { h: "Torrents sans source masqués" },
             { p: "Toutes les 10 minutes, votre PC vérifie sur le réseau que des torrents du catalogue ont bien des sources. Une fiche dont les vérifications ne trouvent **aucune source** est retirée du catalogue, même si un autre utilisateur l'avait vue en ligne peu avant : un faux « vivant » ne suffit plus à la réafficher, il déclenche juste une nouvelle vérification. Elle revient dès qu'une source réapparaît. Les fiches d'Archive.org et les vôtres ne sont jamais masquées." },
 

@@ -10,6 +10,7 @@ import { CATEGORIES, card, lazyImages, originLabel, poster, spread } from './cat
 import { listingChat } from './listing-chat.js';
 import { listingExtras } from './listing-extras.js';
 import { listingReviews } from './listing-reviews.js';
+import { listingRemoval } from './listing-removal.js';
 import { renderShowcase } from './catalogue-showcase.js';
 import { downloadButton } from './destination.js';
 import { locale, t } from './i18n.js';
@@ -703,6 +704,7 @@ function listingView(f) {
         })),
     }, icon('grid', 'icon--sm'), t(f.category === 'serie' ? 'cat.workSerie' : 'cat.workFilm'));
 
+    const removal = listingRemoval(f);
     const extras = listingExtras(f);
     const owned = extras.pop();
     const actions = el('div', { class: 'fb-actions' },
@@ -717,9 +719,11 @@ function listingView(f) {
 
     const left = el('div', { class: 'fb-col fb-col--left' },
         poster(f.category, f.title, f.image_hex), download, laterButton(f), actions, owned,
-        !f.magnet && el('p', { class: 'field__help', text: t('cat.noLink') }));
+        !f.magnet && el('p', { class: 'field__help', text: t('cat.noLink') }),
+        removal.button);
 
     const center = el('div', { class: 'fb-col fb-col--center' },
+        removal.card,
         listingCopies(f),
         safety.card,
         exeCheck.result,

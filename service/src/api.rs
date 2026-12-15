@@ -451,6 +451,9 @@ fn route(request: &mut Request, s: &Services) -> Reply {
     if let Some(reply) = crate::reviews::route(s, request, &parts) {
         return reply;
     }
+    if let Some(reply) = crate::removals::route(s, request, &parts) {
+        return reply;
+    }
 
     if let Some(query) = url.strip_prefix("/v1/meteo?") {
         let get = |name: &str| {

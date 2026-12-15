@@ -62,3 +62,55 @@ pub fn hide_threshold(setting: &str) -> Option<f64> {
         _ => None,
     }
 }
+
+/// Listings masked by the community (see `service::catalogue::removals`),
+/// except the one whose exact torrent name or fingerprint was typed. Takes
+/// two parameters, both `exact_query(query)`.
+pub const HIDE_REMOVED: &str =
+    "f.id NOT IN (SELECT id FROM fiches_removed WHERE name_key != ? AND hash != ?)";
+
+/// Comparable form of a name: lowercase, words separated by one space,
+/// punctuation dropped ("Film.Complet_VF-2026" → "film complet vf 2026").
+pub fn exact_key(text: &str) -> String {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A torrent fingerprint (40 hexadecimal characters) typed alone or inside
+/// a magnet link, in lowercase.
+pub fn query_hash(query: &str) -> Option<String> {
+    query
+        .split(|c: char| !c.is_ascii_hexdigit())
+        .find(|w| w.len() == 40)
+        .map(str::to_ascii_lowercase)
+}
+
+/// Value to bind to `HIDE_REMOVED`: the typed fingerprint, otherwise the
+/// exact name.
+pub fn exact_query(query: &str) -> String {
+    query_hash(query).unwrap_or_else(|| exact_key(query))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_names_and_hashes() {
+        assert_eq!(
+            exact_key(" Film.COMPLET_vf-2026 [1080p] "),
+            "film complet vf 2026 1080p"
+        );
+        assert_eq!(exact_key("..."), "");
+        let h = "AB".repeat(20);
+        assert_eq!(
+            query_hash(&format!("magnet:?xt=urn:btih:{h}&dn=x")),
+            Some("ab".repeat(20))
+        );
+        assert_eq!(query_hash("dune 2021"), None);
+        assert_eq!(exact_query("Dune 2021"), "dune 2021");
+    }
+}

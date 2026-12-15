@@ -156,6 +156,15 @@ function previewReviews() {
     const average = all.reduce((sum, r) => sum + r.rating, 0) / all.length;
     return { target: 'ab'.repeat(20), can_review: true, rating: { average, count: all.length }, stars, mine: myReview, items };
 }
+const myRemovals = new Map();
+function previewRemoval(id) {
+    const f = LISTINGS.find((x) => x.id === id);
+    const reasons = /FILM COMPLET/.test(f?.title ?? '') ? { fake: 2 } : {};
+    const mine = myRemovals.get(id) ?? null;
+    if (mine) reasons[mine] = (reasons[mine] ?? 0) + 1;
+    const voters = Object.values(reasons).reduce((a, b) => a + b, 0);
+    return { target: 'ab'.repeat(20), can_vote: f?.origin !== 'moi', mine, voters, reasons, needed: 3, removed: voters >= 3 };
+}
 const chNow = () => Math.floor(Date.now() / 1000);
 let libraryConfig = { enabled: true, model: 'plex', root: '', templates: {}, server: { enabled: false, kind: 'jellyfin', url: '', token: '' } };
 const LIBRARY_DEFAULTS = { films: 'Vidéos/Films/{Titre} ({Année})', series: 'Vidéos/Séries/{Série}/Saison {S}', musique: 'Musique/{Artiste}/{Album} ({Année})', livres: 'Livres/{Auteur}', programmes: 'Programmes/{Titre}' };
@@ -411,6 +420,16 @@ const commands = {
     listing_review_withdraw: () => {
         myReview = null;
         return previewReviews();
+    },
+    // Removal votes: the trap listing already has two.
+    listing_removal: ({ id }) => previewRemoval(id),
+    listing_removal_vote: ({ id, reason }) => {
+        myRemovals.set(id, reason);
+        return previewRemoval(id);
+    },
+    listing_removal_withdraw: ({ id }) => {
+        myRemovals.delete(id);
+        return previewRemoval(id);
     },
     catalogue_listing_recheck: async ({ id }) => {
         await new Promise((resolve) => { setTimeout(resolve, 1500); });
