@@ -86,6 +86,10 @@ if DOCKER_BUILDKIT=1 docker build -q -t "$CANDIDATE" \
     ok "candidate image built"
     start_server srv-candidate "$CANDIDATE" --network "$NET"
     check_server srv-candidate "candidate"
+    # The forum (#230), read-only on a server: its topics answer.
+    if api srv-candidate GET /v1/forum/topics | jq -e 'has("topics")' >/dev/null 2>&1; then
+        ok "candidate: forum topics answer"
+    else fail "candidate: forum topics do not answer"; fi
     docker rm -f srv-candidate >/dev/null
 else
     fail "candidate image does not build"
