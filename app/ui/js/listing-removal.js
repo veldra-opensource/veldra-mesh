@@ -16,6 +16,8 @@ import { bindDialog, el, errorMessage, icon, toast } from './ui.js';
 
 /** Reasons, as stored and sent over the network. */
 export const REASONS = ['fake', 'malware', 'spam', 'illegal'];
+/** "Keep" vote (#238), also sent over the network. */
+export const KEEP = 'keep';
 
 let reasonDialog;
 
@@ -92,7 +94,16 @@ export function listingRemoval(f) {
             button.replaceChildren();
             return;
         }
-        const mine = Boolean(board.mine);
+        const keeping = board.mine === KEEP;
+        const mine = Boolean(board.mine) && !keeping;
+        if (keeping) {
+            button.replaceChildren(el('hr', { class: 'removal-sep' }), el('button', {
+                class: 'btn btn--ghost btn--sm btn--block removal-btn removal-btn--keep', type: 'button', 'aria-pressed': 'true',
+                onclick: (e) => { e.currentTarget.disabled = true; send(api.listingRemovalWithdraw(f.id), 'rem.keepWithdrawn'); },
+            }, icon('check-circle', 'icon--sm'), el('span', { text: t('rem.keepMine') })),
+            el('p', { class: 'removal-help', text: t('rem.keepMineHelp') }));
+            return;
+        }
         const b = el('button', {
             class: `btn btn--ghost btn--sm btn--block removal-btn${mine ? ' removal-btn--on' : ''}`,
             type: 'button', 'aria-pressed': String(mine),
@@ -124,13 +135,21 @@ export function listingRemoval(f) {
             class: 'btn btn--danger btn--sm', type: 'button',
             onclick: (e) => { e.currentTarget.disabled = true; propose().finally(() => load()); },
         }, icon('check-circle', 'icon--sm'), el('span', { text: t('rem.confirm') }));
+        // "Keep" (#238): disagree with the removal; each voice cancels one.
+        const keep = board.can_vote && !board.mine && el('button', {
+            class: 'btn btn--ghost btn--sm', type: 'button', title: t('rem.keepHelp'),
+            onclick: (e) => { e.currentTarget.disabled = true; send(api.listingRemovalVote(f.id, KEEP), 'rem.keepSent'); },
+        }, icon('shield', 'icon--sm'), el('span', { text: t('rem.keep') }));
+        const keepers = board.keepers > 0 && el('span', { class: 'removal-keepers' }, icon('check-circle', 'icon--sm'),
+            el('span', { text: t('rem.keepers', { n: board.keepers }) }));
         card.replaceChildren(el('section', { class: `removal-card${board.removed ? ' removal-card--removed' : ''}`, role: 'status' },
             el('h4', {}, icon(board.removed ? 'block' : 'alert', 'icon--sm'),
                 el('span', { text: board.removed ? t('rem.removedTitle') : t('rem.proposedTitle', { n: board.voters }) })),
             el('div', { class: 'removal-meter' }, meter(board.voters, board.needed), el('span', { text: status })),
-            reasons.length > 0 && el('div', { class: 'removal-reasons' }, reasons),
+            (reasons.length > 0 || keepers) && el('div', { class: 'removal-reasons' }, reasons, keepers),
             board.removed && el('p', { text: t('rem.removedText') }),
-            confirm && el('div', { class: 'removal-actions' }, confirm),
+            (confirm || keep) && el('div', { class: 'removal-actions' }, confirm, keep),
+            el('a', { class: 'removal-log-link', href: '#journal', text: t('rem.seeLog'), onclick: (e) => e.currentTarget.closest('dialog')?.close() }),
             !board.removed && el('small', { text: t('rem.signed') })));
     }
 

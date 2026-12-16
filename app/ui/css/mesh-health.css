@@ -1,0 +1,73 @@
+/* "Mesh" page: network health above the map (#237, js/mesh-health.js). */
+.mh { display: grid; gap: var(--space-3); margin-bottom: var(--space-6); }
+.mh-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
+.mh-head h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: 1.1rem; }
+.mh-head > span { color: var(--color-text-muted); font-size: 0.85rem; }
+.mh-head--map { padding-top: var(--space-5); border-top: 1px solid var(--color-border); margin-bottom: var(--space-3); }
+.mesh-view > .mesh-legend { margin-bottom: var(--space-3); flex-wrap: wrap; }
+
+.mh-status {
+    --tone: var(--color-success);
+    display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4);
+    border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent); border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--tone) 10%, var(--color-surface));
+}
+.mh-status--warn { --tone: var(--color-warning); }
+.mh-status--bad { --tone: var(--color-danger); }
+.mh-status__dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 25%, transparent); }
+.mh-status > div { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.mh-status > div span { color: var(--color-text-muted); font-size: 0.88rem; }
+.mh-status small { color: var(--color-text-muted); white-space: nowrap; }
+
+.mh-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+.mh-tile { display: grid; gap: 4px; align-content: start; padding: var(--space-3) var(--space-4); }
+.mh-tile__label { display: flex; align-items: center; gap: var(--space-2); color: var(--color-text-muted); font-size: 0.82rem; }
+.mh-tile__num { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font-size: 1.6rem; font-weight: 700; letter-spacing: -0.01em; }
+.mh-tile__num small { color: var(--color-text-muted); font-size: 0.88rem; font-weight: 500; letter-spacing: 0; }
+.mh-tile__trend { font-size: 0.78rem; font-weight: 600; }
+.mh-tile__trend--up { color: var(--color-success); }
+.mh-tile__trend--down { color: var(--color-danger); }
+.mh-tile__trend--flat { color: var(--color-text-muted); }
+.mh-tile__trend a { color: var(--color-primary); }
+[data-theme="light"] .mh-tile__trend--up { color: #12894f; }
+.mh-spark { display: block; margin-top: 4px; }
+.mh-spark svg { display: block; width: 100%; height: 34px; fill: none; stroke-width: 2; }
+.mh-spark svg path { vector-effect: non-scaling-stroke; stroke: var(--color-text-muted); }
+.mh-spark--primary svg path { stroke: var(--color-primary); }
+.mh-spark--ok svg path { stroke: var(--color-success); }
+
+.mh-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-3); }
+.mh-card { display: grid; gap: var(--space-3); align-content: start; padding: var(--space-4); }
+.mh-card h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: 0.98rem; }
+.mh-card h2 small { margin-left: auto; color: var(--color-text-muted); font-size: 0.78rem; font-weight: 500; }
+.mh-chart svg { display: block; width: 100%; height: 260px; overflow: visible; }
+.mh-chart text { fill: var(--color-text-muted); font-size: 10px; }
+.mh-grid { stroke: var(--color-border); stroke-dasharray: 3 4; }
+.mh-area { fill: color-mix(in srgb, var(--color-primary) 14%, transparent); }
+.mh-line { fill: none; stroke: var(--color-primary); stroke-width: 2.2; vector-effect: non-scaling-stroke; }
+.mh-empty { margin: 0; padding: var(--space-6) 0; color: var(--color-text-muted); text-align: center; }
+.mh-legend { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-text-muted); font-size: 0.78rem; }
+.mh-legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; background: var(--color-primary); }
+
+.mh-bars { display: grid; gap: 9px; font-size: 0.83rem; }
+.mh-bar { display: grid; grid-template-columns: 90px 1fr auto; gap: var(--space-3); align-items: center; }
+.mh-bar i { display: block; height: 9px; border-radius: 5px; background: var(--color-border); overflow: hidden; }
+.mh-bar__fill { display: block; height: 100%; background: var(--color-success); }
+.mh-bar__fill--warn { background: var(--color-warning); }
+.mh-bar__fill--bad { background: var(--color-danger); }
+.mh-bar > span:last-child { color: var(--color-text-muted); text-align: right; white-space: nowrap; }
+.mh-bar strong { color: var(--color-text); }
+.mh-mine { display: grid; gap: var(--space-2); font-size: 0.85rem; }
+.mh-mine > div { display: flex; align-items: center; gap: var(--space-2); }
+.mh-mine .icon { color: var(--color-success); flex: none; }
+.mh-mine__warn .icon { color: var(--color-warning); }
+.mh-mine a { color: var(--color-primary); font-weight: 600; }
+.mh-note { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-text-muted); font-size: 0.78rem; }
+
+@media (max-width: 1100px) {
+    .mh-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mh-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) { .mh-tiles { grid-template-columns: minmax(0, 1fr); } }
+/* The map now sits under the health figures: a fixed, comfortable height. */
+.mesh-view .mesh-box { height: clamp(460px, calc(100vh - var(--topbar-height) - 14rem), 720px); }

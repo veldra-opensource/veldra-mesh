@@ -8,7 +8,7 @@
 import { t } from './i18n.js';
 import { el, icon, prefs } from './ui.js';
 
-const SORTS = ['recent', 'ancien', 'titre', 'titre_desc', 'annee', 'annee_asc', 'taille', 'taille_asc'];
+const SORTS = ['recent', 'ancien', 'titre', 'titre_desc', 'annee', 'annee_asc', 'taille', 'taille_asc', 'confiance'];
 
 /** Chip groups: field name, options, multiple or single choice. */
 const CHIP_GROUPS = [
@@ -43,6 +43,7 @@ const ALL_ON = CHIP_GROUPS.filter((g) => g.allOn);
 const SORT_ROWS = [
     ['added', 'recent', 'ancien'], ['title', 'titre', 'titre_desc'],
     ['year', 'annee', 'annee_asc'], ['size', 'taille', 'taille_asc'],
+    ['trust', 'confiance'],
 ];
 
 /** Shortcuts that fill two fields at once (years, sizes in MB). */
@@ -104,7 +105,7 @@ export function buildFilterPanel(form) {
     const sortRows = section('sort', el('div', { class: 'fsort' }, SORT_ROWS.map(([key, first, second]) =>
         el('div', { class: 'fsort__row' },
             el('span', { class: 'fsort__label', text: t(`flt.sortBy.${key}`) }),
-            el('span', { class: 'fsort__dirs' }, [first, second].map((value) => el('label', { class: 'fsort__dir' },
+            el('span', { class: 'fsort__dirs' }, [first, second].filter(Boolean).map((value) => el('label', { class: 'fsort__dir' },
                 el('input', { class: 'fchip__input', type: 'radio', name: 'sort', value, checked: value === 'recent' }),
                 el('span', { text: t(`flt.dir.${value}`) }))))))));
 

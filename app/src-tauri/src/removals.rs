@@ -29,3 +29,20 @@ pub async fn listing_removal_vote(id: String, reason: String) -> CommandResult<V
 pub async fn listing_removal_withdraw(id: String) -> CommandResult<Value> {
     service("DELETE", path(&id)?, None).await
 }
+
+/// Public moderation log of the last `days` days (#238).
+#[tauri::command]
+pub async fn moderation_log(days: u32) -> CommandResult<Value> {
+    let days = days.clamp(1, 90);
+    service("GET", format!("/v1/moderation?jours={days}"), None).await
+}
+
+/// Every voice on a listing (removal and keep), for the moderation log.
+#[tauri::command]
+pub async fn moderation_voices(id: String) -> CommandResult<Value> {
+    if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        service("GET", format!("/v1/moderation/fiche/{id}"), None).await
+    } else {
+        Err("Fiche introuvable.".into())
+    }
+}

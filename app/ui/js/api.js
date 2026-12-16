@@ -78,6 +78,13 @@ export const api = {
     backupExport: (accountPassword, backupPassword, display) => call('backup_export', { accountPassword, backupPassword, display }),
     backupPick: () => call('backup_pick'),
     backupRestore: (path, password, parts) => call('backup_restore', { path, password, parts }),
+    backupListsCounts: () => call('backup_lists_counts'),
+    backupAuto: (display) => call('backup_auto', { display }),
+    backupAutoSave: (change) => call('backup_auto_save', { change }),
+    backupAutoPick: () => call('backup_auto_pick'),
+    backupAutoNow: () => call('backup_auto_now'),
+    paperKey: (password) => call('paper_key', { password }),
+    paperKeyRestore: (words, pseudo, password) => call('paper_key_restore', { words, pseudo, password }),
 
     catalogueSearch: (query) => call('catalogue_search', { query }),
     catalogueStep: (id) => call('catalogue_step', { id }),
@@ -245,6 +252,7 @@ export const api = {
     messagingHeartbeat: (online) => call('messaging_heartbeat', { online }),
     messagingPeople: () => call('messaging_people'),
     meshRelays: () => call('mesh_relays'),
+    meshHealth: () => call('mesh_health'),
     chatMessages: () => call('chat_messages'),
     chatSend: (text, replyTo, attachment) => call('chat_send', { text, replyTo, attachment }),
     directMessages: (after) => call('direct_messages', { after }),
@@ -330,6 +338,8 @@ export const api = {
     listingRemoval: (id) => call('listing_removal', { id }),
     listingRemovalVote: (id, reason) => call('listing_removal_vote', { id, reason }),
     listingRemovalWithdraw: (id) => call('listing_removal_withdraw', { id }),
+    moderationLog: (days = 30) => call('moderation_log', { days }),
+    moderationVoices: (id) => call('moderation_voices', { id }),
 };
 
 /** Listens to an event sent by the app (nothing in the preview). */

@@ -15,6 +15,7 @@
 //!
 //! See `local` (routes of the application) and `view` (what it shows).
 
+pub mod journal;
 pub mod local;
 pub mod rules;
 pub mod store;

@@ -21,6 +21,11 @@ pub const REMOVAL_VERSION: u32 = 1;
 /// Reasons a vote can give. Stored and sent over the network: never rename.
 pub const REASONS: [&str; 4] = ["fake", "malware", "spam", "illegal"];
 
+/// "Keep" vote (#238): the author disagrees with the removal. Each keep
+/// voice cancels one removal voice of the same weight. Stored and sent over
+/// the network: never rename.
+pub const KEEP: &str = "keep";
+
 /// Content of a vote, before signing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RemovalBody {
@@ -28,7 +33,7 @@ pub struct RemovalBody {
     /// Fingerprint of the torrent (40 lowercase hexadecimal characters) or,
     /// for a listing without a torrent, identifier of the listing (32 characters).
     pub target: String,
-    /// One of `REASONS`; empty = withdrawn vote.
+    /// One of `REASONS`, or `KEEP`; empty = withdrawn vote.
     pub reason: String,
     /// Share key of the author (64 hexadecimal characters).
     pub author: String,
@@ -64,13 +69,21 @@ impl RemovalBody {
         if self.version != REMOVAL_VERSION {
             return Err(RemovalError::Version);
         }
-        if !self.reason.is_empty() && !REASONS.contains(&self.reason.as_str()) {
+        if !self.reason.is_empty()
+            && self.reason != KEEP
+            && !REASONS.contains(&self.reason.as_str())
+        {
             return Err(RemovalError::Reason);
         }
         if !is_target(&self.target) || self.author.len() != 64 || !lower_hex(&self.author) {
             return Err(RemovalError::Invalid);
         }
         Ok(())
+    }
+
+    /// A vote to keep the listing rather than to remove it.
+    pub fn is_keep(&self) -> bool {
+        self.reason == KEEP
     }
 
     /// A withdrawal rather than a vote.
@@ -148,5 +161,14 @@ mod tests {
         let json = serde_json::to_string(&vote).unwrap();
         let back: RemovalVote = serde_json::from_str(&json).unwrap();
         assert_eq!(back, vote);
+    }
+
+    #[test]
+    fn keep_vote_is_valid() {
+        let id = Identity::generate();
+        let keep = body(&id, KEEP).sign(&id).unwrap();
+        assert_eq!(keep.verify(), Ok(()));
+        assert!(keep.body.is_keep() && !keep.body.is_withdrawal());
+        assert!(!body(&id, "fake").is_keep());
     }
 }

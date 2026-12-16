@@ -103,6 +103,7 @@ fn main() {
             open_main_window(app)?;
             fullscreen::init(app.handle());
             instance::serve_focus(app.handle().clone());
+            backup::start_auto(app.handle().clone());
             Ok(())
         })
         // Closing with an update pending: the service moves to the
@@ -146,6 +147,13 @@ fn main() {
             backup::backup_export,
             backup::backup_pick,
             backup::backup_restore,
+            backup::backup_lists_counts,
+            backup::backup_auto,
+            backup::backup_auto_save,
+            backup::backup_auto_pick,
+            backup::backup_auto_now,
+            backup::paper_key,
+            backup::paper_key_restore,
             proxy::catalogue_search,
             proxy::catalogue_step,
             proxy::catalogue_remote_search,
@@ -301,6 +309,7 @@ fn main() {
             messaging::messaging_heartbeat,
             messaging::messaging_people,
             messaging::mesh_relays,
+            messaging::mesh_health,
             messaging::chat_messages,
             messaging::chat_send,
             messaging::direct_messages,
@@ -365,6 +374,8 @@ fn main() {
             removals::listing_removal,
             removals::listing_removal_vote,
             removals::listing_removal_withdraw,
+            removals::moderation_log,
+            removals::moderation_voices,
             plugins::plugins_list,
             plugins::plugin_test_load,
             plugins::plugin_test_remove,

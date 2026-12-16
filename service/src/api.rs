@@ -53,6 +53,8 @@ pub struct Services {
     pub home: Arc<crate::home::Home>,
     /// Torznab API (Prowlarr, Sonarr, Radarr), with its own key.
     pub torznab: Arc<crate::torznab::Torznab>,
+    /// Network health figures and their 30-day history (#237).
+    pub network_health: Arc<crate::network_health::NetworkHealth>,
     /// Share key: signs the ratings and reviews left on listings.
     pub review_key: Arc<veldra_core::Identity>,
     pub rt: tokio::runtime::Handle,
@@ -513,6 +515,7 @@ fn route(request: &mut Request, s: &Services) -> Reply {
                 Err((409, "La veille des disques n'est pas activée.".into()))
             }
         }
+        (Method::Get, ["v1", "maillage", "sante"]) => s.network_health.view().map_err(|e| (500, e)),
         (Method::Get, ["v1", "maillage", "relais"]) => Ok(serde_json::json!({
             "relais": crate::seen_relays::list(crate::import::text::now()),
         })),
@@ -520,9 +523,14 @@ fn route(request: &mut Request, s: &Services) -> Reply {
             let mut q: SearchQuery = body(request)?;
             {
                 let settings = s.settings.read().map_err(internal)?;
-                q.hide_adult = settings.hide_adult;
-                q.hide_publishers =
-                    crate::catalogue::reputation::hide_threshold(&settings.hide_publishers);
+                // Newcomer mode (#239): X content and doubtful sharers hidden.
+                let newcomer = settings.newcomer(crate::import::text::now());
+                q.hide_adult = settings.hide_adult || newcomer;
+                let hide = match settings.hide_publishers.as_str() {
+                    "jamais" | "pieges" if newcomer => "douteux",
+                    other => other,
+                };
+                q.hide_publishers = crate::catalogue::reputation::hide_threshold(hide);
             }
             let found = s.readers.heavy().search(&q).map_err(busy)?;
             to_json(found)

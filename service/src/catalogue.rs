@@ -31,6 +31,7 @@ pub mod key_trust;
 #[cfg(test)]
 mod load;
 pub mod masked;
+pub mod network_health;
 pub mod removals;
 pub mod reputation;
 mod reserved;
@@ -1208,6 +1209,14 @@ impl Catalogue {
             "annee_asc" => "f.year IS NULL, f.year ASC, f.title COLLATE NOCASE",
             "taille" => "f.size_bytes DESC",
             "taille_asc" => "f.size_bytes ASC",
+            // Trust of the sharer (#239): rated sharers by score, then
+            // Archive.org and this PC, then the unknown ones.
+            "confiance" => {
+                "coalesce((SELECT CASE WHEN p.weight >= 0.5 THEN p.score END \
+                 FROM publisher_reputation p WHERE p.publisher = f.publisher), \
+                 CASE WHEN f.origin IN ('archive', 'moi') THEN 0.4 ELSE -0.1 END) DESC, \
+                 f.added_at DESC, f.rowid DESC"
+            }
             // Arrival date on this PC: an Archive.org import (dated the day
             // of the import) no longer hides the listings received from peers after it.
             // On equal dates (listings from before this date, see migration 16),
@@ -2363,6 +2372,21 @@ mod episode_tests {
 #[cfg(test)]
 mod query_tests {
     use super::*;
+
+    #[test]
+    fn trust_sort_runs_and_keeps_every_listing() {
+        let c = Catalogue::in_memory().unwrap();
+        crate::testdata::seed(&c).unwrap();
+        let q = |sort: &str| SearchQuery {
+            sort: sort.into(),
+            limit: 100,
+            ..Default::default()
+        };
+        let recent = c.search(&q("recent")).unwrap();
+        let trust = c.search(&q("confiance")).unwrap();
+        assert_eq!(trust.total, recent.total);
+        assert_eq!(trust.items.len(), recent.items.len());
+    }
 
     #[test]
     fn full_ui_query() {

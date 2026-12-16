@@ -90,6 +90,12 @@ impl ProfileStore {
         Ok(ExportedProfile(file))
     }
 
+    /// The account as it is stored (private key still encrypted by the
+    /// account password), for the automatic backup of a logged-in user.
+    pub fn export_stored(&self, public_key: &str) -> Result<ExportedProfile, ProfileError> {
+        Ok(ExportedProfile(self.find(public_key)?))
+    }
+
     /// Puts a backed-up account back on this PC. The same account (same key) is
     /// replaced; another account carrying the same username blocks it.
     pub fn import(&self, profile: &ExportedProfile) -> Result<ProfileSummary, ProfileError> {

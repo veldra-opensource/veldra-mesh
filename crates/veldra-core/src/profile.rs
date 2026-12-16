@@ -36,6 +36,8 @@ pub enum ProfileError {
     UnknownProfile,
     #[error("C'est déjà votre pseudo.")]
     SamePseudo,
+    #[error("Ce compte est déjà sur ce PC : connectez-vous avec son pseudo.")]
+    AlreadyHere,
     #[error(transparent)]
     Registry(#[from] RegistryError),
     #[error("Impossible d'enregistrer le profil sur le disque.")]
@@ -158,6 +160,55 @@ impl ProfileStore {
 
         registry.reserve(&pseudo::normalize(pseudo), &identity)?;
 
+        let file = ProfileFile {
+            version: FORMAT_VERSION,
+            pseudo: pseudo.to_owned(),
+            public_key,
+            created_at: now(),
+            secret: sealed,
+        };
+        self.write(&file)?;
+        Ok(Session {
+            pseudo: file.pseudo,
+            identity,
+        })
+    }
+
+    /// Creates an account on this PC from a key written on paper (#236):
+    /// the same identity, with a username and a password for this PC. The
+    /// username may be the one this key already reserved on the network.
+    pub fn register_from_secret(
+        &self,
+        pseudo: &str,
+        password: &str,
+        secret: &[u8; 32],
+        registry: &dyn PseudoRegistry,
+    ) -> Result<Session, ProfileError> {
+        let pseudo = pseudo.trim();
+        let identity = Identity::from_secret(secret);
+        let public_key = identity.public_key_hex();
+        pseudo::validate(pseudo)?;
+        let normalized = pseudo::normalize(pseudo);
+        let profiles = self.read_all()?;
+        if profiles.iter().any(|p| p.public_key == public_key) {
+            return Err(ProfileError::AlreadyHere);
+        }
+        if profiles
+            .iter()
+            .any(|p| pseudo::normalize(&p.pseudo) == normalized)
+            || registry.is_taken_by_other(&normalized, &public_key)?
+        {
+            return Err(ProfileError::PseudoTaken);
+        }
+        check_password(password)?;
+        let sealed = vault::seal(
+            &zeroize::Zeroizing::new(*secret),
+            password,
+            &associated_data(pseudo, &public_key),
+            self.kdf,
+        )
+        .map_err(|_| ProfileError::Corrupted)?;
+        registry.reserve(&normalized, &identity)?;
         let file = ProfileFile {
             version: FORMAT_VERSION,
             pseudo: pseudo.to_owned(),

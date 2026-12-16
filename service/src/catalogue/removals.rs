@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use veldra_core::catalogue_sql::exact_key;
-use veldra_core::removal::RemovalVote;
+use veldra_core::removal::{RemovalVote, KEEP};
 
 use super::Catalogue;
 
@@ -65,11 +65,72 @@ pub struct RemovalBoard {
     pub voters: u32,
     /// Votes per reason.
     pub reasons: BTreeMap<String, u32>,
+    /// People who voted "Keep" (#238): each one cancels a removal voice.
+    pub keepers: u32,
     /// People needed to mask the listing.
     pub needed: u32,
     /// The listing is masked on this PC.
     pub removed: bool,
 }
+
+/// One side of the votes on a target: people, capped weight, trusted voices.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Tally {
+    pub voters: u32,
+    pub weight: f64,
+    pub trusted: u32,
+}
+
+impl Tally {
+    /// What is left of the removal side once the keep voices cancel theirs.
+    fn minus(self, keep: Tally) -> Tally {
+        Tally {
+            voters: self.voters.saturating_sub(keep.voters),
+            weight: (self.weight - keep.weight).max(0.0),
+            trusted: self.trusted.saturating_sub(keep.trusted),
+        }
+    }
+
+    fn masks(self) -> bool {
+        self.voters >= MIN_VOTERS && self.trusted >= MIN_TRUSTED && self.weight >= MIN_WEIGHT
+    }
+}
+
+/// A listing masked or restored on this PC, for the moderation log (#238).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct LogEntry {
+    pub at: u64,
+    pub id: String,
+    pub title: String,
+    /// "masked" or "restored".
+    pub event: String,
+    pub voters: u32,
+    pub keepers: u32,
+    pub weight: f64,
+    pub trusted: u32,
+    /// Main reason of the removal voices.
+    pub reason: String,
+    pub publisher_name: String,
+    pub publisher_rank: &'static str,
+    /// Still masked right now.
+    pub removed: bool,
+}
+
+/// A voice on a listing, for the moderation log.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Voice {
+    /// Name the author publishes under, if they share listings.
+    pub name: Option<String>,
+    /// Start of the author's key, when there is no name.
+    pub key: String,
+    pub rank: &'static str,
+    pub reason: String,
+    pub weight: f64,
+    pub mine: bool,
+}
+
+/// Log lines kept on this PC.
+const LOG_KEEP: i64 = 90 * DAY;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
@@ -101,7 +162,21 @@ impl Catalogue {
                  voters INTEGER NOT NULL
              ) WITHOUT ROWID;
              CREATE TRIGGER IF NOT EXISTS fiches_removed_delete AFTER DELETE ON fiches
-             BEGIN DELETE FROM fiches_removed WHERE id = old.id; END;",
+             BEGIN DELETE FROM fiches_removed WHERE id = old.id; END;
+             CREATE TABLE IF NOT EXISTS removal_log (
+                 at INTEGER NOT NULL,
+                 id TEXT NOT NULL,
+                 title TEXT NOT NULL,
+                 event TEXT NOT NULL,
+                 voters INTEGER NOT NULL,
+                 keepers INTEGER NOT NULL,
+                 weight REAL NOT NULL,
+                 trusted INTEGER NOT NULL,
+                 reason TEXT NOT NULL,
+                 publisher TEXT NOT NULL,
+                 publisher_name TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS removal_log_at ON removal_log(at);",
         )
     }
 
@@ -260,27 +335,37 @@ impl Catalogue {
             .collect())
     }
 
-    /// Whether the voters mask the listing: enough people, enough weight
-    /// (each kind held to its cap) and enough trusted voices.
-    fn masks(&self, votes: &[(String, String, bool)], now: u64) -> rusqlite::Result<bool> {
-        if (votes.len() as u32) < MIN_VOTERS {
-            return Ok(false);
-        }
-        let mut sums: HashMap<Kind, f64> = HashMap::new();
-        let mut trusted = 0;
-        for (author, _, mine) in votes {
-            let kind = self.voter_kind(author, *mine, now)?;
-            let w = match kind {
-                Kind::Trusted => {
-                    trusted += 1;
-                    W_TRUSTED
-                }
+    /// Weight of one voter.
+    fn voter_weight(&self, author: &str, mine: bool, now: u64) -> rusqlite::Result<(Kind, f64)> {
+        let kind = self.voter_kind(author, mine, now)?;
+        Ok((
+            kind,
+            match kind {
+                Kind::Trusted => W_TRUSTED,
                 Kind::Known => W_KNOWN,
                 Kind::New => W_NEW,
-            };
+            },
+        ))
+    }
+
+    /// People, weight (each kind held to its cap) and trusted voices of one
+    /// side of the votes.
+    fn tally<'v>(
+        &self,
+        votes: impl Iterator<Item = &'v (String, String, bool)>,
+        now: u64,
+    ) -> rusqlite::Result<Tally> {
+        let mut sums: HashMap<Kind, f64> = HashMap::new();
+        let mut out = Tally::default();
+        for (author, _, mine) in votes {
+            let (kind, w) = self.voter_weight(author, *mine, now)?;
+            out.voters += 1;
+            if kind == Kind::Trusted {
+                out.trusted += 1;
+            }
             *sums.entry(kind).or_default() += w;
         }
-        let weight: f64 = sums
+        out.weight = sums
             .into_iter()
             .map(|(kind, w)| match kind {
                 Kind::Trusted => w,
@@ -288,7 +373,29 @@ impl Catalogue {
                 Kind::New => w.min(CAP_NEW),
             })
             .sum();
-        Ok(trusted >= MIN_TRUSTED && weight >= MIN_WEIGHT)
+        Ok(out)
+    }
+
+    /// Removal side and keep side of the votes on a target.
+    fn sides(
+        &self,
+        votes: &[(String, String, bool)],
+        now: u64,
+    ) -> rusqlite::Result<(Tally, Tally)> {
+        let remove = self.tally(votes.iter().filter(|v| v.1 != KEEP), now)?;
+        let keep = self.tally(votes.iter().filter(|v| v.1 == KEEP), now)?;
+        Ok((remove, keep))
+    }
+
+    /// Whether the voters mask the listing: once the "Keep" voices have
+    /// cancelled as many removal voices (people, weight and trusted ones),
+    /// enough people, enough weight and enough trusted voices remain.
+    fn masks(&self, votes: &[(String, String, bool)], now: u64) -> rusqlite::Result<bool> {
+        if (votes.iter().filter(|v| v.1 != KEEP).count() as u32) < MIN_VOTERS {
+            return Ok(false);
+        }
+        let (remove, keep) = self.sides(votes, now)?;
+        Ok(remove.minus(keep).masks())
     }
 
     /// Recomputes the masked listings. Only reads the targets that received
@@ -296,7 +403,7 @@ impl Catalogue {
     pub fn refresh_removed(&self, now: u64) -> rusqlite::Result<usize> {
         let targets: Vec<String> = {
             let mut stmt = self.db.prepare(
-                "SELECT target FROM removal_votes WHERE reason != ''
+                "SELECT target FROM removal_votes WHERE reason NOT IN ('', 'keep')
                  GROUP BY target HAVING COUNT(*) >= ?1",
             )?;
             let rows = stmt.query_map([MIN_VOTERS], |r| r.get(0))?;
@@ -306,9 +413,15 @@ impl Catalogue {
         for target in targets {
             let votes = self.counted_votes(&target)?;
             if self.masks(&votes, now)? {
-                removed.push((target, votes.len() as u32));
+                let voters = votes.iter().filter(|v| v.1 != KEEP).count() as u32;
+                removed.push((target, voters));
             }
         }
+        let before: HashSet<String> = {
+            let mut stmt = self.db.prepare("SELECT id FROM fiches_removed")?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
         let tx = self.db.unchecked_transaction()?;
         tx.execute("DELETE FROM fiches_removed", [])?;
         let mut n = 0;
@@ -336,7 +449,157 @@ impl Catalogue {
             }
         }
         tx.commit()?;
+        self.log_changes(&before, now)?;
         Ok(n)
+    }
+
+    /// Writes to the moderation log the listings that just got masked or
+    /// restored, with the votes as they stand.
+    fn log_changes(&self, before: &HashSet<String>, now: u64) -> rusqlite::Result<()> {
+        let after: HashSet<String> = {
+            let mut stmt = self.db.prepare("SELECT id FROM fiches_removed")?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let changes = after
+            .difference(before)
+            .map(|id| (id, "masked"))
+            .chain(before.difference(&after).map(|id| (id, "restored")));
+        for (id, event) in changes {
+            let Some((title, publisher, publisher_name)) = self
+                .db
+                .query_row(
+                    "SELECT title, publisher, publisher_name FROM fiches WHERE id = ?1",
+                    [id],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                        ))
+                    },
+                )
+                .optional()?
+            else {
+                continue; // the listing left the catalogue: nothing to tell
+            };
+            let Some(target) = self.review_target(id)? else {
+                continue;
+            };
+            let votes = self.counted_votes(&target)?;
+            let (remove, keep) = self.sides(&votes, now)?;
+            let mut reasons: HashMap<&str, u32> = HashMap::new();
+            for (_, reason, _) in votes.iter().filter(|v| v.1 != KEEP) {
+                *reasons.entry(reason.as_str()).or_default() += 1;
+            }
+            let reason = reasons
+                .into_iter()
+                .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(a.0)))
+                .map(|(r, _)| r.to_owned())
+                .unwrap_or_default();
+            self.db.execute(
+                "INSERT INTO removal_log (at, id, title, event, voters, keepers, weight, trusted,
+                                          reason, publisher, publisher_name)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    now as i64,
+                    id,
+                    title,
+                    event,
+                    remove.voters,
+                    keep.voters,
+                    remove.weight,
+                    remove.trusted,
+                    reason,
+                    publisher,
+                    publisher_name
+                ],
+            )?;
+        }
+        self.db.execute(
+            "DELETE FROM removal_log WHERE at < ?1",
+            [now as i64 - LOG_KEEP],
+        )?;
+        Ok(())
+    }
+
+    /// Listings in the catalogue (the log's "out of N listings").
+    pub fn listing_count(&self) -> rusqlite::Result<u64> {
+        self.db
+            .query_row("SELECT COUNT(*) FROM fiches WHERE demo = 0", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .map(|n| n.max(0) as u64)
+    }
+
+    /// The moderation log since `since`, newest first (#238).
+    pub fn removal_log(&self, since: u64, limit: u32) -> rusqlite::Result<Vec<LogEntry>> {
+        let mut stmt = self.db.prepare(
+            "SELECT l.at, l.id, l.title, l.event, l.voters, l.keepers, l.weight, l.trusted,
+                    l.reason, l.publisher, l.publisher_name,
+                    EXISTS (SELECT 1 FROM fiches_removed r WHERE r.id = l.id)
+             FROM removal_log l WHERE l.at >= ?1 ORDER BY l.at DESC, l.rowid DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![since as i64, limit], |r| {
+            Ok((
+                LogEntry {
+                    at: r.get::<_, i64>(0)? as u64,
+                    id: r.get(1)?,
+                    title: r.get(2)?,
+                    event: r.get(3)?,
+                    voters: r.get(4)?,
+                    keepers: r.get(5)?,
+                    weight: r.get(6)?,
+                    trusted: r.get(7)?,
+                    reason: r.get(8)?,
+                    publisher_name: r.get(10)?,
+                    publisher_rank: "nouveau",
+                    removed: r.get(11)?,
+                },
+                r.get::<_, String>(9)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (mut entry, publisher) = row?;
+            entry.publisher_rank = self.reputation_of(&publisher)?.rank;
+            out.push(entry);
+        }
+        Ok(out)
+    }
+
+    /// Every voice on listing `id` (removal and keep), heaviest first, for
+    /// the moderation log. `me`: share key of this PC.
+    pub fn removal_voices(&self, id: &str, me: &str, now: u64) -> rusqlite::Result<Vec<Voice>> {
+        let Some(target) = self.review_target(id)? else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        for (author, reason, mine) in self.counted_votes(&target)? {
+            let (_, weight) = self.voter_weight(&author, mine, now)?;
+            let name: Option<String> = self
+                .db
+                .query_row(
+                    "SELECT publisher_name FROM fiches WHERE publisher = ?1 LIMIT 1",
+                    [&author],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            out.push(Voice {
+                name,
+                key: author.chars().take(8).collect(),
+                rank: self.reputation_of(&author)?.rank,
+                reason,
+                weight,
+                mine: mine || author == me,
+            });
+        }
+        out.sort_by(|a, b| {
+            b.weight
+                .total_cmp(&a.weight)
+                .then_with(|| a.key.cmp(&b.key))
+        });
+        Ok(out)
     }
 
     /// The removal votes of listing `id`, seen by the author `me`.
@@ -354,6 +617,7 @@ impl Catalogue {
                 mine: None,
                 voters: 0,
                 reasons: BTreeMap::new(),
+                keepers: 0,
                 needed: MIN_VOTERS,
                 removed,
             });
@@ -370,15 +634,17 @@ impl Catalogue {
             .optional()?;
         let votes = self.counted_votes(&target)?;
         let mut reasons = BTreeMap::new();
-        for (_, reason, _) in &votes {
+        for (_, reason, _) in votes.iter().filter(|v| v.1 != KEEP) {
             *reasons.entry(reason.clone()).or_insert(0) += 1;
         }
+        let keepers = votes.iter().filter(|v| v.1 == KEEP).count() as u32;
         Ok(RemovalBoard {
             target: Some(target),
             can_vote,
             mine,
-            voters: votes.len() as u32,
+            voters: votes.len() as u32 - keepers,
             reasons,
+            keepers,
             needed: MIN_VOTERS,
             removed,
         })
@@ -452,6 +718,66 @@ mod tests {
     }
 
     #[test]
+    fn keep_voices_cancel_removal_voices_and_are_logged() {
+        let c = Catalogue::in_memory().unwrap();
+        testdata::seed(&c).unwrap();
+        c.db.execute_batch("UPDATE fiches SET origin = 'archive'")
+            .unwrap();
+        let id: String =
+            c.db.query_row("SELECT id FROM fiches LIMIT 1", [], |r| r.get(0))
+                .unwrap();
+        let target = c.review_target(&id).unwrap().unwrap();
+        let now = 10_000_000;
+        // Five trusted voices (stamped and old): masked, and logged.
+        let keys: Vec<Identity> = (0..8).map(|_| Identity::generate()).collect();
+        for k in &keys {
+            stamped(&c, k);
+            aged(&c, k);
+        }
+        for k in &keys[..5] {
+            c.insert_removal(&vote(&target, k, "fake", 1), now, false)
+                .unwrap();
+        }
+        c.refresh_removed(now).unwrap();
+        assert!(c.removals_of(&id, "").unwrap().removed);
+        let log = c.removal_log(0, 10).unwrap();
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            (log[0].event.as_str(), log[0].voters, log[0].reason.as_str()),
+            ("masked", 5, "fake")
+        );
+        assert!(log[0].removed);
+
+        // Two trusted "Keep" voices leave three: still masked.
+        for k in &keys[5..7] {
+            c.insert_removal(&vote(&target, k, KEEP, 2), now, false)
+                .unwrap();
+        }
+        c.refresh_removed(now + 10).unwrap();
+        let board = c.removals_of(&id, &keys[5].public_key_hex()).unwrap();
+        assert!(board.removed);
+        assert_eq!((board.voters, board.keepers), (5, 2));
+        assert_eq!(board.mine.as_deref(), Some(KEEP));
+        assert!(!board.reasons.contains_key(KEEP));
+        // A third one: two removal voices left, the listing comes back.
+        c.insert_removal(&vote(&target, &keys[7], KEEP, 3), now, false)
+            .unwrap();
+        c.refresh_removed(now + 20).unwrap();
+        assert!(!c.removals_of(&id, "").unwrap().removed);
+        let log = c.removal_log(0, 10).unwrap();
+        assert_eq!(log.len(), 2);
+        assert_eq!((log[0].event.as_str(), log[0].keepers), ("restored", 3));
+        assert!(!log[0].removed);
+        // The voices, both sides.
+        let voices = c.removal_voices(&id, "", now).unwrap();
+        assert_eq!(voices.len(), 8);
+        assert_eq!(voices.iter().filter(|v| v.reason == KEEP).count(), 3);
+        // Old lines leave the log.
+        c.refresh_removed(now + 100 * DAY as u64).unwrap();
+        assert!(c.removal_log(0, 10).unwrap().is_empty());
+    }
+
+    #[test]
     fn several_voices_mask_a_listing() {
         let c = Catalogue::in_memory().unwrap();
         testdata::seed(&c).unwrap();
@@ -520,7 +846,10 @@ mod tests {
         assert_eq!(board.reasons.get("fake"), Some(&6));
         // Hidden from an ordinary search, found by its exact name or fingerprint.
         assert!(!shown(&c, &id, ""));
-        assert!(!shown(&c, &id, name.split(' ').next().unwrap()));
+        // (A one-word name is its own exact name.)
+        if name.trim().contains(' ') {
+            assert!(!shown(&c, &id, name.split(' ').next().unwrap()));
+        }
         assert!(shown(&c, &id, &name.to_uppercase()));
         if target.len() == 40 {
             assert!(shown(&c, &id, &format!("magnet:?xt=urn:btih:{target}")));

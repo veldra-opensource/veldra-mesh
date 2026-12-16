@@ -11,6 +11,7 @@ import { listingChat } from './listing-chat.js';
 import { listingExtras } from './listing-extras.js';
 import { listingReviews } from './listing-reviews.js';
 import { listingRemoval } from './listing-removal.js';
+import { initHashLookup } from './hash-lookup.js';
 import { renderShowcase } from './catalogue-showcase.js';
 import { downloadButton } from './destination.js';
 import { locale, t } from './i18n.js';
@@ -476,6 +477,11 @@ export function initCatalogue() {
         }, pause);
     };
     search.addEventListener('input', onSearch);
+    // A pasted magnet link or fingerprint: its listing in a card under the bar (#235).
+    initHashLookup(search, {
+        onOpen: (id) => openListing(dialog, id),
+        onRemote: () => { if (location.hash !== '#catalogue') location.hash = 'catalogue'; },
+    });
 
     // X content: same setting as in Settings, editable in place.
     const adult = filters.elements.adult;
