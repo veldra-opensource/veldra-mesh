@@ -62,6 +62,15 @@ impl Catalogue {
     }
 
     /// Listings kept on this PC for this key, all origins combined.
+    /// At least one listing received from a peer.
+    pub fn has_peer_listings(&self) -> rusqlite::Result<bool> {
+        self.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM fiches WHERE origin = 'pair')",
+            [],
+            |r| r.get(0),
+        )
+    }
+
     pub fn count_by_publisher(&self, publisher: &str) -> rusqlite::Result<u64> {
         self.db.query_row(
             "SELECT COUNT(*) FROM fiches WHERE publisher = ?1",

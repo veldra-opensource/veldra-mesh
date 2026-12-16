@@ -7,7 +7,7 @@
 //! As soon as a listing of the requested work arrives in the catalogue, the requester
 //! is notified by their own software (see `Wishes::fulfilled`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -23,6 +23,9 @@ const LIFETIME: u64 = 60 * 86_400;
 /// Received requests kept, in total and per person.
 const TOTAL: usize = 3000;
 const PER_REQUESTER: usize = 30;
+/// New requests taken from one peer's list at a time (one survey every
+/// few minutes): a flood arrives slowly and makes room for itself only.
+const NEW_PER_RECEIVE: usize = 300;
 /// Clock advance tolerated on the date of a received request.
 const MAX_CLOCK_SKEW: u64 = 24 * 3600;
 /// Requests in progress per user of this PC.
@@ -175,11 +178,18 @@ impl Wishes {
         let me = self.key.public_key_hex();
         let mut state = self.lock();
         let mut changed = false;
+        let mut added = 0;
         for wish in list.into_iter().take(TOTAL) {
             // Dated in the future: refused, otherwise it would never expire
             // (and would win over every later version).
             let future = wish.body.requested_at > now().saturating_add(MAX_CLOCK_SKEW);
             if wish.body.requester == me || future || expired(&wish) || !wish.verify() {
+                continue;
+            }
+            // Shown to everyone: a real nickname, and no ad in the title.
+            if veldra_core::pseudo::validate(&wish.body.requester_name).is_err()
+                || crate::catalogue::key_trust::looks_like_ad(&wish.body.title)
+            {
                 continue;
             }
             let same = |w: &Wish| {
@@ -197,23 +207,44 @@ impl Wishes {
                 .iter()
                 .filter(|w| w.body.requester == wish.body.requester)
                 .count();
-            if count < PER_REQUESTER {
+            if count < PER_REQUESTER && added < NEW_PER_RECEIVE {
                 state.received.push(wish);
+                added += 1;
                 changed = true;
             }
         }
         if changed {
             state.received.retain(|w| !expired(w));
-            let excess = state.received.len().saturating_sub(TOTAL);
-            state.received.drain(..excess);
+            evict(&mut state.received);
             self.save(&state);
         }
     }
 
-    /// The table: one row per work, the most requested first, the
-    /// already available works last.
+    /// The table: one row per work, the most requested first (by the weight
+    /// of the requesters, see `key_trust`), the already available works last.
+    /// The title and poster of a row are those most requesters gave, never
+    /// just the first one received.
     pub fn board(&self, cat: &Catalogue) -> Vec<Entry> {
         let state = self.lock();
+        let now = now();
+        let mut weights: HashMap<String, f64> = HashMap::new();
+        let mut weight_of = |key: &str| -> f64 {
+            *weights.entry(key.to_owned()).or_insert_with(|| {
+                cat.key_weight(key, now)
+                    .unwrap_or(crate::catalogue::key_trust::NEW)
+            })
+        };
+        // Per work: weight of the requesters, and votes for titles and posters.
+        let mut weight: HashMap<String, f64> = HashMap::new();
+        let mut titles: HashMap<String, Vec<(String, f64)>> = HashMap::new();
+        let mut posters: HashMap<String, Vec<(String, f64)>> = HashMap::new();
+        let vote = |votes: &mut Vec<(String, f64)>, value: &str, w: f64| match votes
+            .iter_mut()
+            .find(|(v, _)| v == value)
+        {
+            Some(e) => e.1 += w,
+            None => votes.push((value.to_owned(), w)),
+        };
         let mut by_work: BTreeMap<String, Entry> = BTreeMap::new();
         let mine = state.mine.iter().map(|m| (&m.wish, true));
         let others = state.received.iter().map(|w| (w, false));
@@ -234,8 +265,16 @@ impl Wishes {
                 requested_at: 0,
                 available: None,
             });
-            if entry.poster_hex.is_none() {
-                entry.poster_hex = b.poster_hex.clone();
+            // My own request outweighs everyone's for its title and poster.
+            let w = if is_mine {
+                1_000.0
+            } else {
+                weight_of(&b.requester)
+            };
+            *weight.entry(b.work()).or_default() += w.min(1.0);
+            vote(titles.entry(b.work()).or_default(), &b.title, w);
+            if let Some(p) = &b.poster_hex {
+                vote(posters.entry(b.work()).or_default(), p, w);
             }
             entry.by.push(b.requester_name.clone());
             entry.mine |= is_mine;
@@ -245,13 +284,30 @@ impl Wishes {
             .into_values()
             .map(|mut e| {
                 e.available = cat.work_cover(&e.work).ok().flatten();
+                // First best: ties keep the first one seen (mine first).
+                let best = |votes: Option<&Vec<(String, f64)>>| {
+                    votes.and_then(|v| {
+                        v.iter()
+                            .fold(None::<&(String, f64)>, |best, x| match best {
+                                Some(b) if b.1 >= x.1 => Some(b),
+                                _ => Some(x),
+                            })
+                            .map(|(value, _)| value.clone())
+                    })
+                };
+                if let Some(t) = best(titles.get(&e.work)) {
+                    e.title = t;
+                }
+                e.poster_hex = best(posters.get(&e.work));
                 e
             })
             .collect();
+        let w = |e: &Entry| weight.get(&e.work).copied().unwrap_or(0.0);
         list.sort_by(|a, b| {
             a.available
                 .is_some()
                 .cmp(&b.available.is_some())
+                .then(w(b).total_cmp(&w(a)))
                 .then(b.by.len().cmp(&a.by.len()))
                 .then(b.requested_at.cmp(&a.requested_at))
         });
@@ -274,6 +330,35 @@ impl Wishes {
         }
         done
     }
+}
+
+/// Over `TOTAL`: the requests of whoever has the most go first, the most
+/// recently received first. Throwaway keys filling the list push out each
+/// other, not the few requests of everyone else.
+fn evict(received: &mut Vec<Wish>) {
+    let excess = received.len().saturating_sub(TOTAL);
+    if excess == 0 {
+        return;
+    }
+    let mut count: HashMap<&str, usize> = HashMap::new();
+    for w in received.iter() {
+        *count.entry(w.body.requester.as_str()).or_default() += 1;
+    }
+    let mut order: Vec<(usize, usize)> = received
+        .iter()
+        .enumerate()
+        .map(|(i, w)| (count[w.body.requester.as_str()], i))
+        .collect();
+    // Most requests first, then the latest received.
+    order.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    let drop: std::collections::HashSet<usize> =
+        order.iter().take(excess).map(|(_, i)| *i).collect();
+    let mut i = 0;
+    received.retain(|_| {
+        let keep = !drop.contains(&i);
+        i += 1;
+        keep
+    });
 }
 
 fn expired(w: &Wish) -> bool {

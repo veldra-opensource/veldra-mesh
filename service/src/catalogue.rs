@@ -27,6 +27,7 @@ mod filters_bench;
 mod fts;
 pub mod hashes;
 pub mod health;
+pub mod key_trust;
 #[cfg(test)]
 mod load;
 pub mod masked;
