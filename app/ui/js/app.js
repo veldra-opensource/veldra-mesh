@@ -25,6 +25,9 @@ import { initWiki } from './wiki.js';
 import { initForum } from './forum.js';
 import { initScan } from './scan.js';
 import { initMesh } from './mesh.js';
+import { initMeshHealth } from './mesh-health.js';
+import { initJournal } from './journal.js';
+import { initNewcomer } from './newcomer.js';
 import { initCatalogueSync } from './catalogue-sync.js';
 import { initScanStrip } from './scan-strip.js';
 import { toast } from './ui.js';
@@ -38,7 +41,7 @@ if (WEB) {
 }
 
 const auth = initAuth(enterApp);
-initBackup();
+initBackup((session) => enterApp(session));
 initOnboarding(interfacePrefs);
 initCatalogue();
 initChannels();
@@ -53,6 +56,9 @@ initWishes();
 initWiki();
 const forum = initForum();
 initMesh();
+initMeshHealth();
+initJournal();
+initNewcomer();
 initAbout();
 const settings = initSettings({
     onRenamed: (session) => shell.showSession(session),

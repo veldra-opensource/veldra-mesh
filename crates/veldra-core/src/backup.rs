@@ -69,6 +69,9 @@ pub struct Contents {
     pub secrets: BTreeMap<String, String>,
     /// Interface display preferences.
     pub display: BTreeMap<String, String>,
+    /// What the user sorted on the network (#236); absent from older backups.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lists: Option<crate::backup_lists::Lists>,
 }
 
 impl Contents {
@@ -85,6 +88,7 @@ impl Contents {
         self.settings = self.settings.map(Settings::sanitized);
         self.interface = self.interface.map(InterfacePrefs::sanitized);
         self.seedbox = self.seedbox.filter(serde_json::Value::is_object);
+        self.lists = self.lists.map(crate::backup_lists::Lists::sanitized);
         self
     }
 }
@@ -237,6 +241,13 @@ mod tests {
         };
         c.secrets.insert("api:tmdb".into(), "cle-tmdb".into());
         c.display.insert("home.notes".into(), "mes notes".into());
+        c.lists = Some(crate::backup_lists::Lists {
+            channels: vec![crate::backup_lists::Sharer {
+                publisher: "ab".repeat(32),
+                name: "Blender".into(),
+            }],
+            ..Default::default()
+        });
         c
     }
 
@@ -249,6 +260,15 @@ mod tests {
         assert_eq!(back.created_at, 42);
         assert_eq!(back.secrets.get("api:tmdb").unwrap(), "cle-tmdb");
         assert_eq!(back.display.get("home.notes").unwrap(), "mes notes");
+        assert_eq!(back.lists.unwrap().channels[0].name, "Blender");
+    }
+
+    #[test]
+    fn older_backups_have_no_lists() {
+        let mut raw: serde_json::Value = serde_json::to_value(sample()).unwrap();
+        raw.as_object_mut().unwrap().remove("lists");
+        let c: Contents = serde_json::from_value(raw).unwrap();
+        assert!(c.lists.is_none());
     }
 
     #[test]

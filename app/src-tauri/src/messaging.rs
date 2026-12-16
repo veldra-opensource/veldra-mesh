@@ -95,6 +95,12 @@ pub async fn mesh_relays() -> CommandResult<Value> {
     service("GET", "/v1/maillage/relais".into(), None).await
 }
 
+/// Network health seen from this PC and its 30-day history (#237).
+#[tauri::command]
+pub async fn mesh_health() -> CommandResult<Value> {
+    service("GET", "/v1/maillage/sante".into(), None).await
+}
+
 /// Latest messages of the user's room.
 #[tauri::command]
 pub async fn chat_messages() -> CommandResult<Value> {

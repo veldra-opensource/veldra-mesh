@@ -196,3 +196,35 @@ fn remember_me() {
     assert!(secrets.get(&format!("session:{raw}")).unwrap().is_none());
     assert!(remembered.restore(&store, &secrets).is_none());
 }
+
+#[test]
+fn paper_key_brings_back_the_same_identity() {
+    use veldra_core::paper_key::{from_words, to_words};
+    let old_pc = tempfile::tempdir().unwrap();
+    let created = store(&old_pc)
+        .register("Alice", "motdepasse-solide", &OfflineRegistry)
+        .unwrap();
+    let words = to_words(&created.identity.secret_bytes()).join(" ");
+
+    let new_pc = tempfile::tempdir().unwrap();
+    let here = store(&new_pc);
+    let secret = from_words(&words).unwrap();
+    let back = here
+        .register_from_secret("Alice", "un-autre-mot-de-passe", &secret, &OfflineRegistry)
+        .unwrap();
+    assert_eq!(
+        back.identity.public_key_hex(),
+        created.identity.public_key_hex()
+    );
+    let session = here.login("alice", "un-autre-mot-de-passe").unwrap();
+    assert_eq!(
+        session.identity.public_key_hex(),
+        created.identity.public_key_hex()
+    );
+    // Twice on the same PC: the account is already here.
+    let again = here
+        .register_from_secret("Alice2", "un-autre-mot-de-passe", &secret, &OfflineRegistry)
+        .err()
+        .unwrap();
+    assert!(matches!(again, ProfileError::AlreadyHere));
+}

@@ -19,7 +19,7 @@ const moving = (page) => [page.locator('[data-clock], .os-clock, time, [data-mes
 
 // Main pages, in menu order. "en-ligne" (people online) has no menu entry: reached by its address.
 const VIEWS = ['accueil', 'catalogue', 'demandes', 'chaines', 'telechargements', 'partages',
-    'chat', 'messages', 'maillage', 'wiki', 'forum', 'reglages'];
+    'chat', 'messages', 'maillage', 'wiki', 'forum', 'journal', 'reglages'];
 
 function watchErrors(page) {
     const errors = [];
@@ -27,6 +27,10 @@ function watchErrors(page) {
     page.on('console', (m) => {
         // 401 before signing in: expected (the page asks whether a session exists).
         if (m.type() === 'error' && !m.text().includes('401')) errors.push(m.text());
+    });
+    // The console line of a failed request has no address: name it here.
+    page.on('response', (r) => {
+        if (r.status() >= 400 && r.status() !== 401) errors.push(`${r.status()} ${r.url()}`);
     });
     return errors;
 }

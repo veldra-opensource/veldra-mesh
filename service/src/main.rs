@@ -38,6 +38,7 @@ mod maketorrent;
 mod mediainfo;
 mod messaging;
 mod meta;
+mod network_health;
 mod nfo;
 mod node;
 mod peer_search;
@@ -456,6 +457,9 @@ fn run() -> std::io::Result<()> {
         },
     );
 
+    let network_health = network_health::NetworkHealth::new(readers.clone(), messaging.clone());
+    network_health.start();
+
     let services = api::Services {
         status,
         catalogue,
@@ -478,6 +482,7 @@ fn run() -> std::io::Result<()> {
         shop,
         home,
         torznab,
+        network_health,
         review_key: Arc::new(load_or_create(&data.join("share-key"))?),
         rt: rt.clone(),
     };

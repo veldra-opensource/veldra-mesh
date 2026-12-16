@@ -162,9 +162,10 @@ function previewRemoval(id) {
     const f = LISTINGS.find((x) => x.id === id);
     const reasons = /FILM COMPLET/.test(f?.title ?? '') ? { fake: 2 } : {};
     const mine = myRemovals.get(id) ?? null;
-    if (mine) reasons[mine] = (reasons[mine] ?? 0) + 1;
+    if (mine && mine !== 'keep') reasons[mine] = (reasons[mine] ?? 0) + 1;
+    const keepers = mine === 'keep' ? 1 : 0;
     const voters = Object.values(reasons).reduce((a, b) => a + b, 0);
-    return { target: 'ab'.repeat(20), can_vote: f?.origin !== 'moi', mine, voters, reasons, needed: 3, removed: voters >= 3 };
+    return { target: 'ab'.repeat(20), can_vote: f?.origin !== 'moi', mine, voters, reasons, keepers, needed: 3, removed: voters - keepers >= 3 };
 }
 const chNow = () => Math.floor(Date.now() / 1000);
 let libraryConfig = { enabled: true, model: 'plex', root: '', templates: {}, server: { enabled: false, kind: 'jellyfin', url: '', token: '' } };
@@ -289,6 +290,8 @@ function previewStep(id) {
     };
 }
 
+const previewAuto = { enabled: true, every_days: 7, folder: '/media/usb/Veldra', keep: 4, last_at: Math.floor(Date.now() / 1000) - 2 * 86400, last_bytes: 47_890, last_error: null, last_try: null, has_password: true };
+
 const commands = {
     catalogue_step: ({ id }) => previewStep(id),
     ...shopCommands,
@@ -354,6 +357,32 @@ const commands = {
     backup_restore: ({ password, parts }) => {
         if (password !== 'sauvegarde-secrete') throw 'Mot de passe de la sauvegarde incorrect, ou fichier abîmé.';
         return { pseudo: parts.account ? 'Alice' : null, settings: parts.settings, secrets: parts.secrets ? 2 : 0, display: {} };
+    },
+
+    // Account backup (#236): lists, automatic backup, paper key.
+    backup_lists_counts: () => ({ blocked: 3, masked: 2, channels: 4, series: 6, alerts: 2, forum_words: 5, forum_lists: 1 }),
+    backup_auto: () => ({ ...previewAuto, next_at: previewAuto.enabled ? (previewAuto.last_at ?? Math.floor(Date.now() / 1000)) + previewAuto.every_days * 86400 : null }),
+    backup_auto_save: ({ change }) => {
+        if (change.enabled && !change.folder) throw 'Choisissez un dossier pour les sauvegardes.';
+        if (change.enabled && !change.password && !previewAuto.has_password) throw 'Choisissez un mot de passe pour les sauvegardes.';
+        Object.assign(previewAuto, { enabled: change.enabled, every_days: change.every_days, folder: change.folder, keep: change.keep, has_password: previewAuto.has_password || Boolean(change.password) });
+        return commands.backup_auto();
+    },
+    backup_auto_pick: () => '/media/usb/Veldra',
+    backup_auto_now: () => {
+        Object.assign(previewAuto, { last_at: Math.floor(Date.now() / 1000), last_bytes: 48_213, last_error: null });
+        return commands.backup_auto();
+    },
+    paper_key: ({ password }) => {
+        const p = profiles.find((x) => x.pseudo === session.pseudo);
+        if (p.password !== password) throw 'Mot de passe actuel incorrect.';
+        return 'legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title'.split(' ');
+    },
+    paper_key_restore: ({ words, pseudo, password }) => {
+        if (words.trim().split(/\s+/).length !== 24) throw 'Il faut exactement 24 mots.';
+        profiles.push({ pseudo, password, fingerprint: 'AB12-CD34' });
+        session = { pseudo, fingerprint: 'AB12-CD34' };
+        return session;
     },
 
     // Preview: three Veldra answer, nothing new to add.
@@ -425,6 +454,33 @@ const commands = {
     },
     // Removal votes: the trap listing already has two.
     listing_removal: ({ id }) => previewRemoval(id),
+    // Moderation log (#238): a few lines of each kind.
+    moderation_log: ({ days }) => {
+        const now = Math.floor(Date.now() / 1000);
+        const [a, b] = [LISTINGS[0], LISTINGS[1] ?? LISTINGS[0]];
+        return {
+            days,
+            catalogue_total: 24_950,
+            listings: [
+                { at: now - 2 * 3600, id: a.id, title: 'Avatar : De feu et de cendres (2025) 2160p', event: 'masked', voters: 5, keepers: 0, weight: 4, trusted: 3, reason: 'fake', publisher_name: 'cinefan_2025', publisher_rank: 'nouveau', removed: true },
+                { at: now - 26 * 3600, id: b.id, title: 'Photoshop 2026 Portable FR', event: 'masked', voters: 7, keepers: 0, weight: 5.5, trusted: 4, reason: 'malware', publisher_name: 'soft_free', publisher_rank: 'pieges', removed: true },
+                { at: now - 2 * 86400, id: a.id, title: 'Nosferatu (1922) Restauré 1080p', event: 'restored', voters: 3, keepers: 3, weight: 2.5, trusted: 2, reason: 'fake', publisher_name: 'alice', publisher_rank: 'fiable', removed: false },
+            ],
+            forum: {
+                folded: [{ at: now - 30 * 3600, id: 'f1', topic: 'f1', title: '-70 % sur le meilleur VPN, lien en bio', category: 'talk', pseudo: 'promo_vpn_77', level: 'douteux', people: 4, weight: 4.25, reason: 'spam' }],
+                lowered: [{ at: now - 31 * 3600, pseudo: 'promo_vpn_77', level: 'douteux', posts: 9, penalty: { notches: 2, junk: false, burst: true, masked_topics: true, blocked: false } }],
+            },
+        };
+    },
+    moderation_voices: () => ({
+        voices: [
+            { name: 'Margaux', key: 'a1b2c3d4', rank: 'tres_fiable', reason: 'fake', weight: 1, mine: false },
+            { name: null, key: '9f8e7d6c', rank: 'fiable', reason: 'fake', weight: 1, mine: false },
+            { name: 'lucie', key: '11223344', rank: 'fiable', reason: 'fake', weight: 1, mine: true },
+            { name: 'kaz', key: '55667788', rank: 'neutre', reason: 'spam', weight: 0.5, mine: false },
+            { name: null, key: 'deadbeef', rank: 'nouveau', reason: 'keep', weight: 0.25, mine: false },
+        ],
+    }),
     listing_removal_vote: ({ id, reason }) => {
         myRemovals.set(id, reason);
         return previewRemoval(id);
@@ -440,8 +496,10 @@ const commands = {
         return { health: { peers: 0, checked_at: Math.floor(Date.now() / 1000), alive_at: 0 }, hidden: true };
     },
     catalogue_torrent: ({ hash }) => {
-        if (hash !== torrents[0]?.id) throw 'Aucune fiche pour ce téléchargement.';
-        return { id: LISTINGS[0].id };
+        if (hash === torrents[0]?.id) return { id: LISTINGS[0].id };
+        const found = LISTINGS.find((l) => l.magnet?.toLowerCase().includes(`btih:${hash}`));
+        if (!found) throw 'Aucune fiche pour ce téléchargement.';
+        return { id: found.id };
     },
     catalogue_image: () => ({ image_hex: null }),
     trailer_open: () => null,
@@ -766,6 +824,28 @@ const commands = {
 
     messaging_heartbeat: () => ({ room: chatRoomOf(), me: ME }),
     mesh_relays: () => ({ relais: ['3fa94c0b1d2e7a65', 'c41e07b9a2d35f18'] }),
+    // Network health (#237): figures of the day and 30 days of history.
+    mesh_health: () => {
+        const now = Math.floor(Date.now() / 1000);
+        const today = Math.floor(now / 86400);
+        const history = Array.from({ length: 30 }, (_, i) => {
+            const wave = Math.sin(i / 3) * 40;
+            return { day: today - 29 + i, online: Math.round(880 + i * 14 + wave), relays: 33 + (i % 5), trusted: 350 + i * 2, listings: 24_000 + i * 30, alive: Math.round((24_000 + i * 30) * (0.7 + i / 750)) };
+        });
+        return {
+            every: 900,
+            history,
+            now: {
+                at: now - 95, online: 1284, relays: 37, listings: 24_950, alive: 18_377, trusted_sharers: 412,
+                new_day: 312, new_day_archive: 28, masked_by_vote: 12, mine: 14, mine_alone: 3,
+                categories: [
+                    { category: 'film', total: 11_470, alive: 9410 }, { category: 'serie', total: 4050, alive: 3120 },
+                    { category: 'logiciel', total: 1695, alive: 1204 }, { category: 'musique', total: 3610, alive: 2310 },
+                    { category: 'livre', total: 2845, alive: 1650 }, { category: 'jeu', total: 1394, alive: 683 },
+                ],
+            },
+        };
+    },
     messaging_people: () => PEOPLE.map((p) => ({ ...p, room: chatRoomOf(), local: false })),
     chat_messages: () => ({ room: chatRoomOf(), messages: chat }),
     chat_send: ({ text, replyTo, attachment }) => {

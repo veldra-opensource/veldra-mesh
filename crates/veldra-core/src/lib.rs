@@ -6,6 +6,8 @@
 pub mod account;
 pub mod attachment;
 pub mod backup;
+pub mod backup_auto;
+pub mod backup_lists;
 pub mod catalogue_sql;
 pub mod complement;
 pub mod creator_mail;
@@ -22,6 +24,7 @@ pub mod listing;
 pub mod local_api;
 pub mod messaging;
 pub mod network;
+pub mod paper_key;
 pub mod paths;
 pub mod process;
 pub mod profile;

@@ -62,6 +62,12 @@ pub trait PseudoRegistry: Send + Sync {
 
     /// Places the signed reservation of this username for this identity.
     fn reserve(&self, normalized: &str, owner: &Identity) -> Result<(), RegistryError>;
+
+    /// True if an account other than `key` (public key, hex) reserved this
+    /// normalized form: a key recovered from paper keeps its own username.
+    fn is_taken_by_other(&self, normalized: &str, _key: &str) -> Result<bool, RegistryError> {
+        self.is_taken(normalized)
+    }
 }
 
 /// App registry: asks the local service, which queries the DHT.
@@ -84,6 +90,17 @@ impl PseudoRegistry for NetworkRegistry {
             return Ok(false);
         };
         Ok(serde_json::from_slice::<Lookup>(&raw).is_ok_and(|l| l.owner.is_some()))
+    }
+
+    fn is_taken_by_other(&self, normalized: &str, key: &str) -> Result<bool, RegistryError> {
+        let body = serde_json::json!({ "n": normalized }).to_string();
+        let Ok(raw) =
+            crate::local_api::request("POST", "/v1/pseudo/verifier", Some(body.as_bytes()))
+        else {
+            return Ok(false);
+        };
+        Ok(serde_json::from_slice::<Lookup>(&raw)
+            .is_ok_and(|l| l.owner.is_some_and(|o| !o.eq_ignore_ascii_case(key))))
     }
 
     fn reserve(&self, normalized: &str, owner: &Identity) -> Result<(), RegistryError> {
