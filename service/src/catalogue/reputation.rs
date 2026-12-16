@@ -800,19 +800,20 @@ mod tests {
         let victim = Identity::generate();
         let f = listing(&victim, "Honnête");
         c.insert(&f, "pair").unwrap();
-        // A hundred brand-new fake keys put one star.
-        for _ in 0..100 {
-            let sybil = Identity::generate();
-            assert_eq!(
-                c.insert_review(&review(&f.id(), &sybil, 1), NOW, false),
-                Ok(true)
-            );
-        }
+        // A hundred brand-new fake keys put one star: the first 50 are kept
+        // (the share of new keys on a listing, see `reviews`).
+        let kept = (0..100)
+            .filter(|_| {
+                let sybil = Identity::generate();
+                c.insert_review(&review(&f.id(), &sybil, 1), NOW, false) == Ok(true)
+            })
+            .count();
+        assert_eq!(kept, 50);
         // At worst "douteux" (sorted lower), never hidden by default.
         assert_eq!(rank_of(&c, &victim), "douteux");
         let rep = c.reputation_of(&victim.public_key_hex()).unwrap();
         assert!(rep.score > BAD, "{rep:?}");
-        assert_eq!(rep.reviewers, 100);
+        assert_eq!(rep.reviewers, 50);
     }
 
     #[test]

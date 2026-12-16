@@ -105,17 +105,16 @@ fn fake_service(m: &Messaging, port: u16, users: usize, t: u64) {
     );
 }
 
-/// ATTACK 8 — fake crowd: a single address, changing its port and its
-/// node key, announces 32 users at a time without limit: the list of
-/// connected people (and "Present on the network") fills with bots,
-/// kept 7 days.
+/// ATTACK 8 (closed) — fake crowd: a single address, changing its port and
+/// its node key, announced 32 users at a time without limit. Now one
+/// address carries at most 4 services (a household with a few PCs).
 #[test]
-fn abuse_one_address_fakes_hundreds_of_people() {
+fn closed_one_address_cannot_fake_a_crowd() {
     let m = Messaging::in_memory();
     let t = now();
     for port in 0..40 {
         fake_service(&m, 20_000 + port, 32, t);
     }
     let d = m.directory.lock().unwrap();
-    assert_eq!(d.online_remote(), 40 * 32, "1,280 \"people\" from one IP");
+    assert_eq!(d.online_remote(), 4 * 32);
 }

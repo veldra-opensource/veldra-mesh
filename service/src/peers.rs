@@ -595,7 +595,8 @@ async fn pull(
             crate::seen_relays::seen(&id, IpAddr::V4(*peer.ip()), crate::import::text::now());
         }
         since = since.max(page.next);
-        if admit(catalogue, daily, &page.listings, &page.keys).is_err() {
+        let origin = crate::quotas::origin_of(*peer.ip());
+        if admit(catalogue, daily, &page.listings, &page.keys, Some(&origin)).is_err() {
             return since;
         }
         if !page.more || page.listings.is_empty() {
@@ -620,6 +621,7 @@ pub(crate) fn admit(
     daily: &Daily,
     listings: &[Listing],
     keys: &BTreeMap<String, u64>,
+    origin: Option<&str>,
 ) -> Result<usize, ()> {
     if let Ok(cat) = catalogue.lock() {
         // Only the stamps of the received keys: a peer cannot make
@@ -637,7 +639,7 @@ pub(crate) fn admit(
         let known = source_key(listing).is_some_and(|k| cat.has_source(&k).unwrap_or(true))
             || cat.contains(&listing.id()).unwrap_or(true);
         let publisher = &listing.body.publisher;
-        if !known && daily.admits(&cat, publisher, now) {
+        if !known && daily.admits(&cat, publisher, origin, now) {
             // `insert` verifies the signature and rejects any invalid listing.
             if cat.insert(listing, ORIGIN).is_ok() {
                 daily.accepted(publisher, now);

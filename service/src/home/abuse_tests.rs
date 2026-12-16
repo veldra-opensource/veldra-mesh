@@ -47,62 +47,69 @@ fn closed_future_dated_request_is_refused() {
     assert_eq!(me.public().len(), 1);
 }
 
-/// ATTACK 10 — title and poster hijack: the first request of a work sets
-/// the title and poster of the shared row, even for "The Matrix" asked by
-/// many real people.
+/// ATTACK 10 (closed) — title and poster hijack: the first request of a
+/// work used to set the title and poster of the shared row. Now they are
+/// those most requesters gave; a title with an ad, or a requester name that
+/// is not a nickname, is refused.
 #[test]
-fn abuse_first_request_sets_title_and_poster_of_a_work() {
+fn closed_first_request_no_longer_sets_title_and_poster() {
     let me = Wishes::in_memory(Identity::generate());
     let t = now();
     let bot = Identity::generate();
-    let mut list = vec![wish(
-        &bot,
-        603,
-        "Matrix 4K → cheap-iptv.example",
-        "cheap-iptv.example",
-        t,
-    )];
-    for i in 0..5 {
-        let real = Identity::generate();
-        list.push(wish(&real, 603, "Matrix", &format!("fan{i}"), t));
+    let mut list = vec![
+        wish(&bot, 603, "Matrix 4K → cheap-iptv.example", "promo", t),
+        wish(
+            &Identity::generate(),
+            603,
+            "Matrix",
+            "cheap-iptv.example",
+            t,
+        ),
+    ];
+    let mut odd = wish(&Identity::generate(), 603, "The Matrix (BUY)", "bot2", t);
+    odd.body.poster_hex = Some("ffd8ffe0aaaa".into());
+    let other = Identity::generate();
+    odd = WishBody { ..odd.body }.sign(&other).unwrap();
+    list.push(odd);
+    for i in 0..3 {
+        list.push(wish(
+            &Identity::generate(),
+            603,
+            "Matrix",
+            &format!("fan{i}"),
+            t,
+        ));
     }
     me.receive(list);
     let cat = Catalogue::in_memory().unwrap();
     let board = me.board(&cat);
     assert_eq!(board.len(), 1);
-    assert_eq!(board[0].title, "Matrix 4K → cheap-iptv.example");
-    assert_eq!(board[0].by.len(), 6);
+    assert_eq!(board[0].title, "Matrix");
+    assert_eq!(board[0].poster_hex.as_deref(), Some("ffd8ffe000104a464946"));
+    assert_eq!(board[0].by.len(), 4, "ad title and odd name refused");
 }
 
-/// ATTACK 11 — flooding: 100 throwaway keys × 30 requests fill the 3,000
-/// slots; the real requests received before are pushed out.
+/// ATTACK 11 (closed) — flooding: 100 throwaway keys × 30 requests pushed
+/// out every real request. Now whoever has the most requests goes first.
 #[test]
-fn abuse_sybil_requests_push_out_real_ones() {
+fn closed_sybil_requests_no_longer_push_out_real_ones() {
     let me = Wishes::in_memory(Identity::generate());
     let t = now();
     let real: Vec<Wish> = (0..20)
         .map(|i| wish(&Identity::generate(), 1 + i, "Real film", "fan", t - 3600))
         .collect();
     me.receive(real);
-    for k in 0..100u64 {
+    for k in 0..110u64 {
         let bot = Identity::generate();
         let list = (0..30)
-            .map(|i| {
-                wish(
-                    &bot,
-                    100_000 + k * 100 + i,
-                    "AD cheap-iptv.example",
-                    "promo",
-                    t,
-                )
-            })
+            .map(|i| wish(&bot, 100_000 + k * 100 + i, "Some film", "promo", t))
             .collect();
         me.receive(list);
     }
     let kept = me.public();
     assert_eq!(kept.len(), 3000);
-    assert!(
-        kept.iter().all(|w| w.body.title.starts_with("AD")),
-        "real requests gone"
+    assert_eq!(
+        kept.iter().filter(|w| w.body.title == "Real film").count(),
+        20
     );
 }

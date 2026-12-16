@@ -14,6 +14,12 @@ use veldra_core::messaging::Presence;
 const SILENT_AFTER: u64 = 10 * 60;
 /// The app sends a heartbeat every minute; beyond that, offline.
 const LOCAL_SILENT_AFTER: u64 = 3 * 60;
+/// Services announced from one public address (a household with a few
+/// PCs): beyond that, one address making up services to fake a crowd.
+/// Iroh routes are not counted here (one alias per peer).
+const MAX_NODES_PER_IP: usize = 4;
+/// People known from other PCs, at most (memory bound).
+const MAX_REMOTE: usize = 20_000;
 
 /// How to reach a user's service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +87,15 @@ impl Directory {
         users: impl IntoIterator<Item = (Presence, bool)>,
         now: u64,
     ) {
+        let by_ip = !crate::quic::is_alias(route);
         for (presence, online) in users {
+            let known = self.entries.contains_key(&presence.user);
+            if !known && self.entries.len() >= MAX_REMOTE {
+                continue;
+            }
+            if !known && by_ip && !self.node_fits(route, &presence.node) {
+                continue;
+            }
             if let Some(e) = self.entries.get(&presence.user) {
                 // The route is not signed: it is the address of whoever supplied
                 // the presence. An already known presence therefore changes
@@ -107,6 +121,21 @@ impl Directory {
                 },
             );
         }
+    }
+
+    /// The service `node` may announce people from `route`'s address: it is
+    /// already one of the services seen there, or there are fewer than
+    /// `MAX_NODES_PER_IP` of them.
+    fn node_fits(&self, route: SocketAddrV4, node: &str) -> bool {
+        let mut nodes: Vec<&str> = self
+            .entries
+            .values()
+            .filter(|e| matches!(e.route, Route::Direct(a) if a.ip() == route.ip()))
+            .map(|e| e.presence.node.as_str())
+            .collect();
+        nodes.sort_unstable();
+        nodes.dedup();
+        nodes.contains(&node) || nodes.len() < MAX_NODES_PER_IP
     }
 
     /// Forgets expired presences and turns off whatever no longer shows a heartbeat.

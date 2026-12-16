@@ -340,8 +340,14 @@ fn ask_addresses(
             .spawn(move || {
                 for mut answer in inbox {
                     answer.listings.truncate(MAX_RESULTS as usize);
-                    let n = crate::peers::admit(&catalogue, &daily, &answer.listings, &answer.keys)
-                        .unwrap_or(0);
+                    let n = crate::peers::admit(
+                        &catalogue,
+                        &daily,
+                        &answer.listings,
+                        &answer.keys,
+                        None,
+                    )
+                    .unwrap_or(0);
                     added.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
                 }
                 let _ = finished.send(());

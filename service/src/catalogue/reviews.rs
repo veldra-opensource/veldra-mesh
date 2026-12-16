@@ -22,6 +22,9 @@ const PER_AUTHOR_DAY: i64 = 50;
 const PER_AUTHOR: i64 = 3000;
 /// Different authors kept per torrent.
 const PER_TARGET: i64 = 300;
+/// Of those, at most this many from brand-new keys (see `key_trust`): a
+/// flood of throwaway keys fills this share and nothing more.
+const PER_TARGET_NEW: i64 = 50;
 const DAY: i64 = 24 * 3600;
 /// Reviews shown on a listing (the most recent).
 const SHOWN: usize = 100;
@@ -87,6 +90,9 @@ impl Catalogue {
         let _ = self
             .db
             .execute("ALTER TABLE reviews ADD COLUMN bare INTEGER", []);
+        // Weight of the author when received (see `key_trust`), added later:
+        // NULL = older row, counted as an established author.
+        let _ = self.db.execute("ALTER TABLE reviews ADD COLUMN w REAL", []);
         Ok(())
     }
 
@@ -156,7 +162,13 @@ impl Catalogue {
         if existing.is_some_and(|at| at >= b.written_at as i64) {
             return Ok(false);
         }
+        let mut weight = super::key_trust::TRUSTED;
         if !mine {
+            // A stranger's review is shown on someone else's listing: no ads.
+            if super::key_trust::looks_like_ad(&b.text) {
+                return Ok(false);
+            }
+            weight = self.key_weight(&b.author, now).map_err(err)?;
             let (today, total): (i64, i64) = self
                 .db
                 .query_row(
@@ -178,8 +190,44 @@ impl Catalogue {
                         |r| r.get(0),
                     )
                     .map_err(err)?;
+                if weight < super::key_trust::KNOWN {
+                    let new_ones: i64 = self
+                        .db
+                        .query_row(
+                            "SELECT COUNT(*) FROM reviews
+                             WHERE target = ?1 AND mine = 0 AND COALESCE(w, 1) < ?2",
+                            params![b.target, super::key_trust::KNOWN],
+                            |r| r.get(0),
+                        )
+                        .map_err(err)?;
+                    if new_ones >= PER_TARGET_NEW {
+                        return Ok(false);
+                    }
+                }
                 if others >= PER_TARGET {
-                    return Ok(false);
+                    // Full: the lightest review gives way to a heavier one.
+                    let lightest: Option<(String, f64)> = self
+                        .db
+                        .query_row(
+                            "SELECT author, COALESCE(w, 1) FROM reviews
+                             WHERE target = ?1 AND mine = 0
+                             ORDER BY COALESCE(w, 1) ASC, received_at DESC LIMIT 1",
+                            [&b.target],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()
+                        .map_err(err)?;
+                    match lightest {
+                        Some((author, w)) if w < weight => {
+                            self.db
+                                .execute(
+                                    "DELETE FROM reviews WHERE target = ?1 AND author = ?2",
+                                    params![b.target, author],
+                                )
+                                .map_err(err)?;
+                        }
+                        _ => return Ok(false),
+                    }
                 }
             }
         }
@@ -188,8 +236,8 @@ impl Catalogue {
         self.db
             .execute(
                 "INSERT OR REPLACE INTO reviews
-                     (target, author, written_at, rating, received_at, mine, json, bare)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                     (target, author, written_at, rating, received_at, mine, json, bare, w)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     b.target,
                     b.author,
@@ -198,7 +246,8 @@ impl Catalogue {
                     now as i64,
                     mine,
                     json,
-                    b.bare
+                    b.bare,
+                    weight
                 ],
             )
             .map_err(err)?;
