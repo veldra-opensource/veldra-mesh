@@ -99,6 +99,11 @@ pub fn is_alias(addr: SocketAddrV4) -> bool {
         .is_ok_and(|a| a.by_addr.contains_key(&addr))
 }
 
+/// The Iroh node behind this local alias, if it is one.
+pub fn alias_id(addr: SocketAddrV4) -> Option<String> {
+    aliases().read().ok()?.by_addr.get(&addr).cloned()
+}
+
 /// True if this HTTP peer is now reached through Iroh.
 pub fn covered(addr: SocketAddrV4) -> bool {
     aliases().read().is_ok_and(|a| a.covered.contains(&addr))
