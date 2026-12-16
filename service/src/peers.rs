@@ -265,6 +265,9 @@ fn serve(
         let Some(request) = crate::health::handle(request, enabled(&settings)) else {
             continue;
         };
+        let Some(request) = crate::forum::sync::handle_shared(request, enabled(&settings)) else {
+            continue;
+        };
         let Some(request) = crate::sharers::handle(request, enabled(&settings)) else {
             continue;
         };

@@ -10,6 +10,7 @@ pub mod catalogue_sql;
 pub mod complement;
 pub mod creator_mail;
 pub mod disk_sleep;
+pub mod forum;
 pub mod fsutil;
 pub mod genres;
 pub mod identity;

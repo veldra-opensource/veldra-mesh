@@ -29,6 +29,7 @@ mod destination;
 mod direct;
 mod disk_sleep;
 mod enrich;
+mod forum;
 mod health;
 mod home;
 mod import;
@@ -286,6 +287,19 @@ fn run() -> std::io::Result<()> {
     )?));
     let messaging =
         messaging::Messaging::open(&data.join("node-key"), &data.join("messages.sqlite3"))?;
+    let forum =
+        Arc::new(forum::Forum::open(&data.join("forum.sqlite3")).map_err(std::io::Error::other)?);
+    {
+        let readers = readers.clone();
+        forum.set_ranks(Box::new(move |keys: &[String]| {
+            readers
+                .get()
+                .reputations_of(keys)
+                .map(|m| m.into_iter().map(|(k, r)| (k, r.rank.to_owned())).collect())
+                .unwrap_or_default()
+        }));
+    }
+    forum::set_shared(forum.clone());
     messaging.set_publisher(load_or_create(&data.join("share-key"))?);
     let shop = shop::Shop::new(
         shop::dir(),
@@ -383,6 +397,7 @@ fn run() -> std::io::Result<()> {
         dht.clone(),
     );
     sharers::start(&rt, engine.clone(), settings.clone(), found_for_api.clone());
+    forum::sync::start(&rt, forum.clone(), settings.clone(), found_for_api.clone());
     let pseudos = pseudos::Pseudos::start(dht.clone(), data.join("pseudos.json"));
     wants::start(
         dht,
@@ -454,6 +469,7 @@ fn run() -> std::io::Result<()> {
         pseudos,
         proposals,
         messaging,
+        forum,
         updater,
         creator_mail,
         calendar: calendar::Calendar::new(),

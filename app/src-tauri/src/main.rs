@@ -9,6 +9,7 @@ mod backup;
 mod commands;
 mod creator;
 mod firewall;
+mod forum;
 mod fullscreen;
 mod home;
 mod instance;
@@ -308,6 +309,19 @@ fn main() {
             messaging::torrent_preview,
             messaging::listing_chat,
             messaging::listing_chat_send,
+            forum::forum_topics,
+            forum::forum_topic,
+            forum::forum_post,
+            forum::forum_useful,
+            forum::forum_useful_people,
+            forum::forum_report,
+            forum::forum_block,
+            forum::forum_moderation,
+            forum::forum_moderation_save,
+            forum::forum_lists,
+            forum::forum_follow,
+            forum::forum_list_publish,
+            forum::forum_reports,
             messaging::chat_hidden,
             messaging::chat_hide,
             messaging::chat_unhide,

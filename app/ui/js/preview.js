@@ -8,6 +8,7 @@ import { seedboxCommands, torznabCommands } from './preview-seedbox.js';
 import { serverCommands } from './preview-server.js';
 import { decorate, mediaCommands, mediaUrl } from './preview-media.js';
 import { homeCommands } from './preview-home.js';
+import { forumCommands } from './preview-forum.js';
 
 const params = new URLSearchParams(location.search);
 const profiles = [];
@@ -295,6 +296,7 @@ const commands = {
     ...torznabCommands,
     ...serverCommands,
     ...homeCommands,
+    ...forumCommands,
     auth_state: () => ({ session, profiles: profiles.map(({ pseudo, fingerprint: f }) => ({ pseudo, fingerprint: f })) }),
     check_pseudo: ({ pseudo }) => {
         if (pseudo.length < 3 || pseudo.length > 24) throw 'Le pseudo doit contenir entre 3 et 24 caractères.';

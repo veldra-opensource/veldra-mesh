@@ -36,6 +36,7 @@
     <link rel="stylesheet" href="css/mesh.css">
     <link rel="stylesheet" href="css/server.css">
     <link rel="stylesheet" href="css/wiki.css">
+    <link rel="stylesheet" href="css/forum.css">
     <link rel="stylesheet" href="css/seed-time.css">
     <link rel="stylesheet" href="css/channels.css">
     <link rel="stylesheet" href="css/subtitles.css">
@@ -245,6 +246,7 @@
             <a class="sidebar__link" href="#telechargements" data-view-link="telechargements"><svg class="icon"><use href="#i-download"/></svg><span class="sidebar__text" data-i18n="nav.downloads">Téléchargements</span><span class="badge sidebar__badge" data-dl-badge hidden></span></a>
             <p class="sidebar__section" data-i18n="nav.community">Communauté</p>
             <a class="sidebar__link" href="#wiki" data-view-link="wiki"><svg class="icon"><use href="#i-book"/></svg><span class="sidebar__text" data-i18n="nav.wiki">Wiki</span></a>
+            <a class="sidebar__link" href="#forum" data-view-link="forum"><svg class="icon"><use href="#i-layers"/></svg><span class="sidebar__text" data-i18n="nav.forum">Forum</span></a>
             <a class="sidebar__link" href="#chat" data-view-link="chat" data-chat-item><svg class="icon"><use href="#i-chat"/></svg><span class="sidebar__text" data-i18n="nav.chat">Chat</span><span class="badge sidebar__badge" data-chat-badge hidden></span></a>
             <a class="sidebar__link" href="#messages" data-view-link="messages"><svg class="icon"><use href="#i-mail"/></svg><span class="sidebar__text" data-i18n="nav.messages">Messages</span><span class="badge sidebar__badge" data-dm-badge hidden></span></a>
         </nav>
@@ -506,6 +508,24 @@
                     </div>
                 </div>
                 <div class="wiki" data-wiki></div>
+            </section>
+
+            <section class="view" data-view="forum" hidden>
+                <div class="view-head">
+                    <div>
+                        <h1 class="view-head__title" data-i18n="nav.forum">Forum</h1>
+                        <p class="view-head__sub" data-i18n="forum.sub">Sans modérateur : chacun signale, la communauté replie, vous gardez la main chez vous.</p>
+                    </div>
+                    <div class="fo-head-actions">
+                        <button class="icon-btn" type="button" data-forum-refresh data-i18n-title="forum.refresh" title="Actualiser" aria-label="Actualiser"><svg class="icon"><use href="#i-refresh"/></svg></button>
+                        <button class="btn btn--primary" type="button" data-forum-new><svg class="icon icon--sm"><use href="#i-plus"/></svg><span data-i18n="forum.newTopic">Nouveau sujet</span></button>
+                    </div>
+                </div>
+                <div class="fo-tabs" role="tablist">
+                    <button type="button" role="tab" aria-selected="true" data-forum-tab="topics"><svg class="icon icon--sm"><use href="#i-chat"/></svg><span data-i18n="forum.tab.topics">Sujets</span></button>
+                    <button type="button" role="tab" aria-selected="false" data-forum-tab="mod"><svg class="icon icon--sm"><use href="#i-shield"/></svg><span data-i18n="forum.tab.mod">Ma modération</span><span class="badge badge--muted" data-forum-followed hidden></span></button>
+                </div>
+                <div data-forum-body></div>
             </section>
 
             <section class="view view--talk" data-view="chat" hidden>

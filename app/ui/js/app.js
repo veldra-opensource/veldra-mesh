@@ -22,6 +22,7 @@ import { initShell } from './shell.js';
 import { initUpdates } from './updates.js';
 import { initWishes } from './wishes.js';
 import { initWiki } from './wiki.js';
+import { initForum } from './forum.js';
 import { initScan } from './scan.js';
 import { initMesh } from './mesh.js';
 import { initCatalogueSync } from './catalogue-sync.js';
@@ -50,6 +51,7 @@ const messaging = initMessaging();
 initShares();
 initWishes();
 initWiki();
+const forum = initForum();
 initMesh();
 initAbout();
 const settings = initSettings({
@@ -61,6 +63,7 @@ const shell = initShell({
     onViewChange: (view) => {
         if (view === 'reglages') settings.open();
         if (view === 'accueil') home.shown();
+        if (view === 'forum') forum.shown();
     },
 });
 

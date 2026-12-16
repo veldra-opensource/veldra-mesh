@@ -344,6 +344,17 @@ const commands = {
     torznab_renew_key: () => post('/v1/torznab/cle'),
     torznab_set_lan: ({ lan }) => put('/v1/torznab', { lan }),
 
+    // Forum: read and set this server's filter. Writing needs the app's
+    // signature (refused here until the web page signs with the server's account).
+    forum_topics: ({ category }) => get(`/v1/forum/topics?category=${enc(category ?? '')}`),
+    forum_topic: ({ id, sort }) => get(`/v1/forum/topic/${enc(id)}?sort=${enc(sort ?? '')}`),
+    forum_useful_people: ({ post }) => get(`/v1/forum/useful/${enc(post)}`),
+    forum_moderation: () => get('/v1/forum/moderation'),
+    forum_moderation_save: ({ prefs }) => post('/v1/forum/moderation', prefs),
+    forum_lists: () => get('/v1/forum/lists'),
+    forum_follow: ({ author, on }) => post('/v1/forum/follow', { author, on }),
+    forum_reports: () => [],
+
     // Files: the server's folders, files sent or saved by the browser.
     pick_folder: () => browseFolders(),
     pick_file: () => browseFolders({ mode: 'file' }),
