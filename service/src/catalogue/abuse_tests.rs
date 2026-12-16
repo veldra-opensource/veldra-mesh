@@ -84,7 +84,7 @@ fn honest_peer_listing(cat: &Mutex<Catalogue>) -> String {
         &daily,
         std::slice::from_ref(&l),
         &BTreeMap::new(),
-        None,
+        "198.51.100",
     );
     assert_eq!(added, Ok(1));
     l.id()
@@ -121,7 +121,7 @@ fn closed_sybil_keys_from_one_origin_are_capped() {
             .map(|i| listing(&key, &format!("FREE IPTV {k}-{i}"), "", t))
             .collect();
         accepted +=
-            crate::peers::admit(&cat, &daily, &page, &BTreeMap::new(), Some("203.0.113")).unwrap();
+            crate::peers::admit(&cat, &daily, &page, &BTreeMap::new(), "203.0.113").unwrap();
     }
     assert_eq!(accepted, 5 * 3, "5 new keys from this origin today");
     // Fresh install: no limit on new keys.
@@ -131,8 +131,8 @@ fn closed_sybil_keys_from_one_origin_are_capped() {
     for k in 0..20 {
         let key = Identity::generate();
         let page = vec![listing(&key, &format!("Film {k}"), "", t)];
-        accepted += crate::peers::admit(&fresh, &daily, &page, &BTreeMap::new(), Some("203.0.113"))
-            .unwrap();
+        accepted +=
+            crate::peers::admit(&fresh, &daily, &page, &BTreeMap::new(), "203.0.113").unwrap();
     }
     assert_eq!(accepted, 20);
 }
@@ -156,7 +156,7 @@ fn open_ad_text_in_own_listing_is_accepted() {
         now(),
     );
     assert_eq!(
-        crate::peers::admit(&cat, &daily, &[l], &BTreeMap::new(), None),
+        crate::peers::admit(&cat, &daily, &[l], &BTreeMap::new(), "198.51.100"),
         Ok(1)
     );
 }
