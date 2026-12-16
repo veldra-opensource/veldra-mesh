@@ -40,6 +40,8 @@ pub struct Services {
     pub pseudos: Arc<crate::pseudos::Pseudos>,
     pub proposals: Arc<crate::proposals::Proposals>,
     pub messaging: Arc<crate::messaging::Messaging>,
+    /// Forum without moderators (#230).
+    pub forum: Arc<crate::forum::Forum>,
     pub updater: Arc<crate::update::Updater>,
     /// Letters to the creator kept and passed on by this PC.
     pub creator_mail: Arc<crate::creator_mail::CreatorMail>,
@@ -396,6 +398,25 @@ fn route(request: &mut Request, s: &Services) -> Reply {
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         let path: Vec<&str> = path.split('/').collect();
         return crate::messaging::local::route(&s.messaging, request, &path, query);
+    }
+
+    if let Some(rest) = url.strip_prefix("/v1/forum/") {
+        let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let path: Vec<&str> = path.split('/').collect();
+        let blocked: Vec<(String, String)> = s
+            .messaging
+            .hidden()
+            .into_iter()
+            .map(|h| (h.user, h.pseudo))
+            .collect();
+        return crate::forum::local::route(
+            &s.forum,
+            &s.review_key,
+            &blocked,
+            request,
+            &path,
+            query,
+        );
     }
 
     if let Some(rest) = url

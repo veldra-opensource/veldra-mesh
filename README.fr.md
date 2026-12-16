@@ -239,6 +239,7 @@ Vous avez trouvé une faille ? Merci de ne pas la publier dans une issue : utili
 
 Dernières nouveautés :
 
+- Un [forum modéré sans modérateur](https://github.com/Veldra-opensource/veldra-mesh/issues/230) : les signalements, pesés selon la Confiance, replient un message pour tous (jamais supprimé), un petit coût anti-spam par message, un filtre perso et des listes de masquage qu'on choisit de suivre.
 - Chaque version passe maintenant par une [chaîne de tests](tools/chain/README.md) sur notre machine de test, une étape à la fois (installation et mise à jour, maillage, interface, charge, Prowlarr, Debian et Ubuntu), et par un [test visuel](https://github.com/Veldra-opensource/veldra-mesh/issues/204) de chaque page.
 - Nouvelle page **Réglages › Serveur** en onglets, plusieurs serveurs (Linux, Docker, NAS), page web du serveur et mises à jour indépendantes.
 - [Demander aux Veldra connectés](https://github.com/Veldra-opensource/veldra-mesh/issues/173) qui partage un fichier quand personne n'est trouvé.

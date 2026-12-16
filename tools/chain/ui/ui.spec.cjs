@@ -19,7 +19,7 @@ const moving = (page) => [page.locator('[data-clock], .os-clock, time, [data-mes
 
 // Main pages, in menu order. "en-ligne" (people online) has no menu entry: reached by its address.
 const VIEWS = ['accueil', 'catalogue', 'demandes', 'chaines', 'telechargements', 'partages',
-    'chat', 'messages', 'maillage', 'wiki', 'reglages'];
+    'chat', 'messages', 'maillage', 'wiki', 'forum', 'reglages'];
 
 function watchErrors(page) {
     const errors = [];

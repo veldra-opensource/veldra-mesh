@@ -421,6 +421,60 @@ details of each share.
   hides a person and deletes their kept messages. The list, to
   show them again, is under each listing's room.
 
+## Forum (moderated without moderators)
+
+Community › Forum (#230): topics in four categories (`help`, `requests`,
+`veldra`, `talk`) and replies in threads. Nobody can delete anything: posts
+are folded, never removed, and each person decides what folds on their PC.
+
+- **Signed objects** (`crates/veldra-core/src/forum.rs`): a `Post` (topic or
+  reply, signed by the author's identity, with an optional `PublisherLink`
+  that ties it to their catalogue Trust), a `Signal` (`useful`, `report` with
+  a reason, or `block`, each signed and withdrawable: the newest from an
+  author wins) and a `ModList` (a published list of posts and authors that
+  others may follow).
+- **Cost to post**: each post carries a proof of work (21 bits, about one to
+  two seconds, `veldra_core::work`), computed by the service before keeping
+  it. Daily quota by account age: 5 posts on days 1-2, 10 on days 3-4, 20 up
+  to day 7, then unlimited; a "Reliable" account has no limit, a "Doubtful"
+  one goes back to 5. The account age is when this service first received
+  a post of the author, never the date written in the post (chosen by its
+  author). The quota counts the posts received here in the last 24 hours;
+  only during the first week of a service, while it fetches the whole
+  history, does it go by the dates of the posts.
+- **Community folding** (`service/src/forum/rules.rs`): a post folds when at
+  least 3 people report it and their weights add up to 3 or more (2 and 2 in
+  "stricter" mode). Weight by forum level: very reliable 2, reliable 1.5,
+  fair 1, new 0.25, doubtful 0; the author's own reports do not count. An
+  account with no listing is "fair" after 7 days.
+- **Automatic anti-spam**: the forum level drops one notch for meaningless
+  or copied posts, for more than 5 topics in an hour, or when at least five
+  accounts older than 7 days blocked the author in the last 30 days; two
+  notches when most of their topics are folded. Signs fade after 30 days.
+  Only the forum level changes, never the catalogue Trust.
+- **Signals kept**: only on a post or a person known here; a withdrawal
+  of a signal never received is dropped (it would only tell the world about
+  someone); 2,000 signals at most per author. Beyond 200,000, those of
+  people who never posted go first, then the oldest received.
+- **Blocks are private by default**: blocking from the chat or "My
+  moderation" stays on this PC. The signed `block` signal is sent only when
+  the user ticks the box of the report dialog that says it is public.
+- **Filter of this PC** (`service/src/forum/view.rs`): blocked people (the
+  same list as the chat), hidden words, "doubtful" accounts, accounts younger
+  than 3 days, and the followed lists. Folded posts and topics are sent apart
+  and shown at the bottom with "Show anyway". "Useful" is only a thank-you:
+  it sorts replies and marks the most useful one (two marks at least), and
+  touches neither Trust nor folding.
+- **Exchange** (`service/src/forum/sync.rs`): every 5 minutes, each service
+  pulls `/v1/forum?apres=N` (listing port) from up to 50 peers: posts, then
+  signals and lists, 500 entries a page. Everything is checked again on
+  arrival (signature, proof of work, quota, age under a year). A topic with
+  no reply for 90 days is no longer kept nor relayed (`store.rs`, `tidy`).
+- **Local API**: `/v1/forum/...` (topics, topic, post, signal, moderation,
+  lists, follow, reports). The application signs with the session identity
+  (`app/src-tauri/src/forum.rs`); the server web page reads the forum and
+  sets its filter, and cannot write yet.
+
 ## Network security
 
 - The service only calls public addresses: a peer announced by the DHT
