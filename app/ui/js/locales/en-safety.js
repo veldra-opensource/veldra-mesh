@@ -94,6 +94,8 @@ export const enSafety = {
     'bk.firstSoon': "First backup in a few minutes.",
     'bk.off': "Off: remember to export a backup now and then.",
     'bk.confirm': "Confirm password",
+    'bk.accountPassword': "Your account password",
+    'bk.accountPasswordHelp': "Asked to switch backups on or to change their folder or password.",
     'bk.currentPassword': "Current password",
     'paper.restoreLink': "Recover my account with 24 words",
     'paper.title': "Paper key",

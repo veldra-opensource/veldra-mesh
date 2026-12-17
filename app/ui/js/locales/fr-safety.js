@@ -94,6 +94,8 @@ export const frSafety = {
     'bk.firstSoon': "Première sauvegarde dans quelques minutes.",
     'bk.off': "Éteinte : pensez à exporter une sauvegarde de temps en temps.",
     'bk.confirm': "Confirmer le mot de passe",
+    'bk.accountPassword': "Mot de passe de votre compte",
+    'bk.accountPasswordHelp': "Demandé pour activer la sauvegarde ou changer son dossier ou son mot de passe.",
     'bk.currentPassword': "Mot de passe actuel",
     'paper.restoreLink': "Retrouver mon compte avec 24 mots",
     'paper.title': "Clé sur papier",

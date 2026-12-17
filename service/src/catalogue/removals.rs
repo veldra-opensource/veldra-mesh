@@ -83,9 +83,13 @@ pub struct Tally {
 
 impl Tally {
     /// What is left of the removal side once the keep voices cancel theirs.
+    /// The keep side cancels people by its capped weight, not by its head
+    /// count: a crowd of fresh keys weighs no more than half a voice there,
+    /// as on the removal side.
     fn minus(self, keep: Tally) -> Tally {
+        let cancelled = (keep.weight.ceil() as u32).min(keep.voters);
         Tally {
-            voters: self.voters.saturating_sub(keep.voters),
+            voters: self.voters.saturating_sub(cancelled),
             weight: (self.weight - keep.weight).max(0.0),
             trusted: self.trusted.saturating_sub(keep.trusted),
         }
@@ -232,11 +236,14 @@ impl Catalogue {
                 return Ok(false);
             }
             if existing.is_none() {
+                // Each side has its own room: a flood of "Keep" voices cannot
+                // shut out the removal voices, nor the other way round.
                 let others: i64 = self
                     .db
                     .query_row(
-                        "SELECT COUNT(*) FROM removal_votes WHERE target = ?1",
-                        [&b.target],
+                        "SELECT COUNT(*) FROM removal_votes
+                         WHERE target = ?1 AND (reason = 'keep') = ?2",
+                        params![b.target, b.reason == KEEP],
                         |r| r.get(0),
                     )
                     .map_err(err)?;
@@ -775,6 +782,64 @@ mod tests {
         // Old lines leave the log.
         c.refresh_removed(now + 100 * DAY as u64).unwrap();
         assert!(c.removal_log(0, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn fresh_keys_saying_keep_cannot_cancel_trusted_removals() {
+        let c = Catalogue::in_memory().unwrap();
+        testdata::seed(&c).unwrap();
+        c.db.execute_batch("UPDATE fiches SET origin = 'archive'")
+            .unwrap();
+        let id: String =
+            c.db.query_row("SELECT id FROM fiches LIMIT 1", [], |r| r.get(0))
+                .unwrap();
+        let target = c.review_target(&id).unwrap().unwrap();
+        let now = 10_000_000;
+        let trusted: Vec<Identity> = (0..4).map(|_| Identity::generate()).collect();
+        for k in &trusted {
+            stamped(&c, k);
+            aged(&c, k);
+            c.insert_removal(&vote(&target, k, "fake", 1), now, false)
+                .unwrap();
+        }
+        c.refresh_removed(now).unwrap();
+        assert!(c.removals_of(&id, "").unwrap().removed);
+        // Fifty fresh keys vote "Keep": together they weigh half a voice and
+        // cancel one removal voice at most. Three trusted ones remain.
+        for i in 0..50 {
+            let k = Identity::generate();
+            c.insert_removal(&vote(&target, &k, KEEP, 2 + i), now, false)
+                .unwrap();
+        }
+        c.refresh_removed(now + 10).unwrap();
+        let board = c.removals_of(&id, "").unwrap();
+        assert_eq!(board.keepers, 50);
+        assert!(board.removed);
+    }
+
+    #[test]
+    fn keep_and_removal_voices_have_their_own_room_per_target() {
+        let c = Catalogue::in_memory().unwrap();
+        testdata::seed(&c).unwrap();
+        let id: String =
+            c.db.query_row("SELECT id FROM fiches LIMIT 1", [], |r| r.get(0))
+                .unwrap();
+        let target = c.review_target(&id).unwrap().unwrap();
+        let now = 10_000_000;
+        for i in 0..PER_TARGET {
+            let k = Identity::generate();
+            assert!(c
+                .insert_removal(&vote(&target, &k, KEEP, 1 + i as u64), now, false)
+                .unwrap());
+        }
+        // The keep side is full; a removal voice still gets in.
+        let k = Identity::generate();
+        assert!(!c
+            .insert_removal(&vote(&target, &k, KEEP, 5000), now, false)
+            .unwrap());
+        assert!(c
+            .insert_removal(&vote(&target, &k, "fake", 5001), now, false)
+            .unwrap());
     }
 
     #[test]
