@@ -47,6 +47,8 @@ On release, that block becomes the version heading.
 
 
 ### Corrections · Fixes
+- 🇫🇷 Catalogue : les fiches reçues des autres que personne n'a encore sondées passent maintenant avant la revérification des fiches masquées. Avant, elles pouvaient rester des jours affichées avec 0 source sans jamais être vérifiées.
+- 🇬🇧 Catalogue: listings received from others that nobody has probed yet now come before the recheck of hidden listings. They could stay shown with 0 sources for days without ever being checked.
 - 🇫🇷 En ligne : les personnes dont l'application est fermée mais dont Veldra tourne ne disparaissent plus au bout de 10 minutes quand on les joint par Iroh (« personne en ligne ») (#245).
 - 🇬🇧 Online: people whose app is closed but whose Veldra is running no longer vanish after 10 minutes when they are reached through Iroh ("nobody online") (#245).
 - 🇫🇷 Catalogue : « Voir tous les torrents de ce film / cette série » ramène le catalogue en haut et trouve aussi les fiches sans identifiant d'œuvre (il cherchait le titre avec l'année entre parenthèses et ne trouvait rien), au lieu de laisser son titre à moitié caché sous la barre du haut ; une nouvelle recherche fait de même, le panneau Filtres n'est plus coupé à gauche, et la page web du serveur Docker / NAS ne glisse plus vers le haut sous son bandeau (#242)

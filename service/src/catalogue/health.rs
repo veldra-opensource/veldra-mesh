@@ -276,16 +276,21 @@ impl Catalogue {
     }
 
     /// Torrents to probe by this PC, the most useful first: those a peer
-    /// says are dead, those to confirm after an empty probe or that a peer
+    /// says are dead, those never probed by anyone (shown with 0 sources
+    /// until then), those to confirm after an empty probe or that a peer
     /// saw alive since our empty probe, hidden listings (to bring them back),
-    /// then those nobody has news of.
+    /// then those nobody has fresh news of.
+    ///
+    /// Never-probed torrents come before the hidden ones: rechecking every
+    /// hidden listing twice a day can take all of this PC's probes, and new
+    /// listings then waited for days without a first probe.
     pub fn health_todo(&self, now: u64, limit: u32) -> rusqlite::Result<Vec<String>> {
         let now = now as i64;
         let mut stmt = self.db.prepare_cached(
             "SELECT hash FROM (
                  SELECT h.hash AS hash, coalesce(t.checked_at, 0) AS checked,
                    CASE
-                     WHEN t.hash IS NULL THEN 3
+                     WHEN t.hash IS NULL THEN 1
                      WHEN t.reported_dead_at > max(t.alive_at, t.checked_at)
                           AND t.alive_at < ?1 - ?2 THEN 0
                      WHEN t.misses > 0 AND t.misses < ?8 AND t.checked_at < ?1 - ?3 THEN 1
@@ -686,6 +691,29 @@ mod tests {
                 t: NOW + 1
             }]
         );
+    }
+
+    #[test]
+    fn never_probed_listings_come_before_hidden_rechecks() {
+        let (c, fresh, _) = setup();
+        // Another listing from a peer, hidden after two empty probes.
+        let (_, sample) = c.since(0, 1).unwrap().remove(0);
+        let key = veldra_core::Identity::generate();
+        let dead = "2222222222222222222222222222222222222222".to_owned();
+        let mut body = sample.body.clone();
+        body.title = "Fiche morte".into();
+        body.magnet = Some(format!("magnet:?xt=urn:btih:{dead}"));
+        body.publisher = key.public_key_hex();
+        let listing = body.sign(&key).unwrap();
+        c.insert(&listing, "pair").unwrap();
+        c.record_check(&dead, 0, NOW).unwrap();
+        c.record_check(&dead, 0, NOW + CONFIRM_AFTER + 60).unwrap();
+        c.refresh_hidden().unwrap();
+        assert!(c.is_hidden(&listing.id()).unwrap());
+        // Its recheck is due, but the listing nobody has probed yet goes first.
+        let later = NOW + CONFIRM_AFTER + 60 + RECHECK_HIDDEN + 60;
+        let todo = c.health_todo(later, 2).unwrap();
+        assert_eq!(todo, vec![fresh, dead]);
     }
 
     #[test]
