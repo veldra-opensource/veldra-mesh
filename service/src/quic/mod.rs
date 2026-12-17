@@ -81,8 +81,9 @@ fn now() -> u64 {
 struct Aliases {
     by_addr: HashMap<SocketAddrV4, String>,
     by_id: HashMap<String, SocketAddrV4>,
-    /// HTTP addresses of peers reached through Iroh: they are no longer called.
-    covered: HashSet<SocketAddrV4>,
+    /// HTTP addresses of peers reached through Iroh (they are no longer
+    /// called), with the Iroh node each one named for itself.
+    covered: HashMap<SocketAddrV4, String>,
     /// Aliases whose connection goes through a relay (closed router, CGNAT).
     relayed: HashSet<SocketAddrV4>,
 }
@@ -106,7 +107,34 @@ pub fn alias_id(addr: SocketAddrV4) -> Option<String> {
 
 /// True if this HTTP peer is now reached through Iroh.
 pub fn covered(addr: SocketAddrV4) -> bool {
-    aliases().read().is_ok_and(|a| a.covered.contains(&addr))
+    aliases()
+        .read()
+        .is_ok_and(|a| a.covered.contains_key(&addr))
+}
+
+/// True if `a` and `b` are two paths to the same peer: an HTTP address and
+/// the alias of the Iroh node that address named for itself (asked over
+/// HTTP, then proven by the QUIC handshake), so a third party cannot pass
+/// for it.
+pub fn same_peer(a: SocketAddrV4, b: SocketAddrV4) -> bool {
+    let Ok(al) = aliases().read() else {
+        return false;
+    };
+    let one_way = |alias: SocketAddrV4, direct: SocketAddrV4| {
+        al.by_addr
+            .get(&alias)
+            .is_some_and(|id| al.covered.get(&direct) == Some(id))
+    };
+    one_way(a, b) || one_way(b, a)
+}
+
+/// Tests: `direct` is covered by the Iroh node `id`, reached at `alias`.
+#[cfg(test)]
+pub fn cover_for_test(id: &str, alias: SocketAddrV4, direct: SocketAddrV4) {
+    let mut a = aliases().write().unwrap();
+    a.by_id.insert(id.to_owned(), alias);
+    a.by_addr.insert(alias, id.to_owned());
+    a.covered.insert(direct, id.to_owned());
 }
 
 /// True if this peer is only reached through an Iroh relay.
@@ -587,7 +615,7 @@ impl Quic {
             return;
         }
         if let Ok(mut a) = aliases().write() {
-            a.covered.extend(direct.iter().copied());
+            a.covered.extend(direct.iter().map(|d| (*d, id.to_owned())));
         }
         if let Ok(mut list) = self.peers.write() {
             list.retain(|p| !direct.contains(p));
@@ -610,6 +638,8 @@ impl Quic {
             for d in &direct {
                 a.covered.remove(d);
             }
+            // Also any address it covered that the directory forgot since.
+            a.covered.retain(|_, of| of != id);
             let alias = a.by_id.remove(id)?;
             a.by_addr.remove(&alias);
             a.relayed.remove(&alias);
@@ -710,7 +740,7 @@ impl Quic {
             .unwrap_or_default();
         let mut covered_now: Vec<SocketAddrV4> = aliases()
             .read()
-            .map(|a| a.covered.iter().copied().collect())
+            .map(|a| a.covered.keys().copied().collect())
             .unwrap_or_default();
         covered_now.retain(|a| !direct.contains(a));
         let to_ask: Vec<SocketAddrV4> = {
