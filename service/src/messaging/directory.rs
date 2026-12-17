@@ -51,6 +51,10 @@ struct Entry {
     /// The user's service answered recently, chat open or not.
     service: bool,
     seen: u64,
+    /// Iroh node behind the route when it was taken (its alias, or the
+    /// HTTP address it covers): the same node keeps the presence alive
+    /// through a new alias after a reconnection (#245).
+    peer: Option<String>,
 }
 
 /// What the app displays about a user.
@@ -89,6 +93,7 @@ impl Directory {
                 online,
                 service: true,
                 seen: now,
+                peer: None,
             },
         );
     }
@@ -131,20 +136,30 @@ impl Directory {
                 if e.route == Route::Local {
                     continue;
                 }
-                let other_path = match e.route {
-                    Route::Direct(known) => crate::quic::same_peer(known, route),
-                    Route::Local => false,
-                };
-                if same && !refresh && other_path {
-                    // The same presence through the other path of the same
-                    // peer: its HTTP address is now reached through Iroh
-                    // (#245) while its user's app is closed, so the presence
-                    // is not re-signed. The service is still running; the
-                    // route stays (no mail diversion) and "in the chat" can
-                    // only turn off. From anyone else, ignored as before.
+                let via = crate::quic::peer_id(route);
+                let known = e.peer.clone().or_else(|| match e.route {
+                    Route::Direct(a) => crate::quic::peer_id(a),
+                    Route::Local => None,
+                });
+                if same && !refresh && via.is_some() && via == known {
+                    // The same presence from the same Iroh node on another
+                    // path: its HTTP address now reached through Iroh, or a
+                    // new alias after a reconnection (#245), while its
+                    // user's app is closed, so the presence is not
+                    // re-signed. The service is still running; the route
+                    // follows the node to its alias (the QUIC handshake
+                    // proved it) and "in the chat" can only turn off. From anyone else,
+                    // ignored as before.
                     e.seen = now;
                     e.service = true;
                     e.online &= online;
+                    // Only an alias is proven to be that node: an HTTP
+                    // address merely said it was, so the route never moves
+                    // there.
+                    if crate::quic::alias_id(route).is_some() {
+                        e.route = Route::Direct(route);
+                        e.peer = via;
+                    }
                     continue;
                 }
                 if !(newer || refresh) {
@@ -160,6 +175,7 @@ impl Directory {
                     online,
                     service: true,
                     seen: now,
+                    peer: crate::quic::peer_id(route),
                 },
             );
         }
@@ -446,13 +462,42 @@ mod tests {
             d.prune(t);
         }
         assert_eq!(d.online_remote(), 1);
-        assert_eq!(d.route_of_node(&node), Some(Route::Direct(http)));
-        // Another path cannot turn "in the chat" on, only off.
-        d.merge_remote(alias, [(p.clone(), true)], t);
+        // The route follows the node to its alias (same Iroh node).
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(alias)));
+        // Another path cannot turn "in the chat" on, only off, and the
+        // route never moves back to the HTTP address (not proven).
+        d.merge_remote(http, [(p.clone(), true)], t);
         assert!(!d.people()[0].online);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(alias)));
         // Silent everywhere: off again.
         d.prune(t + SILENT_AFTER + 1);
         assert_eq!(d.online_remote(), 0);
+    }
+
+    /// #245: first seen through an Iroh alias; after a reconnection the same
+    /// node comes back on a new alias. The presence stays alive and the
+    /// route follows the node; another node's alias changes nothing.
+    #[test]
+    fn same_node_on_a_new_alias_keeps_the_service_alive() {
+        let carol = Identity::generate();
+        let node = "cc".repeat(32);
+        let id = "a1".repeat(32);
+        let mut d = Directory::default();
+        let first: SocketAddrV4 = "127.0.0.1:40201".parse().unwrap();
+        let again: SocketAddrV4 = "127.0.0.1:40202".parse().unwrap();
+        let other: SocketAddrV4 = "127.0.0.1:40203".parse().unwrap();
+        let unused: SocketAddrV4 = "198.51.100.7:47812".parse().unwrap();
+        crate::quic::cover_for_test(&id, first, unused);
+        crate::quic::cover_for_test(&id, again, unused);
+        crate::quic::cover_for_test(&"a2".repeat(32), other, "198.51.100.8:47812".parse().unwrap());
+        let p = presence(&carol, "carol", "fr", &node);
+        d.merge_remote(first, [(p.clone(), false)], NOW);
+        d.merge_remote(other, [(p.clone(), false)], NOW + SILENT_AFTER);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(first)));
+        d.merge_remote(again, [(p.clone(), false)], NOW + SILENT_AFTER);
+        d.prune(NOW + SILENT_AFTER + 1);
+        assert_eq!(d.online_remote(), 1);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(again)));
     }
 
     /// `count` people announced by a node at `route`.
