@@ -11,12 +11,20 @@
 //! (the web page keeps writing under the same name as the application), or
 //! the application takes the server's key. The account is then changed only
 //! in the application, as before.
+//!
+//! The forum (#247) is signed the same way: posts, signals (useful, report,
+//! "acceptable", appeal, the topic author's tools, public block) and the
+//! moderation list, as `app/src-tauri/src/forum.rs` does with its session.
 
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use veldra_core::local_api::{self, ClientError};
+use veldra_core::forum::{
+    Draft, ModList, Post, Signal, APPEAL, AUTHOR_FOLD, BLOCK, CLOSED, OK, REASONS, REPORT, SLOW,
+    SOLVED, USEFUL,
+};
 use veldra_core::messaging::{is_hex_key, Attachment, ChatMessage, DirectMessage, Presence};
 use veldra_core::{fsutil, paths, Identity, NetworkRegistry, PseudoRegistry};
 
@@ -385,8 +393,82 @@ pub fn route(method: &str, rest: &[&str], query: &str, body: &[u8]) -> Result<Va
             service("DELETE", &format!("/v1/messagerie/boite/{me}"), Some(json!({ "rows": rows.rows })))
                 .map_err(bad)
         }
+        ("POST", ["forum", "post"]) => {
+            let draft: Draft = serde_json::from_slice(body).map_err(|_| bad("Demande invalide.".into()))?;
+            let (owner, identity) = signer().map_err(|e| (409, e))?;
+            let post = Post::new(&identity, &owner.pseudo, draft, now()).map_err(|e| bad(e.to_string()))?;
+            service("POST", "/v1/forum/post", Some(json!({ "post": post }))).map_err(bad)
+        }
+        ("POST", ["forum", "signal"]) => {
+            let ask: SignalAsk = serde_json::from_slice(body).map_err(|_| bad("Demande invalide.".into()))?;
+            let (_, identity) = signer().map_err(|e| (409, e))?;
+            let (kind, reason) = signal_of(&ask, &identity.public_key_hex()).map_err(bad)?;
+            let signal = Signal::new(&identity, kind, &ask.target, &reason, ask.on, now())
+                .map_err(|e| bad(e.to_string()))?;
+            service("POST", "/v1/forum/signal", Some(json!({ "signal": signal }))).map_err(bad)
+        }
+        ("POST", ["forum", "list"]) => {
+            #[derive(Deserialize)]
+            struct NewList {
+                name: String,
+                #[serde(default)]
+                about: String,
+                #[serde(default)]
+                posts: Vec<String>,
+                #[serde(default)]
+                authors: Vec<String>,
+            }
+            let ask: NewList = serde_json::from_slice(body).map_err(|_| bad("Demande invalide.".into()))?;
+            let (owner, identity) = signer().map_err(|e| (409, e))?;
+            let list = ModList::new(&identity, &owner.pseudo, &ask.name, &ask.about, ask.posts, ask.authors, now())
+                .map_err(|e| bad(e.to_string()))?;
+            service("POST", "/v1/forum/list", Some(json!({ "list": list }))).map_err(bad)
+        }
         _ => Err((404, "Route inconnue.".into())),
     }
+}
+
+/// A forum signal asked by the web page.
+#[derive(Deserialize)]
+struct SignalAsk {
+    kind: String,
+    target: String,
+    #[serde(default)]
+    reason: String,
+    #[serde(default)]
+    on: bool,
+}
+
+/// The signal kinds the web page may sign, and the reason to sign, as the
+/// application's commands do (`forum_report`, `forum_appeal`, `forum_tool`,
+/// `forum_block`): a withdrawal still carries a valid reason; an appeal is
+/// one sentence; nobody blocks themselves.
+fn signal_of(ask: &SignalAsk, me: &str) -> Result<(&'static str, String), String> {
+    let kind = [USEFUL, REPORT, OK, APPEAL, SOLVED, SLOW, CLOSED, AUTHOR_FOLD, BLOCK]
+        .into_iter()
+        .find(|k| *k == ask.kind)
+        .ok_or("Action inconnue.")?;
+    let reason = match (kind, ask.on, ask.reason.is_empty()) {
+        (REPORT, false, true) => REASONS[0].to_owned(),
+        (SLOW, false, true) => "10".to_owned(),
+        (AUTHOR_FOLD, false, true) => "offtopic".to_owned(),
+        (APPEAL, _, _) => {
+            let text: String = ask.reason.split_whitespace().collect::<Vec<_>>().join(" ");
+            if text.is_empty() || text.chars().count() > veldra_core::forum::MAX_APPEAL {
+                return Err(format!(
+                    "Expliquez en une phrase (au plus {} caractères).",
+                    veldra_core::forum::MAX_APPEAL
+                ));
+            }
+            text
+        }
+        (USEFUL | OK | CLOSED | BLOCK, _, _) => String::new(),
+        _ => ask.reason.clone(),
+    };
+    if kind == BLOCK && (ask.target == me || !is_hex_key(&ask.target)) {
+        return Err("Personne inconnue.".into());
+    }
+    Ok((kind, reason))
 }
 
 /// Picks up the mailbox and opens the messages, as the application does
@@ -450,6 +532,39 @@ mod tests {
         let mut wrong = back.clone();
         wrong.public_key = Identity::generate().public_key_hex();
         assert!(wrong.identity().is_none());
+    }
+
+    #[test]
+    fn forum_signals_as_the_app_signs_them() {
+        let ask = |kind: &str, target: &str, reason: &str, on: bool| SignalAsk {
+            kind: kind.into(),
+            target: target.into(),
+            reason: reason.into(),
+            on,
+        };
+        let me = "aa".repeat(32);
+        let post = "0123456789abcdef0123456789abcdef";
+        // Unknown kinds are refused (nothing else is signed with the account).
+        assert!(signal_of(&ask("delete", post, "", true), &me).is_err());
+        // Withdrawals carry a valid reason.
+        assert_eq!(signal_of(&ask(REPORT, post, "", false), &me).unwrap().1, REASONS[0]);
+        assert_eq!(signal_of(&ask(SLOW, post, "", false), &me).unwrap().1, "10");
+        assert_eq!(signal_of(&ask(AUTHOR_FOLD, post, "", false), &me).unwrap().1, "offtopic");
+        // "Useful" and blocks carry no reason, whatever is sent.
+        assert_eq!(signal_of(&ask(USEFUL, post, "spam", true), &me).unwrap().1, "");
+        // An appeal is one sentence, not too long.
+        assert_eq!(signal_of(&ask(APPEAL, post, "  not\n spam ", true), &me).unwrap().1, "not spam");
+        assert!(signal_of(&ask(APPEAL, post, " ", true), &me).is_err());
+        assert!(signal_of(&ask(APPEAL, post, &"x".repeat(301), true), &me).is_err());
+        // Nobody blocks themselves, nor something that is not a key.
+        assert!(signal_of(&ask(BLOCK, &me, "", true), &me).is_err());
+        assert!(signal_of(&ask(BLOCK, post, "", true), &me).is_err());
+        assert!(signal_of(&ask(BLOCK, &"bb".repeat(32), "", true), &me).is_ok());
+    }
+
+    #[test]
+    fn unknown_forum_route() {
+        assert_eq!(route("POST", &["forum", "nope"], "", b"{}").unwrap_err().0, 404);
     }
 
     #[test]

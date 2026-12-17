@@ -15,7 +15,7 @@
  *  - Help moderate: reported posts not decided yet, appeals, duplicates.
  *  - The author of a topic: solution, slow mode, fold a reply, close.
  */
-import { api, WEB } from './api.js';
+import { api } from './api.js';
 import { locale, t } from './i18n.js';
 import { el, errorMessage, formatDate, icon, setLoading, toast } from './ui.js';
 import { trustChip } from './trust.js';
@@ -130,7 +130,6 @@ export function initForum() {
     const followedBadge = view.querySelector('[data-forum-followed]');
     const reviewBadge = view.querySelector('[data-forum-review-count]');
     const reviewTab = view.querySelector('[data-forum-tab="review"]');
-    if (reviewTab && WEB) reviewTab.hidden = true;
     const state = {
         tab: 'topics', category: '', topic: null, sort: 'thread', replyTo: null,
         modPage: 'filter', me: null, showFolded: false, revealed: new Set(),
@@ -139,7 +138,7 @@ export function initForum() {
     };
     let loading = 0;
 
-    const canWrite = () => !WEB;
+    const canWrite = () => true;
 
     function setTab(tab) {
         state.tab = tab;
@@ -1173,7 +1172,7 @@ export function initForum() {
         /** The page is shown: fresh topics. */
         shown() {
             render();
-            if (!WEB && state.tab !== 'review') api.forumReview().then((r) => setReviewCount(r.items.length)).catch(() => {});
+            if (state.tab !== 'review') api.forumReview().then((r) => setReviewCount(r.items.length)).catch(() => {});
         },
     };
 }

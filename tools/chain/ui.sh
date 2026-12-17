@@ -30,6 +30,8 @@ e2e 1 wait-ready 180
 export UI_PASSWORD="ui-$RANDOM-$RANDOM"
 # The account the app would send to its server.
 e2e 1 web-account testeur "$UI_PASSWORD"
+# ...and its key, so the page signs the chat and the forum with it (#247).
+e2e 1 web-owner testeur
 export UI_URL="http://$(node_ip 1):47821"
 log "Web page: $UI_URL"
 # A second server with no account: its page opens on the first-start wizard.
