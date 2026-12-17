@@ -73,7 +73,7 @@ function openLink(url) {
 /** The text of a post; its links clickable when allowed (never as HTML). */
 function postText(text, links) {
     const p = el('p', { class: 'fo-msg__text' });
-    if (!links || WEB) { p.textContent = text; return p; }
+    if (!links) { p.textContent = text; return p; }
     let at = 0;
     for (const m of text.matchAll(LINK)) {
         const url = m[0].replace(/[.,;:!?)\]]+$/, '');
@@ -987,7 +987,7 @@ export function initForum() {
     }
 
     async function filterPage() {
-        const [data, mutes] = await Promise.all([api.forumModeration(), WEB ? [] : api.chatMutes().catch(() => [])]);
+        const [data, mutes] = await Promise.all([api.forumModeration(), api.chatMutes().catch(() => [])]);
         const prefs = data.prefs;
         const seg = el('div', { class: 'fo-seg', role: 'radiogroup' }, ['follow', 'strict', 'all'].map((c) => {
             const input = el('input', { type: 'radio', name: 'forum-community', value: c, checked: prefs.community === c });
@@ -1057,7 +1057,7 @@ export function initForum() {
             el('section', { class: 'fo-sec card' },
                 el('h2', {}, icon('block'), el('span', { text: t('forum.mod.people') })),
                 el('p', { text: t('forum.mod.peopleText') }), people),
-            WEB ? null : el('section', { class: 'fo-sec card' },
+            el('section', { class: 'fo-sec card' },
                 el('h2', {}, icon('clock'), el('span', { text: t('mute.listTitle') })),
                 el('p', { text: t('mute.listText') }), muted),
             el('section', { class: 'fo-sec card' },

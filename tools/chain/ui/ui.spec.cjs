@@ -330,6 +330,25 @@ test('sign in, search, listing, language', async ({ page }) => {
         await expect(panel).toBeHidden();
     });
 
+    await test.step('Settings › Blocked and muted on the web page: mute, then lift', async () => {
+        await page.click('a[href="#reglages"]');
+        await page.click('a.settings-nav__link[data-target="s-bloques"]');
+        const section = page.locator('#s-bloques');
+        await expect(section).toBeVisible();
+        const rows = section.locator('.section__group').first().locator('.fo-row');
+        await expect(rows).toHaveCount(0);
+        // Someone typed as a full fingerprint (no need to be known here).
+        await section.locator('.fo-add input').fill('ab'.repeat(32));
+        await section.locator('.fo-add button').first().click();
+        const dialog = page.locator('dialog.fo-dialog');
+        await expect(dialog).toBeVisible();
+        await dialog.locator('.fo-modal__foot .btn--primary').click();
+        await expect(dialog).toBeHidden();
+        await expect(rows).toHaveCount(1, { timeout: 15_000 });
+        await rows.first().locator('button').last().click();
+        await expect(rows).toHaveCount(0, { timeout: 15_000 });
+    });
+
     await test.step('switch the interface to English', async () => {
         await page.click('a[href="#reglages"]');
         await page.click('a[data-target="s-langue"]');
