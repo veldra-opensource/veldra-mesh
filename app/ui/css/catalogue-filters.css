@@ -8,12 +8,17 @@
 .view-modes__btn[aria-checked="true"] { color: var(--color-on-solid); background-color: var(--color-primary); }
 .view-modes__btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
-/* Panel: wide, in three titled columns, fixed footer with the actions. */
+/* Panel: wide, in three titled columns, fixed footer with the actions.
+   Placed against the catalogue header, not the small Filters button: wider
+   than the page column, it was cut on its left by the scrolling page (#242). */
+[data-view="catalogue"] .view-head { position: relative; }
+[data-view="catalogue"] .filter-pop { position: static; }
 .filter-pop__panel.fpanel {
     display: flex;
     flex-direction: column;
     gap: 0;
-    width: min(940px, calc(100vw - 2 * var(--space-4)));
+    inset-block-start: 100%;
+    width: min(940px, 100%);
     max-height: min(80vh, 780px);
     padding: 0;
     overflow: hidden;
