@@ -357,6 +357,8 @@ const commands = {
     forum_lists: () => get('/v1/forum/lists'),
     forum_follow: ({ author, on }) => post('/v1/forum/follow', { author, on }),
     forum_reports: () => [],
+    forum_journal: () => get('/v1/forum/journal'),
+    forum_voters: ({ post }) => get(`/v1/forum/voters/${enc(post)}`),
 
     // Files: the server's folders, files sent or saved by the browser.
     pick_folder: () => browseFolders(),

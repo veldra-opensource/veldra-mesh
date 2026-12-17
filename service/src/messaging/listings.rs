@@ -276,15 +276,17 @@ impl Messaging {
         if fresh {
             self.exchange_now.notify_one();
         }
+        let muted = self.muted_in_chat();
         let Ok(store) = self.store.lock() else {
             return Vec::new();
         };
-        let hidden: Vec<String> = store
+        let mut hidden: Vec<String> = store
             .hidden()
             .unwrap_or_default()
             .into_iter()
             .map(|h| h.user)
             .collect();
+        hidden.extend(muted);
         store
             .listing_recent(room, KEEP_PER_ROOM as usize)
             .unwrap_or_default()

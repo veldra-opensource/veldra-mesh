@@ -87,7 +87,7 @@ function follow(list) {
  * `trust`: user → level of the sharer behind them (#29), shown next to their
  * username; their own messages never carry one.
  */
-export function renderMessages(list, messages, { me, onReply, onHide = null, onPerson = null, toBottom = false, trust = null }) {
+export function renderMessages(list, messages, { me, onReply, onHide = null, onMute = null, onPerson = null, toBottom = false, trust = null }) {
     const scroller = list;
     const { jump } = follow(list);
     // Hidden list: no measurement possible, we keep what we knew (at the bottom by default).
@@ -123,6 +123,11 @@ export function renderMessages(list, messages, { me, onReply, onHide = null, onP
                     class: 'icon-btn msg__reply', type: 'button', title: t('chat.reply'), 'aria-label': t('chat.reply'),
                     onclick: () => onReply(m),
                 }, icon('reply', 'icon--sm')),
+                onMute && m.from !== me ? el('button', {
+                    class: 'icon-btn msg__reply', type: 'button',
+                    title: t('mute.actionOf', { pseudo: m.pseudo }), 'aria-label': t('mute.actionOf', { pseudo: m.pseudo }),
+                    onclick: () => onMute(m),
+                }, icon('clock', 'icon--sm')) : null,
                 onHide && m.from !== me ? el('button', {
                     class: 'icon-btn msg__reply', type: 'button',
                     title: t('chat.hide', { pseudo: m.pseudo }), 'aria-label': t('chat.hide', { pseudo: m.pseudo }),

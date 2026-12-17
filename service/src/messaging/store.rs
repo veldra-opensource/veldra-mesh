@@ -90,7 +90,8 @@ impl Store {
                 "ALTER TABLE boite ADD COLUMN received INTEGER NOT NULL DEFAULT 0;",
             )?;
         }
-        super::listings::init(&self.db)
+        super::listings::init(&self.db)?;
+        super::mutes::init(&self.db)
     }
 
     /// Stores an envelope; an envelope already received is not duplicated.

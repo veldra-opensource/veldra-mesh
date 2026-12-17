@@ -411,10 +411,12 @@ fn route(request: &mut Request, s: &Services) -> Reply {
             .into_iter()
             .map(|h| (h.user, h.pseudo))
             .collect();
+        let muted = s.messaging.muted_in_forum();
         return crate::forum::local::route(
             &s.forum,
             &s.review_key,
             &blocked,
+            &muted,
             request,
             &path,
             query,

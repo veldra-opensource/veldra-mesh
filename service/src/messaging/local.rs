@@ -68,7 +68,8 @@ pub fn route(m: &Messaging, request: &mut Request, path: &[&str], query: &str) -
             Ok(json!(people))
         }
         (Method::Get, ["salon", room]) if is_room(room) => {
-            let hidden = m.hidden_users();
+            let mut hidden = m.hidden_users();
+            hidden.extend(m.muted_in_chat());
             let list: Vec<ChatMessage> = m
                 .rooms
                 .lock()
@@ -89,6 +90,17 @@ pub fn route(m: &Messaging, request: &mut Request, path: &[&str], query: &str) -
         (Method::Delete, ["masques", user]) if is_hex_key(user) => {
             m.unhide(user).map_err(refused)?;
             Ok(json!(m.hidden()))
+        }
+        // Temporary mutes (rooms, private messages, forum).
+        (Method::Get, ["sourdines"]) => Ok(json!(m.mutes())),
+        (Method::Post, ["sourdines"]) => {
+            let mute: super::mutes::Mute = body(request)?;
+            m.mute(mute).map_err(refused)?;
+            Ok(json!(m.mutes()))
+        }
+        (Method::Delete, ["sourdines", user]) if is_hex_key(user) => {
+            m.unmute(user).map_err(refused)?;
+            Ok(json!(m.mutes()))
         }
         (Method::Post, ["salon"]) => {
             let new: NewChat = body_up_to(request, MAX_MESSAGE_BODY)?;

@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use veldra_core::forum::{ModList, Post, Signal, BLOCK};
+use veldra_core::forum::{ModList, Post, Signal, APPEAL, AUTHOR_FOLD, BLOCK, CLOSED, SLOW, SOLVED};
 
 use super::text;
 
@@ -335,7 +335,7 @@ impl Store {
         } else {
             self.holds_post(&s.target)
         };
-        if !known_target {
+        if !known_target || !self.may_send(s) {
             return Ok(false);
         }
         let older: Option<i64> = self
@@ -347,6 +347,8 @@ impl Store {
             )
             .optional()?;
         match older {
+            // One appeal per post, never rewritten.
+            Some(_) if s.kind == APPEAL => return Ok(false),
             Some(at) if u(at) >= s.at => return Ok(false),
             None if !s.on => return Ok(false),
             None => {
@@ -383,6 +385,77 @@ impl Store {
             &json,
         )?;
         Ok(true)
+    }
+
+    /// The tools of a topic belong to its author, an appeal to the author of
+    /// the post: from anyone else, they are not kept nor passed on.
+    fn may_send(&self, s: &Signal) -> bool {
+        match s.kind.as_str() {
+            SLOW | CLOSED => self
+                .post(&s.target)
+                .is_some_and(|p| p.is_topic() && p.author == s.author),
+            SOLVED | AUTHOR_FOLD => self
+                .post(&s.target)
+                .filter(|p| !p.is_topic() && p.author != s.author)
+                .and_then(|p| self.post(p.topic_id()))
+                .is_some_and(|t| t.author == s.author),
+            APPEAL => self.post(&s.target).is_some_and(|p| p.author == s.author),
+            _ => true,
+        }
+    }
+
+    /// Posts of an author in a topic: (id, sent_at).
+    /// Replies of an author in a topic, with the time each one arrived
+    /// here (never the date it carries, which its author chooses).
+    pub fn posts_in_topic(
+        &self,
+        topic: &str,
+        author: &str,
+    ) -> rusqlite::Result<Vec<(String, u64)>> {
+        let mut stmt = self.db.prepare(
+            "SELECT id, received_at FROM forum_posts WHERE topic = ?1 AND author = ?2 AND is_topic = 0",
+        )?;
+        let rows = stmt.query_map(params![topic, author], |r| Ok((r.get(0)?, u(r.get(1)?))))?;
+        rows.collect()
+    }
+
+    /// Posts that received reports, "acceptable" votes or appeals since
+    /// `since` (by the time they arrived here), newest first.
+    pub fn moderated_since(
+        &self,
+        since: u64,
+        limit: usize,
+    ) -> rusqlite::Result<Vec<(String, u64)>> {
+        let mut stmt = self.db.prepare(
+            "SELECT target, MAX(received_at) FROM forum_signals
+             WHERE kind IN ('report', 'ok', 'appeal') AND active = 1 AND received_at >= ?1
+             GROUP BY target ORDER BY 2 DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![since as i64, limit as i64], |r| {
+            Ok((r.get(0)?, u(r.get(1)?)))
+        })?;
+        rows.collect()
+    }
+
+    /// Authors who posted something that arrived here since `since`.
+    pub fn recent_authors(&self, since: u64, limit: usize) -> rusqlite::Result<Vec<String>> {
+        let mut stmt = self.db.prepare(
+            "SELECT author FROM forum_posts WHERE received_at >= ?1
+             GROUP BY author ORDER BY MAX(received_at) DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![since as i64, limit as i64], |r| r.get(0))?;
+        rows.collect()
+    }
+
+    /// Every signal of an author of these kinds (withdrawn ones too):
+    /// (kind, target, active).
+    pub fn votes_of(&self, author: &str) -> rusqlite::Result<Vec<(String, String, bool)>> {
+        let mut stmt = self.db.prepare(
+            "SELECT kind, target, active FROM forum_signals
+             WHERE author = ?1 AND kind IN ('report', 'ok')",
+        )?;
+        let rows = stmt.query_map([author], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        rows.collect()
     }
 
     /// Active signals of a kind on a target: (author, reason, time).

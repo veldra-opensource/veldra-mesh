@@ -26,6 +26,7 @@ mod abuse_tests;
 mod directory;
 pub mod listings;
 pub mod local;
+pub mod mutes;
 pub mod public;
 pub mod quota;
 mod relay;

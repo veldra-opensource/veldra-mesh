@@ -14,11 +14,23 @@
 //!   (days 5-7), then unlimited; reliable accounts are unlimited, doubtful
 //!   ones fall back to 5.
 //! - "Useful" counts for nothing here: it is only a thank-you.
+//! - **"Acceptable"** votes hold a fold back: the reports must weigh more
+//!   than them, and "acceptable" votes weighing 4 unfold a post (after an
+//!   appeal of its author, for instance). Reporters who are often overturned
+//!   that way lose weight for 30 days (× 0.5, then × 0).
+//! - Reports that do not fold: a spoiler or sensitive post is **blurred**,
+//!   an off-topic reply goes to the bottom, a duplicate topic is folded
+//!   under the original, a topic in the wrong category moves. Same
+//!   thresholds.
+//! - The author of a topic has tools in it (see [`TopicTools`]): the
+//!   solution, slow mode, closing, folding a reply.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use veldra_core::forum::{BLOCK, REPORT};
+use veldra_core::forum::{
+    Post, APPEAL, AUTHOR_FOLD, BLOCK, CLOSED, OK, REASONS, REPORT, SLOW, SOLVED, USEFUL,
+};
 
 use super::store::Store;
 
@@ -27,6 +39,8 @@ const DAY: u64 = 24 * 3600;
 pub const PENALTY_WINDOW: u64 = 30 * DAY;
 /// An account is "new" for this long.
 pub const NEW_FOR: u64 = 7 * DAY;
+/// "Acceptable" votes weighing this much unfold a post.
+pub const OVERTURN: f64 = 4.0;
 
 /// Levels, lowest first (wire names of the catalogue's Trust).
 const LADDER: [&str; 5] = ["pieges", "douteux", "neutre", "fiable", "tres_fiable"];
@@ -79,7 +93,7 @@ impl Community {
         }
     }
 
-    fn needs(self) -> (usize, f64) {
+    pub fn needs(self) -> (usize, f64) {
         match self {
             Self::Strict => (2, 2.0),
             _ => (3, 3.0),
@@ -90,11 +104,155 @@ impl Community {
 /// Reports on a post, once weighed.
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct Reports {
+    /// Reports that fold (spam, abuse, scam, illegal).
     pub people: usize,
     pub weight: f64,
-    /// Reason → count.
+    /// Reason → count (every reason).
     pub reasons: Vec<(String, usize)>,
     pub folded: bool,
+    /// "Acceptable" votes (reporters and the author left out).
+    pub ok_people: usize,
+    pub ok_weight: f64,
+    /// The author's appeal, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub appeal: Option<String>,
+    /// Enough reports to fold, but unfolded by "acceptable" votes.
+    pub restored: bool,
+    /// "spoiler" or "sensitive": blurred.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blur: Option<String>,
+    /// Off topic: at the bottom of its topic.
+    pub offtopic: bool,
+    /// Duplicate of this topic.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duplicate_of: Option<String>,
+    /// Belongs in this category.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// Every pile: "fold", "spoiler", "duplicate:…"… → (people, weight).
+    #[serde(skip)]
+    pub piles: Vec<(String, usize, f64)>,
+}
+
+impl Reports {
+    /// Something the community decided shows on this post.
+    pub fn applied(&self) -> bool {
+        self.folded
+            || self.blur.is_some()
+            || self.offtopic
+            || self.duplicate_of.is_some()
+            || self.category.is_some()
+    }
+
+    /// People and weight of a pile.
+    pub fn pile(&self, name: &str) -> (usize, f64) {
+        self.piles
+            .iter()
+            .find(|(k, _, _)| k == name)
+            .map_or((0, 0.0), |(_, p, w)| (*p, *w))
+    }
+}
+
+/// Reports of one kind on a post: people and weight.
+#[derive(Debug, Clone, Copy, Default)]
+struct Pile {
+    people: usize,
+    weight: f64,
+}
+
+impl Pile {
+    fn add(&mut self, w: f64) {
+        if w > 0.0 {
+            self.people += 1;
+            self.weight += w;
+        }
+    }
+}
+
+/// Raw tally of the signals on a post (before the setting of this PC).
+#[derive(Debug, Clone, Default)]
+struct Tally {
+    /// "fold", "spoiler", "sensitive", "offtopic", "duplicate:…", "category:…".
+    piles: HashMap<String, Pile>,
+    reasons: Vec<(String, usize)>,
+    ok: Pile,
+    appeal: Option<String>,
+}
+
+/// What the author of a topic did in it.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct TopicTools {
+    /// The reply marked as the solution.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solved: Option<String>,
+    /// Slow mode: minutes between two replies of one person.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slow: Option<u32>,
+    /// Closed since then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed: Option<u64>,
+    /// Replies the author folded: id → reason (empty when the author lost
+    /// that power).
+    #[serde(skip)]
+    pub folds: HashMap<String, String>,
+    /// The author folded too many replies others found useful: their folds
+    /// count for nothing for 30 days.
+    pub folds_ignored: bool,
+}
+
+/// Active signal of `who` of a kind on a target: (reason, time).
+fn signal_of(store: &Store, kind: &str, target: &str, who: &str) -> Option<(String, u64)> {
+    store
+        .signals_on(kind, target)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(by, _, _)| by == who)
+        .map(|(_, reason, at)| (reason, at))
+        .next_back()
+}
+
+/// The tools of the author of `topic`, read from their signals.
+pub fn topic_tools(store: &Store, topic: &Post, now: u64) -> TopicTools {
+    let author = &topic.author;
+    let in_topic = |id: &str| {
+        store
+            .post(id)
+            .filter(|p| p.topic.as_deref() == Some(topic.id.as_str()) && p.author != *author)
+    };
+    let mut tools = TopicTools {
+        solved: store
+            .signals_by(author, SOLVED)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|(id, _, _)| in_topic(id).is_some())
+            .map(|(id, _, _)| id),
+        slow: signal_of(store, SLOW, &topic.id, author).and_then(|(m, _)| m.parse().ok()),
+        closed: signal_of(store, CLOSED, &topic.id, author).map(|(_, at)| at),
+        ..TopicTools::default()
+    };
+    let since = now.saturating_sub(PENALTY_WINDOW);
+    let folds = store.signals_by(author, AUTHOR_FOLD).unwrap_or_default();
+    // Guard: replies that at least 2 others found useful, folded 3 times.
+    let good = folds
+        .iter()
+        .filter(|(_, _, at)| *at >= since)
+        .filter(|(id, _, _)| {
+            store
+                .signals_on(USEFUL, id)
+                .unwrap_or_default()
+                .iter()
+                .filter(|(by, _, _)| by != author)
+                .count()
+                >= 2
+        })
+        .count();
+    tools.folds_ignored = good >= 3;
+    tools.folds = folds
+        .into_iter()
+        .filter(|(id, _, _)| in_topic(id).is_some())
+        .map(|(id, reason, _)| (id, reason))
+        .collect();
+    tools
 }
 
 /// Why an author's level went down.
@@ -116,6 +274,8 @@ pub struct Judge<'a> {
     base: RefCell<HashMap<String, &'static str>>,
     levels: RefCell<HashMap<String, (&'static str, Penalty)>>,
     folded: RefCell<HashMap<String, bool>>,
+    tallies: RefCell<HashMap<String, Tally>>,
+    accuracy: RefCell<HashMap<String, f64>>,
 }
 
 impl<'a> Judge<'a> {
@@ -127,11 +287,17 @@ impl<'a> Judge<'a> {
             base: RefCell::default(),
             levels: RefCell::default(),
             folded: RefCell::default(),
+            tallies: RefCell::default(),
+            accuracy: RefCell::default(),
         }
     }
 
     pub fn now(&self) -> u64 {
         self.now
+    }
+
+    pub fn store(&self) -> &'a Store {
+        self.store
     }
 
     /// Age of an account, as seen from this PC.
@@ -231,7 +397,8 @@ impl<'a> Judge<'a> {
         let folded = topics
             .iter()
             .filter(|t| self.reports(t, author, Community::Follow).folded)
-            .count();
+            .count()
+            + self.lost_appeals(author, since);
         let level = if folded >= 3 && folded * 2 > topics.len() {
             p.masked_topics = true;
             p.notches += 2;
@@ -245,30 +412,161 @@ impl<'a> Judge<'a> {
         (level, p)
     }
 
-    /// Reports on a post of `author`, weighed with the reporters' levels.
-    pub fn reports(&self, post: &str, author: &str, community: Community) -> Reports {
-        let list = self.store.signals_on(REPORT, post).unwrap_or_default();
+    /// Appeals of `author` since `since` that the community did not follow:
+    /// each counts as one more folded post.
+    fn lost_appeals(&self, author: &str, since: u64) -> usize {
+        self.store
+            .signals_by(author, APPEAL)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(target, _, at)| *at >= since && self.folded(target, author))
+            .count()
+    }
+
+    /// Weight of a person's reports: their level, lowered when the
+    /// community often overturned them in the last 30 days.
+    pub fn report_weight(&self, by: &str) -> f64 {
+        weight(self.base_level(by)) * self.accuracy(by)
+    }
+
+    /// × 1, × 0.5 (3 overturned reports and more than half) or × 0 (5 and
+    /// more than two thirds).
+    pub fn accuracy(&self, by: &str) -> f64 {
+        if let Some(a) = self.accuracy.borrow().get(by) {
+            return *a;
+        }
+        let (total, overturned) = self.track_record(by);
+        let a = if overturned >= 5 && overturned * 3 > total * 2 {
+            0.0
+        } else if overturned >= 3 && overturned * 2 > total {
+            0.5
+        } else {
+            1.0
+        };
+        self.accuracy.borrow_mut().insert(by.to_owned(), a);
+        a
+    }
+
+    /// Folding reports of a person in the last 30 days, and how many of
+    /// them "acceptable" votes overturned.
+    fn track_record(&self, by: &str) -> (usize, usize) {
+        let since = self.now.saturating_sub(PENALTY_WINDOW);
+        let mine: Vec<String> = self
+            .store
+            .signals_by(by, REPORT)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, reason, at)| *at >= since && REASONS.contains(&reason.as_str()))
+            .map(|(target, _, _)| target)
+            .collect();
+        let overturned = mine
+            .iter()
+            .filter(|t| self.ok_pile(t).weight >= OVERTURN - 1e-9)
+            .count();
+        (mine.len(), overturned)
+    }
+
+    /// "Acceptable" votes on a post: neither its author nor its reporters.
+    fn ok_pile(&self, post: &str) -> Pile {
+        let author = self.store.post(post).map(|p| p.author).unwrap_or_default();
+        let reporters: HashSet<String> = self
+            .store
+            .signals_on(REPORT, post)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(by, _, _)| by)
+            .collect();
+        let mut pile = Pile::default();
+        for (by, _, _) in self.store.signals_on(OK, post).unwrap_or_default() {
+            if by != author && !reporters.contains(&by) {
+                pile.add(weight(self.base_level(&by)));
+            }
+        }
+        pile
+    }
+
+    fn tally(&self, post: &str, author: &str) -> Tally {
+        if let Some(t) = self.tallies.borrow().get(post) {
+            return t.clone();
+        }
         let mut seen = HashSet::new();
-        let mut out = Reports::default();
+        let mut out = Tally::default();
         let mut reasons: HashMap<String, usize> = HashMap::new();
-        for (by, reason, _) in list {
+        for (by, reason, _) in self.store.signals_on(REPORT, post).unwrap_or_default() {
             if by == author || !seen.insert(by.clone()) {
                 continue;
             }
-            *reasons.entry(reason).or_default() += 1;
-            let w = weight(self.base_level(&by));
-            if w > 0.0 {
-                out.people += 1;
-                out.weight += w;
-            }
+            *reasons.entry(reason.clone()).or_default() += 1;
+            let pile = if REASONS.contains(&reason.as_str()) {
+                "fold".to_owned()
+            } else {
+                reason
+            };
+            out.piles
+                .entry(pile)
+                .or_default()
+                .add(self.report_weight(&by));
         }
         let mut reasons: Vec<(String, usize)> = reasons.into_iter().collect();
         reasons.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         out.reasons = reasons;
-        let (people, weight) = community.needs();
-        out.folded =
-            community != Community::ShowAll && out.people >= people && out.weight >= weight - 1e-9;
+        out.ok = self.ok_pile(post);
+        out.appeal = signal_of(self.store, APPEAL, post, author).map(|(text, _)| text);
+        self.tallies
+            .borrow_mut()
+            .insert(post.to_owned(), out.clone());
         out
+    }
+
+    /// Reports on a post of `author`, weighed with the reporters' levels.
+    pub fn reports(&self, post: &str, author: &str, community: Community) -> Reports {
+        let tally = self.tally(post, author);
+        let (people, weight) = community.needs();
+        let enough = |p: &Pile| p.people >= people && p.weight >= weight - 1e-9;
+        let held = tally.ok.weight >= OVERTURN - 1e-9;
+        let applies = |p: &Pile| {
+            community != Community::ShowAll && enough(p) && p.weight > tally.ok.weight && !held
+        };
+        let fold = tally.piles.get("fold").copied().unwrap_or_default();
+        // The heaviest pile of a family that applies.
+        let best = |prefix: &str| {
+            tally
+                .piles
+                .iter()
+                .filter(|(k, p)| k.starts_with(prefix) && applies(p))
+                .max_by(|a, b| a.1.weight.total_cmp(&b.1.weight).then_with(|| b.0.cmp(a.0)))
+                .map(|(k, _)| k[prefix.len()..].to_owned())
+        };
+        let blur = ["spoiler", "sensitive"]
+            .into_iter()
+            .filter_map(|k| {
+                tally
+                    .piles
+                    .get(k)
+                    .filter(|p| applies(p))
+                    .map(|p| (k, p.weight))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(k, _)| k.to_owned());
+        Reports {
+            people: fold.people,
+            weight: fold.weight,
+            reasons: tally.reasons.clone(),
+            folded: applies(&fold),
+            ok_people: tally.ok.people,
+            ok_weight: tally.ok.weight,
+            appeal: tally.appeal.clone(),
+            restored: community != Community::ShowAll && enough(&fold) && held,
+            blur,
+            offtopic: tally.piles.get("offtopic").is_some_and(applies),
+            duplicate_of: best(veldra_core::forum::DUPLICATE).filter(|d| d != post),
+            category: best(veldra_core::forum::CATEGORY),
+            piles: tally
+                .piles
+                .iter()
+                .map(|(k, p)| (k.clone(), p.people, p.weight))
+                .collect(),
+        }
     }
 
     /// Folded for everyone by the community (memoized, "follow" setting).

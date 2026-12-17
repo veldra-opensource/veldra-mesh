@@ -465,13 +465,44 @@ are folded, never removed, and each person decides what folds on their PC.
   and shown at the bottom with "Show anyway". "Useful" is only a thank-you:
   it sorts replies and marks the most useful one (two marks at least), and
   touches neither Trust nor folding.
+- **"Acceptable" and appeals** (#244): `ok` signals (from people who did
+  not report the post, nor its author) hold a fold back: the reports must
+  weigh more, and "acceptable" weighing 4 unfolds it for good. The author
+  of a folded post may send one `appeal` (one sentence, never rewritten);
+  an appeal the community does not follow counts as one more folded post.
+  A reporter whose folding reports of the last 30 days were overturned 3
+  times and more than half the time weighs × 0.5; 5 times and more than two
+  thirds, × 0.
+- **Reports that do not fold**: `spoiler` and `sensitive` blur the post,
+  `offtopic` sends a reply to the bottom, `duplicate:<topic>` folds a topic
+  under the original (with a link), `category:<cat>` lists it in another
+  category. Same thresholds as folding; the author's level does not change.
+- **Tools of a topic's author**: `solved` (a reply, shown first), `slow`
+  (2, 10 or 60 minutes between two replies of one person, checked when a
+  reply is written and when it arrives), `closed` (replies sent after it
+  are refused), `author_fold` (a reply folded for everyone in that topic).
+  Kept only from the topic's author. An author who folded three replies
+  others found useful (2 marks) in 30 days loses the folding power.
+- **Help moderate** (`view::review`): posts with reports or an appeal that
+  are not decided yet, for "fair" accounts or better; never their own posts,
+  people they blocked, posts they voted on or put aside. **Community log**
+  (`view::journal`): folds, restorations, duplicates, moves, blurs and
+  accounts gone "doubtful" in the last 30 days.
+- **Mutes** (`service/src/messaging/mutes.rs`, table `sourdines`): a person
+  muted for a time (or for good) in the rooms, private messages and/or
+  forum. Local only, nothing is sent. Rooms hide them, the forum folds them,
+  private messages are kept without an unread count.
+- **Links**: by default, links of accounts younger than 7 days are plain
+  text (or folded, by choice); others open in the browser after a
+  confirmation, https only (`forum_open_link`).
 - **Exchange** (`service/src/forum/sync.rs`): every 5 minutes, each service
   pulls `/v1/forum?apres=N` (listing port) from up to 50 peers: posts, then
   signals and lists, 500 entries a page. Everything is checked again on
   arrival (signature, proof of work, quota, age under a year). A topic with
   no reply for 90 days is no longer kept nor relayed (`store.rs`, `tidy`).
 - **Local API**: `/v1/forum/...` (topics, topic, post, signal, moderation,
-  lists, follow, reports). The application signs with the session identity
+  lists, follow, reports, review, review/skip, journal, voters) and
+  `/v1/messagerie/sourdines`. The application signs with the session identity
   (`app/src-tauri/src/forum.rs`); the server web page reads the forum and
   sets its filter, and cannot write yet.
 
