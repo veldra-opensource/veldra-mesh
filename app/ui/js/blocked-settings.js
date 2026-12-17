@@ -3,8 +3,12 @@
  * messages and the forum. Mutes end on their own; a block lasts until it is
  * lifted (lifting it also withdraws the public block on the forum, if the
  * user had sent one).
+ *
+ * On the server web page the forum's public block cannot be signed yet: a
+ * block made there stays on the server (as from the chat), and a public one
+ * is lifted from the app.
  */
-import { api } from './api.js';
+import { api, WEB } from './api.js';
 import { t } from './i18n.js';
 import { extendMute, muteLeft, muteTags, openMuteDialog } from './mute.js';
 import { fingerprint } from './talk.js';
@@ -66,8 +70,8 @@ export function bindBlockedSettings(container) {
                     el('div', { class: 'grow' }, el('span', { text: h.pseudo || fingerprint(h.user) }), el('small', { text: sub })),
                     el('div', { class: 'fo-tags' }, ['chat', 'direct', 'forum'].map((k) => el('span', { text: t(`mute.where.${k}`) })),
                         f?.public ? el('span', { class: 'fo-tags__public', text: t('blocked.public') }) : null),
-                    el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: t('forum.mod.unblock'),
-                        onclick: () => act(() => api.forumBlock(h.user, h.pseudo, false), t('forum.unblocked', { pseudo: h.pseudo })) }));
+                    WEB && f?.public ? null : el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: t('forum.mod.unblock'),
+                        onclick: () => act(() => (WEB ? api.chatUnhide(h.user) : api.forumBlock(h.user, h.pseudo, false)), t('forum.unblocked', { pseudo: h.pseudo })) }));
             }))
             : el('p', { class: 'field__help', text: t('forum.mod.noPeople') });
         const input = el('input', { class: 'input', placeholder: t('blocked.addPlaceholder'), 'aria-label': t('blocked.add') });

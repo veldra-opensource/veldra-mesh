@@ -161,7 +161,7 @@ export function initSettings({ onRenamed, onDeleted }) {
     const cache = bindCacheLimit(view, save);
     const plan = bindSpeedPlan(view, save);
     const masked = bindMaskedPublishers(view.querySelector('[data-masked-publishers]'));
-    const blockedPeople = bindBlockedSettings(WEB ? null : view.querySelector('[data-blocked-settings]'));
+    const blockedPeople = bindBlockedSettings(view.querySelector('[data-blocked-settings]'));
 
     view.querySelectorAll('[data-hide-adult]').forEach((box) => box.addEventListener('change', (event) => {
         save({ hide_adult: event.target.checked });

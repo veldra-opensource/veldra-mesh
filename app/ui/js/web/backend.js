@@ -60,6 +60,18 @@ const post = (path, body) => http('POST', path, body);
 const put = (path, body) => http('PUT', path, body);
 const del = (path) => http('DELETE', path);
 
+/** The signed-in account's public key (the forum's "me"), asked once. */
+let myKey = null;
+async function me() {
+    if (!myKey) myKey = (await get('/web/me')).public_key;
+    if (!/^[0-9a-f]{64}$/i.test(myKey ?? '')) throw UNAVAILABLE;
+    return myKey;
+}
+
+/** Links of forum posts that may open (as `forum::is_forum_link` in the app). */
+const isForumLink = (url) => typeof url === 'string' && url.startsWith('https://')
+    && url.length > 'https://'.length && url.length <= 2000 && /^[\x21-\x7e]+$/.test(url);
+
 function session() {
     return server.connecte && server.compte ? { pseudo: server.compte.pseudo, fingerprint: server.compte.fingerprint } : null;
 }
@@ -130,6 +142,7 @@ const commands = {
     },
     login,
     logout: async () => {
+        myKey = null;
         await post('/web/deconnexion');
         await refresh();
         document.documentElement.dispatchEvent(new CustomEvent('veldra:web-shown'));
@@ -260,6 +273,10 @@ const commands = {
     listing_chat: ({ id }) => get(`/web/me/listing-chat/${enc(id)}`),
     listing_chat_send: ({ id, text, replyTo }) => post(`/web/me/listing-chat/${enc(id)}`, { text, reply_to: replyTo ?? null }),
     chat_hidden: () => get('/v1/messagerie/masques'),
+    // Temporary mutes: kept by the server, like the blocks.
+    chat_mutes: () => get('/v1/messagerie/sourdines'),
+    chat_mute: ({ user, pseudo, until, chat, direct, forum }) => post('/v1/messagerie/sourdines', { user, pseudo, until, chat, direct, forum }),
+    chat_unmute: ({ user }) => del(`/v1/messagerie/sourdines/${enc(user)}`),
     chat_hide: ({ user, pseudo }) => post('/v1/messagerie/masques', { user, pseudo }),
     chat_unhide: ({ user }) => del(`/v1/messagerie/masques/${enc(user)}`),
     torrent_preview: ({ data }) => post('/v1/messagerie/torrent', { data }),
@@ -356,7 +373,16 @@ const commands = {
     forum_moderation_save: ({ prefs }) => post('/v1/forum/moderation', prefs),
     forum_lists: () => get('/v1/forum/lists'),
     forum_follow: ({ author, on }) => post('/v1/forum/follow', { author, on }),
-    forum_reports: () => [],
+    forum_reports: async () => get(`/v1/forum/reports?me=${await me()}`),
+    forum_review: async () => get(`/v1/forum/review?me=${await me()}`),
+    forum_review_skip: ({ post: id }) => {
+        if (!/^[0-9a-f]{32}$/i.test(id ?? '')) throw 'Message introuvable.';
+        return post('/v1/forum/review/skip', { post: id });
+    },
+    forum_open_link: ({ url }) => {
+        if (!isForumLink(url)) throw 'Adresse refusée : seules les adresses https:// s\'ouvrent.';
+        window.open(url, '_blank', 'noopener,noreferrer');
+    },
     forum_journal: () => get('/v1/forum/journal'),
     forum_voters: ({ post }) => get(`/v1/forum/voters/${enc(post)}`),
 

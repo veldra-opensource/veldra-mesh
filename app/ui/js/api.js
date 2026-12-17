@@ -13,7 +13,7 @@ export const WEB = !tauri && document.documentElement.dataset.web === '1';
  * Settings sections that only concern the PC: hidden on the web page
  * ("Server" is replaced there by "This server").
  */
-export const WEB_HIDDEN_SETTINGS = WEB ? ['s-serveur', 's-vpn', 's-bloques'] : ['s-ce-serveur'];
+export const WEB_HIDDEN_SETTINGS = WEB ? ['s-serveur', 's-vpn'] : ['s-ce-serveur'];
 
 async function getBackend() {
     if (!backend && WEB) {
