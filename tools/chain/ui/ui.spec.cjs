@@ -14,8 +14,9 @@ const path = require('path');
 const { test, expect } = require('@playwright/test');
 
 const PASSWORD = process.env.UI_PASSWORD;
-// What changes on every run (clock, dates, the moving mesh, build date and commit): hidden in the screenshots.
-const moving = (page) => [page.locator('[data-clock], .os-clock, time, [data-mesh-canvas], [data-moving]')];
+// What changes on every run (clock, dates, the moving mesh, build date and
+// commit, the test account's public key): hidden in the screenshots.
+const moving = (page) => [page.locator('[data-clock], .os-clock, time, [data-mesh-canvas], [data-moving], [data-public-key]')];
 
 // Main pages, in menu order. "en-ligne" (people online) has no menu entry: reached by its address.
 const VIEWS = ['accueil', 'catalogue', 'demandes', 'chaines', 'telechargements', 'partages',
@@ -347,6 +348,22 @@ test('sign in, search, listing, language', async ({ page }) => {
         await expect(rows).toHaveCount(1, { timeout: 15_000 });
         await rows.first().locator('button').last().click();
         await expect(rows).toHaveCount(0, { timeout: 15_000 });
+    });
+
+    await test.step('forum on the web page: a new topic, then a reply (#247)', async () => {
+        await page.click('a[data-view-link="forum"]');
+        const view = page.locator('[data-view="forum"]');
+        await view.locator('[data-forum-new]').click();
+        const dialog = page.locator('dialog.fo-dialog[open]');
+        await expect(dialog).toBeVisible();
+        const subject = `Web page topic ${Date.now()}`;
+        await dialog.locator('input[name=title]').fill(subject);
+        await dialog.locator('textarea[name=text]').fill('Written from the server web page.');
+        await dialog.locator('.btn--primary').click();
+        // Signed by the server with the account, then the proof of work.
+        await expect(dialog).toBeHidden({ timeout: 60_000 });
+        await expect(view).toContainText(subject, { timeout: 30_000 });
+        await expect(view).toContainText('Written from the server web page.');
     });
 
     await test.step('switch the interface to English', async () => {

@@ -115,6 +115,23 @@ fn run(args: &[&str]) -> Result<String, Failure> {
             std::fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))?;
             Ok(String::new())
         }
+        ["web-owner", pseudo] => {
+            // The app hands its key over to its server (linked mode): the
+            // web page then signs the chat and the forum with this account
+            // (same file and fields as `web_page::owner`).
+            let me = user()?;
+            let owner = json!({
+                "pseudo": pseudo,
+                "public_key": me.public_key_hex(),
+                "secret": hex::encode(me.secret_bytes()),
+                "created_at": now(),
+                "mode": "relie",
+            });
+            let path = paths::data_dir().join("compte-serveur.json");
+            let raw = serde_json::to_vec(&owner).map_err(|e| e.to_string())?;
+            veldra_core::fsutil::write_private(&path, &raw).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok(String::new())
+        }
         ["bench", n, method, path] => bench(n, method, path, None),
         ["bench", n, method, path, body] => bench(n, method, path, Some(body)),
         _ => Err(Failure::Usage),

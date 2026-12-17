@@ -435,6 +435,18 @@ fn send_json(request: Request, status: u16, value: &Value, extra: Vec<Header>) {
     );
 }
 
+/// True if the request says its body is JSON.
+fn is_json(request: &Request) -> bool {
+    request.headers().iter().any(|h| {
+        h.field.equiv("Content-Type")
+            && h.value
+                .as_str()
+                .split(';')
+                .next()
+                .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"))
+    })
+}
+
 fn error(request: Request, status: u16, message: &str) {
     send_json(request, status, &json!({ "error": message }), Vec::new());
 }
@@ -692,6 +704,13 @@ fn web_route(mut request: Request, method: &Method, path: &str, ip: IpAddr) {
         }
         // The built-in viewer and the shop's backgrounds (the app's own schemes).
         (Method::Get, "media" | "boutique") => media::respond(request, rest),
+        // What the page signs with the account (chat, messages, forum) is
+        // sent as JSON only: a form posted from another page of the same
+        // site cannot set that type without a CORS preflight, which this
+        // server never grants.
+        (m, "me") if *m != Method::Get && !is_json(&request) => {
+            error(request, 415, "Demande invalide.")
+        }
         (_, "me") => {
             let url = request.url().to_owned();
             let query = url.split_once('?').map_or("", |(_, q)| q).to_owned();

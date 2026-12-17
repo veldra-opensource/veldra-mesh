@@ -68,6 +68,12 @@ async function me() {
     return myKey;
 }
 
+/** The account's key, or "" when the server has none (reading only). */
+const meOrNone = () => me().catch(() => '');
+
+/** A forum signal, signed by the server with the account. */
+const forumSignal = (kind, target, reason, on) => post('/web/me/forum/signal', { kind, target, reason: reason ?? '', on: !!on });
+
 /** Links of forum posts that may open (as `forum::is_forum_link` in the app). */
 const isForumLink = (url) => typeof url === 'string' && url.startsWith('https://')
     && url.length > 'https://'.length && url.length <= 2000 && /^[\x21-\x7e]+$/.test(url);
@@ -364,14 +370,30 @@ const commands = {
     torznab_renew_key: () => post('/v1/torznab/cle'),
     torznab_set_lan: ({ lan }) => put('/v1/torznab', { lan }),
 
-    // Forum: read and set this server's filter. Writing needs the app's
-    // signature (refused here until the web page signs with the server's account).
-    forum_topics: ({ category }) => get(`/v1/forum/topics?category=${enc(category ?? '')}`),
-    forum_topic: ({ id, sort }) => get(`/v1/forum/topic/${enc(id)}?sort=${enc(sort ?? '')}`),
-    forum_useful_people: ({ post }) => get(`/v1/forum/useful/${enc(post)}`),
-    forum_moderation: () => get('/v1/forum/moderation'),
+    // Forum: read with the account's key ("me": my posts, my votes); what
+    // is written is signed by the server with the account (`/web/me/forum`),
+    // as the chat is.
+    forum_topics: async ({ category }) => get(`/v1/forum/topics?category=${enc(category ?? '')}&me=${await meOrNone()}`),
+    forum_topic: async ({ id, sort }) => get(`/v1/forum/topic/${enc(id)}?sort=${enc(sort ?? '')}&me=${await meOrNone()}`),
+    forum_useful_people: async ({ post: id }) => get(`/v1/forum/useful/${enc(id)}?me=${await meOrNone()}`),
+    forum_moderation: async () => get(`/v1/forum/moderation?me=${await meOrNone()}`),
     forum_moderation_save: ({ prefs }) => post('/v1/forum/moderation', prefs),
-    forum_lists: () => get('/v1/forum/lists'),
+    forum_lists: async () => get(`/v1/forum/lists?me=${await meOrNone()}`),
+    forum_post: ({ post: draft }) => post('/web/me/forum/post', draft),
+    forum_useful: ({ post: id, on }) => forumSignal('useful', id, '', on),
+    forum_report: ({ post: id, reason, on }) => forumSignal('report', id, reason, on),
+    forum_ok: ({ post: id, on }) => forumSignal('ok', id, '', on),
+    forum_appeal: ({ post: id, text }) => forumSignal('appeal', id, text, true),
+    forum_tool: ({ kind, target, reason, on }) => forumSignal(kind, target, reason, on),
+    // As the app: the block itself, then its public signal (best effort).
+    forum_block: async ({ user, pseudo, on }) => {
+        if (!/^[0-9a-f]{64}$/i.test(user ?? '')) throw 'Personne inconnue.';
+        if (on) await post('/v1/messagerie/masques', { user, pseudo });
+        else await del(`/v1/messagerie/masques/${enc(user)}`);
+        if (user !== myKey) await forumSignal('block', user, '', on).catch(() => null);
+        return {};
+    },
+    forum_list_publish: ({ name, about, posts, authors }) => post('/web/me/forum/list', { name, about, posts, authors }),
     forum_follow: ({ author, on }) => post('/v1/forum/follow', { author, on }),
     forum_reports: async () => get(`/v1/forum/reports?me=${await me()}`),
     forum_review: async () => get(`/v1/forum/review?me=${await me()}`),
