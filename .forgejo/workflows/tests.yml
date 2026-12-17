@@ -23,7 +23,9 @@ env:
 jobs:
   linux:
     runs-on: wsl-debian
-    timeout-minutes: 90
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 90 min (#248).
+    timeout-minutes: 390
     env:
       CARGO_TARGET_DIR: /home/ci/target-veldra
       CARGO_BUILD_JOBS: "2"
@@ -89,7 +91,9 @@ jobs:
   # Line coverage, fails under COVERAGE_MIN.
   coverage:
     runs-on: wsl-debian
-    timeout-minutes: 120
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 120 min (#248).
+    timeout-minutes: 420
     steps:
       - name: Fetch the code
         env:
@@ -137,7 +141,9 @@ jobs:
 
   windows:
     runs-on: windows
-    timeout-minutes: 120
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 120 min (#248).
+    timeout-minutes: 420
     env:
       RUSTC_WRAPPER: C:\ci\outils\sccache\sccache.exe
       SCCACHE_DIR: C:\ci\cache\sccache

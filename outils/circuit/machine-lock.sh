@@ -3,7 +3,7 @@
 # machine: one heavy job at a time on the whole machine.
 #   sh machine-lock.sh take "<who>" [max minutes]   ...   sh machine-lock.sh give "<who>"
 # The lock expires on its own: `take` writes "<who>|<start>" in `owner` and
-# the job's longest duration (its timeout-minutes + 10, 130 by default) in
+# the job's longest duration (its work, without the wait, + 10; 130 by default) in
 # `max`; another `take` takes over a lock held longer than that. A job
 # stopped by its timeout or cancelled may never run its final `give` step.
 # `owner` keeps the start time as its LAST field, for the older copies of

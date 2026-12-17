@@ -80,7 +80,10 @@ The Windows test machine has 8 GB of memory. **One heavy job at a time**,
 day and night (build, tests, clippy, CodeQL, fuzzing, WSL). Every Forgejo job
 on the machine, Windows runner and WSL runners alike, takes the machine lock
 (`outils/circuit/machine-lock.ps1`, `machine-lock.sh` in WSL) and waits while
-another job holds it. By hand, take it too before a heavy command:
+another job holds it. Each such job's `timeout-minutes` is its own work plus
+the lock's longest wait (300 min), so waiting never eats the work's time
+(#248); the runners and the Forgejo instance allow jobs of up to 11 h.
+By hand, take it too before a heavy command:
 `outils\circuit\machine-lock.ps1 take -Who "by hand"`, then `give` with the
 same name.
 

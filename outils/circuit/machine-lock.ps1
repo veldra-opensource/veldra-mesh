@@ -5,7 +5,7 @@
 # /mnt/c. By hand: take it before a heavy command, give it back after.
 #   machine-lock.ps1 take -Who "by hand"   ...   machine-lock.ps1 give -Who "by hand"
 # The lock expires on its own: `take` writes "<who>|<start>" in `owner` and
-# the job's longest duration (its timeout-minutes + 10) in `max`; another
+# the job's longest duration (its work, without the wait, + 10) in `max`; another
 # `take` takes over a lock held longer than that. A job stopped by its
 # timeout or cancelled may never run its final `give` step (a cancelled job
 # once kept the machine 3 h).
