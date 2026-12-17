@@ -20,7 +20,9 @@ on:
 jobs:
   linux:
     runs-on: wsl-debian
-    timeout-minutes: 90
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 90 min (#248).
+    timeout-minutes: 390
     steps:
       - name: Récupérer le code
         env:

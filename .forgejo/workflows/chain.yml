@@ -32,7 +32,9 @@ jobs:
   code:
     name: 1. Code and security
     runs-on: windows
-    timeout-minutes: 180
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 180 min (#248).
+    timeout-minutes: 480
     steps:
       - name: Fetch the code
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
@@ -90,7 +92,9 @@ jobs:
     name: 2. Install and update
     needs: code
     runs-on: windows
-    timeout-minutes: 180
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 180 min (#248).
+    timeout-minutes: 480
     steps:
       - name: Wait for the machine (one heavy job at a time)
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
@@ -114,7 +118,9 @@ jobs:
     name: 3a. Linux build (WSL)
     needs: install
     runs-on: windows
-    timeout-minutes: 180
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 180 min (#248).
+    timeout-minutes: 480
     steps:
       - name: Wait for the machine (one heavy job at a time)
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
@@ -147,7 +153,9 @@ jobs:
     name: 3. Mesh end to end
     needs: linux-build
     runs-on: windows
-    timeout-minutes: 60
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 60 min (#248).
+    timeout-minutes: 360
     steps:
       - name: Wait for the machine (one heavy job at a time)
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
@@ -170,7 +178,9 @@ jobs:
     name: 4. Interface
     needs: mesh
     runs-on: windows
-    timeout-minutes: 60
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 60 min (#248).
+    timeout-minutes: 360
     steps:
       - name: Wait for the machine (one heavy job at a time)
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
@@ -193,7 +203,9 @@ jobs:
     name: 5. Load
     needs: ui
     runs-on: windows
-    timeout-minutes: 60
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 60 min (#248).
+    timeout-minutes: 360
     steps:
       - name: Wait for the machine (one heavy job at a time)
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
@@ -216,7 +228,9 @@ jobs:
     name: 6. Torznab against Prowlarr
     needs: load
     runs-on: windows
-    timeout-minutes: 60
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 60 min (#248).
+    timeout-minutes: 360
     steps:
       - name: Wait for the machine (one heavy job at a time)
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
@@ -239,7 +253,9 @@ jobs:
     name: 7. Real Linux
     needs: prowlarr
     runs-on: windows
-    timeout-minutes: 60
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 60 min (#248).
+    timeout-minutes: 360
     steps:
       - name: Wait for the machine (one heavy job at a time)
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
