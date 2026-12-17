@@ -91,6 +91,19 @@ Every build and test runs on the test machine (Windows runner, or Debian and
 Ubuntu in WSL). The maintainer's Linux PC only hosts Forgejo and pushes: no
 runner, build or test there.
 
+## Disk space: one build at a time
+
+**Before any new build, delete the previous build output**, on both
+machines. Keep only:
+- the installed trial and its fallback copies;
+- ONE target dir per purpose, reused: the CI runners' fixed dirs, and one for
+  Linux trials.
+
+Never keep a target dir per branch, worktree or trial. When a branch is
+merged, delete its worktree and the worktree's `target/`. On the Linux PC,
+build and install a trial with `sh outils/linux/build-trial.sh`: it removes
+old trial copies and the previous test build first (#248).
+
 ## Issues, labels and changelog
 
 - **One issue per task**, even a small one, so the roadmap stays current; the

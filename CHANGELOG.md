@@ -53,6 +53,8 @@ On release, that block becomes the version heading.
 - 🇬🇧 Catalogue: listings received from others that nobody has probed yet now come before the recheck of hidden listings. They could stay shown with 0 sources for days without ever being checked.
 - 🇫🇷 Page web du serveur : la sourdine marche (chat, messages privés, forum), Réglages › Bloqués et sourdine s'y affiche, et le forum montre vos signalements, sa liste de sourdines et ouvre ses liens https (#246).
 - 🇬🇧 Server web page: muting works (chat, private messages, forum), Settings › Blocked and muted is shown there, and the forum shows your reports, its mute list and opens its https links (#246).
+- 🇫🇷 Essais Linux : `outils/linux/build-trial.sh` compile et installe un essai en supprimant d'abord le build précédent et les anciennes copies : un seul build à la fois sur le disque (#248).
+- 🇬🇧 Linux trials: `outils/linux/build-trial.sh` builds and installs a trial after deleting the previous build and old copies: one build at a time on disk (#248).
 - 🇫🇷 Tests (CI) : un test qui attend sa place sur la machine de test n'est plus annulé avant d'avoir commencé ; l'attente ne compte plus dans son temps (#248).
 - 🇬🇧 Tests (CI): a job waiting for its turn on the test machine is no longer cancelled before it starts; the wait no longer counts against its time (#248).
 - 🇫🇷 En ligne : les personnes dont l'application est fermée mais dont Veldra tourne ne disparaissent plus au bout de 10 minutes quand on les joint par Iroh (« personne en ligne ») (#245).
