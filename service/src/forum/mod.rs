@@ -64,6 +64,15 @@ pub struct Prefs {
     pub fold_young: bool,
     /// Moderation lists followed (authors' keys).
     pub followed: Vec<String>,
+    /// Links of accounts younger than 7 days: "normal" (clickable),
+    /// "nolink" (plain text) or "fold".
+    pub links: String,
+    /// Blur posts reported as spoilers / as sensitive.
+    pub blur_spoiler: bool,
+    pub blur_sensitive: bool,
+    /// Community setting by category ("strict" or "all"); absent: the
+    /// general one.
+    pub by_category: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Prefs {
@@ -74,6 +83,10 @@ impl Default for Prefs {
             fold_doubtful: true,
             fold_young: false,
             followed: Vec::new(),
+            links: "nolink".into(),
+            blur_spoiler: true,
+            blur_sensitive: true,
+            by_category: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -101,7 +114,22 @@ impl Prefs {
         self.followed.sort();
         self.followed.dedup();
         self.followed.truncate(MAX_FOLLOWED);
+        if !["normal", "nolink", "fold"].contains(&self.links.as_str()) {
+            self.links = "nolink".into();
+        }
+        self.by_category.retain(|c, v| {
+            veldra_core::forum::CATEGORIES.contains(&c.as_str()) && (v == "strict" || v == "all")
+        });
         self
+    }
+
+    /// The community setting for a topic of this category.
+    pub fn community_for(&self, category: &str) -> rules::Community {
+        rules::Community::parse(
+            self.by_category
+                .get(category)
+                .map_or(self.community.as_str(), String::as_str),
+        )
     }
 }
 
@@ -127,6 +155,10 @@ pub enum Refusal {
     Invalid,
     /// Daily quota reached: (quota, account age in days).
     Quota(u32, u64),
+    /// Slow mode of the topic: minutes of the mode, minutes left.
+    Slow(u32, u64),
+    /// The author closed the topic.
+    Closed,
     Internal,
 }
 
@@ -140,6 +172,13 @@ impl Refusal {
                     "Limite atteinte : {q} messages par jour pour un compte de {days} jour(s). Réessayez demain."
                 ),
             ),
+            Refusal::Slow(mode, left) => (
+                429,
+                format!(
+                    "Mode lent : une réponse toutes les {mode} minutes dans ce sujet. Réessayez dans {left} minute(s)."
+                ),
+            ),
+            Refusal::Closed => (409, "Son auteur a fermé ce sujet.".into()),
             Refusal::Internal => (500, "Erreur interne.".into()),
         }
     }
@@ -227,6 +266,34 @@ impl Forum {
         (posts >= quota).then_some((quota, age / (24 * 3600) + 1))
     }
 
+    /// A reply the author of its topic does not accept now: the topic is
+    /// closed, or in slow mode and the same person replied too recently.
+    /// Only local times count: a post carries the date its author chooses,
+    /// so a closed topic takes no new reply whatever its date, and slow
+    /// mode counts from when the earlier replies arrived here.
+    fn reply_refused(store: &Store, post: &Post) -> Option<Refusal> {
+        let topic = store.post(post.topic.as_deref()?)?;
+        if topic.author == post.author {
+            return None;
+        }
+        let now = now();
+        let tools = rules::topic_tools(store, &topic, now);
+        if tools.closed.is_some() {
+            return Some(Refusal::Closed);
+        }
+        let mode = tools.slow?;
+        let gap = u64::from(mode) * 60;
+        let last = store
+            .posts_in_topic(&topic.id, &post.author)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(id, _)| *id != post.id)
+            .map(|(_, at)| at)
+            .max()?;
+        let left = (last + gap).saturating_sub(now);
+        (left > 0).then(|| Refusal::Slow(mode, left.div_ceil(60).max(1)))
+    }
+
     /// Post written on this PC: checked against the daily quota, given the
     /// sharing key of this PC and its proof of work, then kept (and so
     /// served to peers).
@@ -245,6 +312,9 @@ impl Forum {
                 if !store.holds_post(reply_to) {
                     return Err(Refusal::Invalid);
                 }
+            }
+            if let Some(refusal) = Self::reply_refused(&store, &post) {
+                return Err(refusal);
             }
             let first = store.first_seen(&post.author).unwrap_or(now);
             let posts = store.posts_received_in_day(&post.author, now);
@@ -276,7 +346,7 @@ impl Forum {
         let Ok(store) = self.store.lock() else {
             return false;
         };
-        if store.holds_post(&post.id) {
+        if store.holds_post(&post.id) || Self::reply_refused(&store, post).is_some() {
             return false;
         }
         // The quota only. While this PC is new to the forum, it fetches the
@@ -511,6 +581,52 @@ mod tests {
     }
 
     #[test]
+    fn slow_mode_and_closed_topics_refuse_replies() {
+        use veldra_core::forum::{CLOSED, SLOW};
+        let forum = Forum::in_memory();
+        let (lucie, kaeso) = (Identity::generate(), Identity::generate());
+        let t = forum
+            .post_local(
+                Post::new(&lucie, "lucie", draft_topic(1), now()).unwrap(),
+                None,
+            )
+            .unwrap();
+        let reply_at = |who: &Identity, n: u32, at: u64| {
+            let d = Draft {
+                topic: Some(t.id.clone()),
+                text: format!("Réponse {n}"),
+                ..Draft::default()
+            };
+            forum.post_local(Post::new(who, "kaeso", d, at).unwrap(), None)
+        };
+        let reply = |who: &Identity, n: u32| reply_at(who, n, now());
+        assert!(reply(&kaeso, 1).is_ok());
+        assert!(reply(&kaeso, 2).is_ok(), "no slow mode yet");
+        let slow = Signal::new(&lucie, SLOW, &t.id, "10", true, now()).unwrap();
+        assert!(forum.receive_signal(&slow));
+        assert_eq!(reply(&kaeso, 3), Err(Refusal::Slow(10, 10)));
+        // The date a post carries is chosen by its author: an older one
+        // does not get round slow mode.
+        assert_eq!(
+            reply_at(&kaeso, 31, now() - 3600),
+            Err(Refusal::Slow(10, 10))
+        );
+        assert!(reply(&lucie, 4).is_ok(), "not for the author of the topic");
+        let closed = Signal::new(&lucie, CLOSED, &t.id, "", true, now()).unwrap();
+        assert!(forum.receive_signal(&closed));
+        assert_eq!(reply(&Identity::generate(), 5), Err(Refusal::Closed));
+        assert_eq!(
+            reply_at(&Identity::generate(), 51, now() - 3600),
+            Err(Refusal::Closed),
+            "a reply dated before the closing is refused too"
+        );
+        // Reopened.
+        let open = Signal::new(&lucie, CLOSED, &t.id, "", false, now() + 1).unwrap();
+        assert!(forum.receive_signal(&open));
+        assert!(reply(&Identity::generate(), 6).is_ok());
+    }
+
+    #[test]
     fn prefs_are_cleaned() {
         let forum = Forum::in_memory();
         assert!(forum.prefs().fold_doubtful);
@@ -521,8 +637,24 @@ mod tests {
             ..Prefs::default()
         });
         assert_eq!(p.community, "follow");
+        assert_eq!(p.links, "nolink");
         assert_eq!(p.words, vec!["telegram".to_owned()]);
+        let p = forum.set_prefs(Prefs {
+            links: "fold".into(),
+            by_category: [("talk", "strict"), ("films", "all"), ("help", "follow")]
+                .into_iter()
+                .map(|(a, b)| (a.to_owned(), b.to_owned()))
+                .collect(),
+            ..Prefs::default()
+        });
+        assert_eq!(p.links, "fold");
+        assert_eq!(p.by_category.len(), 1);
+        assert_eq!(p.community_for("talk"), rules::Community::Strict);
+        assert_eq!(p.community_for("help"), rules::Community::Follow);
         assert!(p.followed.is_empty());
         assert_eq!(forum.prefs(), p);
+        // Settings saved by the first version still read.
+        let old: Prefs = serde_json::from_str(r#"{"community":"strict","words":[]}"#).unwrap();
+        assert!(old.blur_spoiler && old.links == "nolink");
     }
 }

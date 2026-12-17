@@ -867,6 +867,9 @@ const commands = {
     chat_hidden: () => chatHidden,
     chat_hide: ({ user, pseudo }) => { chatHidden = [...chatHidden.filter((h) => h.user !== user), { user, pseudo, at: nowSecs() }]; return chatHidden; },
     chat_unhide: ({ user }) => { chatHidden = chatHidden.filter((h) => h.user !== user); return chatHidden; },
+    chat_mutes: () => chatMuted.filter((m) => !m.until || m.until > nowSecs()),
+    chat_mute: ({ user, pseudo, until, chat, direct, forum }) => { chatMuted = [{ user, pseudo, until, chat, direct, forum, at: nowSecs() }, ...chatMuted.filter((m) => m.user !== user)]; return chatMuted; },
+    chat_unmute: ({ user }) => { chatMuted = chatMuted.filter((m) => m.user !== user); return chatMuted; },
     // Like the app: messages from a blocked person, received after the block, are refused.
     direct_messages: ({ after }) => {
         const refused = (m) => chatHidden.some((h) => h.user === m.from && m.sent_at >= h.at);
@@ -926,6 +929,7 @@ const nowSecs = () => Math.floor(Date.now() / 1000);
 const randomId = () => Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
 const message = (from, pseudo, text, replyTo, ago = 0) => ({ id: randomId(), from, pseudo, text, sent_at: nowSecs() - ago, reply_to: replyTo ?? null });
 let chatHidden = [];
+let chatMuted = [];
 const listingChatMessages = [
     message(PEOPLE[0].user, PEOPLE[0].pseudo, 'Quelqu\'un a des sous-titres FR synchronisés pour cette version ?', null, 2 * 86400),
     message(PEOPLE[1].user, PEOPLE[1].pseudo, 'Oui, ceux de la VOSTFR WEB collent parfaitement, aucun décalage.', null, 86400),

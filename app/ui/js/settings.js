@@ -4,7 +4,7 @@
  * keys and sources have their own module. Each change is
  * saved right away by the service, which corrects any out-of-range value.
  */
-import { api, WEB_HIDDEN_SETTINGS } from './api.js';
+import { api, WEB, WEB_HIDDEN_SETTINGS } from './api.js';
 import { applyAppearance } from './appearance.js';
 import { initDisplay } from './display.js';
 import { initAccountSettings } from './account-settings.js';
@@ -13,6 +13,7 @@ import { t } from './i18n.js';
 import { CONTINENTS, languagesOf, roomName } from './languages.js';
 import { bindCacheLimit } from './cache-limit.js';
 import { bindMaskedPublishers } from './masked-publishers.js';
+import { bindBlockedSettings } from './blocked-settings.js';
 import { bindPorts } from './settings-ports.js';
 import { initVpn } from './settings-vpn.js';
 import { initServer } from './server/index.js';
@@ -160,6 +161,7 @@ export function initSettings({ onRenamed, onDeleted }) {
     const cache = bindCacheLimit(view, save);
     const plan = bindSpeedPlan(view, save);
     const masked = bindMaskedPublishers(view.querySelector('[data-masked-publishers]'));
+    const blockedPeople = bindBlockedSettings(WEB ? null : view.querySelector('[data-blocked-settings]'));
 
     view.querySelectorAll('[data-hide-adult]').forEach((box) => box.addEventListener('change', (event) => {
         save({ hide_adult: event.target.checked });
@@ -188,6 +190,7 @@ export function initSettings({ onRenamed, onDeleted }) {
                 ports.fill(current, true);
                 api.catalogueSources().then((r) => cache.disk(r)).catch(() => { /* unknown space: nothing displayed */ });
                 masked.refresh();
+                blockedPeople.refresh();
                 if (!view.querySelector('#s-sources').hidden) sources.refresh();
                 api.torrentsHealth().then((h) => {
                     view.querySelector('[data-engine-use]').textContent = t('set.engineUse', {

@@ -20,8 +20,20 @@ use crate::messaging::{is_hex_key, is_id, PublisherLink};
 
 /// Topic categories (wire values).
 pub const CATEGORIES: [&str; 4] = ["help", "requests", "veldra", "talk"];
-/// Reasons of a report (wire values).
+/// Reasons of a report that fold a post (wire values).
 pub const REASONS: [&str; 4] = ["spam", "abuse", "scam", "illegal"];
+/// Reasons of a report that do not fold (wire values): blurred, sent to the
+/// bottom of its topic. Two more carry a value: `duplicate:<topic id>` and
+/// `category:<category>` (see [`report_reason_ok`]).
+pub const SOFT_REASONS: [&str; 3] = ["spoiler", "sensitive", "offtopic"];
+pub const DUPLICATE: &str = "duplicate:";
+pub const CATEGORY: &str = "category:";
+/// Slow mode of a topic: minutes between two replies of one person.
+pub const SLOW_MINUTES: [&str; 3] = ["2", "10", "60"];
+/// Why the author of a topic folds a reply in it.
+pub const AUTHOR_FOLD_REASONS: [&str; 2] = ["offtopic", "abuse"];
+/// Length of an appeal.
+pub const MAX_APPEAL: usize = 300;
 pub const MAX_TITLE: usize = 120;
 pub const MAX_TEXT: usize = 5000;
 pub const MAX_LIST_NAME: usize = 60;
@@ -244,15 +256,46 @@ impl Post {
 pub const USEFUL: &str = "useful";
 pub const REPORT: &str = "report";
 pub const BLOCK: &str = "block";
+/// "Acceptable": a vote against the reports on a post (also "not a
+/// duplicate", "unfold it" after an appeal).
+pub const OK: &str = "ok";
+/// The author of a folded post contests it (reason: one sentence).
+pub const APPEAL: &str = "appeal";
+/// The author of a topic marks a reply as the solution.
+pub const SOLVED: &str = "solved";
+/// The author of a topic slows it down (reason: minutes).
+pub const SLOW: &str = "slow";
+/// The author of a topic closes it.
+pub const CLOSED: &str = "closed";
+/// The author of a topic folds a reply in it (reason: why).
+pub const AUTHOR_FOLD: &str = "author_fold";
 
-/// A "useful" mark or a report (target: a post), or a block (target: a
-/// person). The last one from an author for a target wins: `on: false`
-/// withdraws it.
+/// A reason a report may carry.
+pub fn report_reason_ok(reason: &str) -> bool {
+    REASONS.contains(&reason)
+        || SOFT_REASONS.contains(&reason)
+        || reason.strip_prefix(DUPLICATE).is_some_and(is_id)
+        || reason
+            .strip_prefix(CATEGORY)
+            .is_some_and(|c| CATEGORIES.contains(&c))
+}
+
+fn appeal_ok(text: &str) -> bool {
+    let n = text.chars().count();
+    n > 0 && n <= MAX_APPEAL && text.trim() == text && !text.chars().any(char::is_control)
+}
+
+/// A "useful" mark, a report, an "acceptable" vote, an appeal or a tool of
+/// the topic's author (target: a post), or a block (target: a person). The
+/// last one from an author for a target wins: `on: false` withdraws it.
+/// Versions before these kinds existed refuse them (and do not pass them
+/// on): they only miss the new moderation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Signal {
     pub kind: String,
     pub target: String,
-    /// Report only: one of [`REASONS`].
+    /// Report: see [`report_reason_ok`]. Appeal: its text. Slow mode:
+    /// minutes. Fold by the topic's author: one of [`AUTHOR_FOLD_REASONS`].
     #[serde(default)]
     pub reason: String,
     pub on: bool,
@@ -273,8 +316,8 @@ impl Signal {
         let mut s = Self {
             kind: kind.to_owned(),
             target: target.to_owned(),
-            reason: if kind == REPORT {
-                reason.to_owned()
+            reason: if [REPORT, APPEAL, SLOW, AUTHOR_FOLD].contains(&kind) {
+                reason.trim().to_owned()
             } else {
                 String::new()
             },
@@ -307,7 +350,13 @@ impl Signal {
     fn shape_ok(&self) -> bool {
         let target_ok = match self.kind.as_str() {
             USEFUL => is_id(&self.target) && self.reason.is_empty(),
-            REPORT => is_id(&self.target) && REASONS.contains(&self.reason.as_str()),
+            REPORT => is_id(&self.target) && report_reason_ok(&self.reason),
+            OK | SOLVED | CLOSED => is_id(&self.target) && self.reason.is_empty(),
+            APPEAL => is_id(&self.target) && appeal_ok(&self.reason),
+            SLOW => is_id(&self.target) && SLOW_MINUTES.contains(&self.reason.as_str()),
+            AUTHOR_FOLD => {
+                is_id(&self.target) && AUTHOR_FOLD_REASONS.contains(&self.reason.as_str())
+            }
             BLOCK => {
                 is_hex_key(&self.target) && self.target != self.author && self.reason.is_empty()
             }
@@ -540,6 +589,33 @@ mod tests {
         let mut forged = s.clone();
         forged.on = false;
         assert!(!forged.is_valid(NOW));
+    }
+
+    #[test]
+    fn moderation_signals() {
+        let alice = Identity::generate();
+        let id = "ab".repeat(16);
+        let ok = |kind: &str, reason: &str| {
+            Signal::new(&alice, kind, &id, reason, true, NOW).is_ok_and(|s| s.is_valid(NOW))
+        };
+        for r in ["spoiler", "sensitive", "offtopic", "category:talk"] {
+            assert!(ok(REPORT, r), "{r}");
+        }
+        assert!(ok(REPORT, &format!("duplicate:{}", "cd".repeat(16))));
+        assert!(!ok(REPORT, "duplicate:nope"));
+        assert!(!ok(REPORT, "category:films"));
+        assert!(ok(OK, "") && ok(SOLVED, "") && ok(CLOSED, ""));
+        assert!(Signal::new(&alice, OK, &id, "spam", true, NOW)
+            .unwrap()
+            .reason
+            .is_empty());
+        assert!(ok(APPEAL, "Ce n'est pas une insulte."));
+        assert!(!ok(APPEAL, ""));
+        assert!(!ok(APPEAL, &"x".repeat(MAX_APPEAL + 1)));
+        assert!(!ok(APPEAL, "deux\nlignes"));
+        assert!(ok(SLOW, "10") && !ok(SLOW, "5"));
+        assert!(ok(AUTHOR_FOLD, "offtopic") && !ok(AUTHOR_FOLD, "spam"));
+        assert!(!ok("mute", ""));
     }
 
     #[test]

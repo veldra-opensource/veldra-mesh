@@ -13,7 +13,7 @@ export const WEB = !tauri && document.documentElement.dataset.web === '1';
  * Settings sections that only concern the PC: hidden on the web page
  * ("Server" is replaced there by "This server").
  */
-export const WEB_HIDDEN_SETTINGS = WEB ? ['s-serveur', 's-vpn'] : ['s-ce-serveur'];
+export const WEB_HIDDEN_SETTINGS = WEB ? ['s-serveur', 's-vpn', 's-bloques'] : ['s-ce-serveur'];
 
 async function getBackend() {
     if (!backend && WEB) {
@@ -266,6 +266,9 @@ export const api = {
     chatHidden: () => call('chat_hidden'),
     chatHide: (user, pseudo) => call('chat_hide', { user, pseudo }),
     chatUnhide: (user) => call('chat_unhide', { user }),
+    chatMutes: () => call('chat_mutes'),
+    chatMute: (user, pseudo, until, chat, direct, forum) => call('chat_mute', { user, pseudo, until, chat, direct, forum }),
+    chatUnmute: (user) => call('chat_unmute', { user }),
 
     forumTopics: (category) => call('forum_topics', { category }),
     forumTopic: (id, sort) => call('forum_topic', { id, sort }),
@@ -280,6 +283,14 @@ export const api = {
     forumFollow: (author, on) => call('forum_follow', { author, on }),
     forumListPublish: (name, about, posts, authors) => call('forum_list_publish', { name, about, posts, authors }),
     forumReports: () => call('forum_reports'),
+    forumOk: (post, on) => call('forum_ok', { post, on }),
+    forumAppeal: (post, text) => call('forum_appeal', { post, text }),
+    forumTool: (kind, target, reason, on) => call('forum_tool', { kind, target, reason, on }),
+    forumReview: () => call('forum_review'),
+    forumReviewSkip: (post) => call('forum_review_skip', { post }),
+    forumJournal: () => call('forum_journal'),
+    forumVoters: (post) => call('forum_voters', { post }),
+    forumOpenLink: (url) => call('forum_open_link', { url }),
 
     apiKeys: () => call('api_keys'),
     setApiKey: (id, value) => call('api_key_set', { id, value }),

@@ -6,7 +6,10 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::State;
-use veldra_core::forum::{Draft, ModList, Post, Signal, BLOCK, REPORT, USEFUL};
+use veldra_core::forum::{
+    Draft, ModList, Post, Signal, APPEAL, AUTHOR_FOLD, BLOCK, CLOSED, OK, REASONS, REPORT, SLOW,
+    SOLVED, USEFUL,
+};
 use veldra_core::messaging::{is_hex_key, is_id};
 
 use crate::commands::{CommandResult, LOCKED};
@@ -152,7 +155,113 @@ pub async fn forum_report(
     on: bool,
     state: State<'_, AppState>,
 ) -> CommandResult<Value> {
+    // A withdrawal needs a valid reason too (older versions check it); which
+    // one does not matter.
+    let reason = if !on && reason.is_empty() {
+        REASONS[0].to_owned()
+    } else {
+        reason
+    };
     signal(&state, REPORT, &post, &reason, on).await
+}
+
+/// "Acceptable": a vote against the reports on a post (or taken back).
+#[tauri::command]
+pub async fn forum_ok(post: String, on: bool, state: State<'_, AppState>) -> CommandResult<Value> {
+    signal(&state, OK, &post, "", on).await
+}
+
+/// Contests the fold of one of my posts, once, in one sentence.
+#[tauri::command]
+pub async fn forum_appeal(
+    post: String,
+    text: String,
+    state: State<'_, AppState>,
+) -> CommandResult<Value> {
+    let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() || text.chars().count() > veldra_core::forum::MAX_APPEAL {
+        return Err(format!(
+            "Expliquez en une phrase (au plus {} caractères).",
+            veldra_core::forum::MAX_APPEAL
+        ));
+    }
+    signal(&state, APPEAL, &post, &text, true).await
+}
+
+/// Tools of the author of a topic: "solved" (a reply), "slow" (the topic,
+/// reason = minutes), "closed" (the topic), "author_fold" (a reply, reason =
+/// why). The service keeps them only from the author of the topic.
+#[tauri::command]
+pub async fn forum_tool(
+    kind: String,
+    target: String,
+    reason: String,
+    on: bool,
+    state: State<'_, AppState>,
+) -> CommandResult<Value> {
+    let kind = [SOLVED, SLOW, CLOSED, AUTHOR_FOLD]
+        .into_iter()
+        .find(|k| *k == kind)
+        .ok_or("Action inconnue.")?;
+    // A withdrawal still carries a valid reason.
+    let reason = match (kind, on, reason.is_empty()) {
+        (SLOW, false, true) => "10".to_owned(),
+        (AUTHOR_FOLD, false, true) => "offtopic".to_owned(),
+        _ => reason,
+    };
+    signal(&state, kind, &target, &reason, on).await
+}
+
+/// "Help moderate": posts waiting for opinions, and mine so far.
+#[tauri::command]
+pub async fn forum_review(state: State<'_, AppState>) -> CommandResult<Value> {
+    service("GET", format!("/v1/forum/review?me={}", me(&state)), None).await
+}
+
+/// "I don't know": the post leaves my queue.
+#[tauri::command]
+pub async fn forum_review_skip(post: String) -> CommandResult<Value> {
+    if !is_id(&post) {
+        return Err("Message introuvable.".into());
+    }
+    service(
+        "POST",
+        "/v1/forum/review/skip".into(),
+        Some(json!({ "post": post })),
+    )
+    .await
+}
+
+/// What the community folded, restored, moved… in the last 30 days.
+#[tauri::command]
+pub async fn forum_journal() -> CommandResult<Value> {
+    service("GET", "/v1/forum/journal".into(), None).await
+}
+
+/// Who reported a post, who found it acceptable.
+#[tauri::command]
+pub async fn forum_voters(post: String) -> CommandResult<Value> {
+    if !is_id(&post) {
+        return Err("Message introuvable.".into());
+    }
+    service("GET", format!("/v1/forum/voters/{post}"), None).await
+}
+
+/// A web address written in the forum, once the user confirmed it: https
+/// only, nothing that could pass for an option.
+pub fn is_forum_link(url: &str) -> bool {
+    url.starts_with("https://")
+        && url.len() > "https://".len()
+        && url.len() <= 2000
+        && url.bytes().all(|b| b.is_ascii_graphic())
+}
+
+#[tauri::command]
+pub fn forum_open_link(url: String) -> CommandResult<()> {
+    if !is_forum_link(&url) {
+        return Err("Adresse refusée : seules les adresses https:// s'ouvrent.".into());
+    }
+    crate::system::open_in_browser(&url)
 }
 
 /// Blocks someone (their posts fold on this PC, in the chat too) and sends
@@ -191,10 +300,16 @@ async fn block_signal(state: &State<'_, AppState>, user: &str, on: bool) {
     }
 }
 
-/// "My moderation": settings, people blocked.
+/// "My moderation": settings, people blocked (and whether I made the
+/// block public on the forum).
 #[tauri::command]
-pub async fn forum_moderation() -> CommandResult<Value> {
-    service("GET", "/v1/forum/moderation".into(), None).await
+pub async fn forum_moderation(state: State<'_, AppState>) -> CommandResult<Value> {
+    service(
+        "GET",
+        format!("/v1/forum/moderation?me={}", me(&state)),
+        None,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -243,4 +358,19 @@ pub async fn forum_list_publish(
 #[tauri::command]
 pub async fn forum_reports(state: State<'_, AppState>) -> CommandResult<Value> {
     service("GET", format!("/v1/forum/reports?me={}", me(&state)), None).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_plain_https_links_open() {
+        assert!(is_forum_link("https://example.org/page?a=1&b=2"));
+        assert!(!is_forum_link("http://example.org"));
+        assert!(!is_forum_link("https://"));
+        assert!(!is_forum_link("https://exa mple.org"));
+        assert!(!is_forum_link("file:///etc/passwd"));
+        assert!(!is_forum_link("https://x.org/\u{0}"));
+    }
 }

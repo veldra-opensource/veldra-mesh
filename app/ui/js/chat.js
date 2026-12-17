@@ -4,6 +4,7 @@
  * Messages travel encrypted between the participants' services.
  */
 import { api } from './api.js';
+import { openMuteDialog } from './mute.js';
 import { t } from './i18n.js';
 import { menuItem, openMenu, personHeader } from './person-menu.js';
 import { bindComposer, personRow, renderMessages, runningPeople } from './talk.js';
@@ -111,7 +112,7 @@ export function initChat({ onWriteTo }) {
     }
 
     function show(toBottom = false) {
-        renderMessages(list, messages, { me, toBottom, trust, onReply: (m) => composer.setReply(m), onHide: hide, onPerson: showCard });
+        renderMessages(list, messages, { me, toBottom, trust, onReply: (m) => composer.setReply(m), onHide: hide, onMute: mute, onPerson: showCard });
         view.querySelector('[data-chat-empty]').hidden = messages.length > 0;
         if (isOff()) showWaiting();
         else if (visible) markRead();
@@ -127,6 +128,7 @@ export function initChat({ onWriteTo }) {
             menuItem('mail', t('chat.writeTo', { pseudo: m.pseudo }), () => onWriteTo(person)),
             publisher && menuItem('shield', t('trust.openProfile'), () => openPublisherProfile(publisher, m.pseudo)),
             menuItem('reply', t('chat.reply'), () => composer.setReply(m)),
+            menuItem('clock', t('mute.actionOf', { pseudo: m.pseudo }), () => mute(m)),
             menuItem('block', t('block.person', { pseudo: m.pseudo }), () => hide(m), { danger: true }),
         ]);
     }
@@ -134,6 +136,14 @@ export function initChat({ onWriteTo }) {
     // Block someone: their messages disappear here and in the listing
     // rooms (the list, to undo, is under the room of
     // each listing).
+    // Mute someone for a while (nothing is sent).
+    function mute(m) {
+        openMuteDialog({
+            user: m.from, pseudo: m.pseudo, quote: m.text ?? '',
+            onDone: () => { messages = messages.filter((x) => x.from !== m.from); show(); },
+        });
+    }
+
     async function hide(m) {
         try {
             await api.chatHide(m.from, m.pseudo);

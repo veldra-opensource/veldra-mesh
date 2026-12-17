@@ -7,6 +7,7 @@ import { api } from './api.js';
 import { t } from './i18n.js';
 import { avatarLetter, bindComposer, excerpt, fingerprint, personRow, renderMessages, summary } from './talk.js';
 import { menuItem, menuSeparator, openMenu } from './person-menu.js';
+import { openMuteDialog } from './mute.js';
 import { bindDialog, el, errorMessage, prefs, setText, toast } from './ui.js';
 
 const POLL_MS = 3000;
@@ -30,6 +31,8 @@ export function initDirect() {
     let read = {};
     /** Blocked keys (the same list as "Block" in the rooms). */
     let blocked = new Set();
+    /** People muted in private messages for now: kept, but no unread count. */
+    let muted = new Set();
 
     const composer = bindComposer(form, async (text, replyTo, attachment) => {
         try {
@@ -63,6 +66,17 @@ export function initDirect() {
                 toast(t('block.keyCopied'));
             }),
             menuItem('trash', t('block.clear'), () => confirmClear(person)),
+            muted.has(person.user)
+                ? menuItem('clock', t('mute.lift'), async () => {
+                    try { await api.chatUnmute(person.user); } catch (err) { toast(errorMessage(err), 'error'); }
+                    await loadBlocked();
+                    showConversations();
+                    showUnread();
+                })
+                : menuItem('clock', t('mute.actionOf', { pseudo: person.pseudo }), () => openMuteDialog({
+                    user: person.user, pseudo: person.pseudo,
+                    onDone: async () => { await loadBlocked(); showConversations(); showUnread(); showThread(); },
+                })),
             menuSeparator(),
             menuItem('block', isBlocked ? t('block.unblock') : t('block.person', { pseudo: person.pseudo }), () => toggleBlock(), { danger: !isBlocked }),
         ], { align: 'end' });
@@ -103,6 +117,7 @@ export function initDirect() {
     async function loadBlocked() {
         try {
             blocked = new Set((await api.chatHidden()).map((h) => h.user));
+            muted = new Set((await api.chatMutes()).filter((m) => m.direct).map((m) => m.user));
         } catch {
             /* service momentarily unreachable */
         }
@@ -183,6 +198,7 @@ export function initDirect() {
         try { read = JSON.parse(prefs.get(readKey()) ?? '{}'); } catch { read = {}; }
     }
     function unreadIn(user) {
+        if (muted.has(user)) return 0;
         return (threads.get(user) ?? []).filter((m) => m.from !== me && m.row > (read[user] ?? 0)).length;
     }
     function markRead(user) {
