@@ -119,16 +119,35 @@ impl Directory {
                 }
                 *counts.entry(from.clone()).or_insert(0) += 1;
             }
-            if let Some(e) = self.entries.get(&presence.user) {
+            if let Some(e) = self.entries.get_mut(&presence.user) {
                 // The route is not signed: it is the address of whoever supplied
                 // the presence. An already known presence therefore changes
                 // route only if it is newer; otherwise anyone
                 // could republish it as is from their address and
                 // receive that user's mail.
                 let newer = presence.expires > e.presence.expires;
-                let refresh =
-                    presence.expires == e.presence.expires && e.route == Route::Direct(route);
-                if e.route == Route::Local || !(newer || refresh) {
+                let same = presence.expires == e.presence.expires;
+                let refresh = same && e.route == Route::Direct(route);
+                if e.route == Route::Local {
+                    continue;
+                }
+                let other_path = match e.route {
+                    Route::Direct(known) => crate::quic::same_peer(known, route),
+                    Route::Local => false,
+                };
+                if same && !refresh && other_path {
+                    // The same presence through the other path of the same
+                    // peer: its HTTP address is now reached through Iroh
+                    // (#245) while its user's app is closed, so the presence
+                    // is not re-signed. The service is still running; the
+                    // route stays (no mail diversion) and "in the chat" can
+                    // only turn off. From anyone else, ignored as before.
+                    e.seen = now;
+                    e.service = true;
+                    e.online &= online;
+                    continue;
+                }
+                if !(newer || refresh) {
                     continue;
                 }
             }
@@ -398,6 +417,42 @@ mod tests {
         let newer = Presence::new(&bob, "bob", "fr", &node, NOW + 120);
         d.merge_remote(moved, [(newer, true)], NOW + 120);
         assert_eq!(d.route_of_node(&node), Some(Route::Direct(moved)));
+    }
+
+    /// #245: a service whose HTTP address got covered by Iroh announces the
+    /// same presence (app closed: not re-signed) through its Iroh alias. It
+    /// stays "service running", without its route changing.
+    #[test]
+    fn same_presence_from_another_path_keeps_the_service_alive() {
+        let bob = Identity::generate();
+        let node = "bb".repeat(32);
+        let mut d = Directory::default();
+        let http: SocketAddrV4 = "1.2.3.4:47812".parse().unwrap();
+        let alias: SocketAddrV4 = "127.0.0.1:40123".parse().unwrap();
+        let stranger: SocketAddrV4 = "127.0.0.1:40124".parse().unwrap();
+        crate::quic::cover_for_test(&"cd".repeat(32), alias, http);
+        crate::quic::cover_for_test(&"ef".repeat(32), stranger, "5.6.7.8:47812".parse().unwrap());
+        let p = presence(&bob, "bob", "fr", &node);
+        d.merge_remote(http, [(p.clone(), false)], NOW);
+        // Another Iroh peer republishing it keeps nothing alive.
+        d.merge_remote(stranger, [(p.clone(), false)], NOW + SILENT_AFTER);
+        d.prune(NOW + SILENT_AFTER + 1);
+        assert_eq!(d.online_remote(), 0);
+        // From now on only the alias brings it, every exchange round.
+        let mut t = NOW;
+        while t < NOW + 3 * SILENT_AFTER {
+            t += 30;
+            d.merge_remote(alias, [(p.clone(), false)], t);
+            d.prune(t);
+        }
+        assert_eq!(d.online_remote(), 1);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(http)));
+        // Another path cannot turn "in the chat" on, only off.
+        d.merge_remote(alias, [(p.clone(), true)], t);
+        assert!(!d.people()[0].online);
+        // Silent everywhere: off again.
+        d.prune(t + SILENT_AFTER + 1);
+        assert_eq!(d.online_remote(), 0);
     }
 
     /// `count` people announced by a node at `route`.
