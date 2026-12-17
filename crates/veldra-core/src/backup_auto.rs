@@ -27,6 +27,10 @@ pub struct AutoBackup {
     pub last_bytes: u64,
     pub last_error: Option<String>,
     pub last_try: u64,
+    /// Public key of the account that turned the backups on and chose the
+    /// folder and password: another account signed in on the same PC must
+    /// not have its profile sealed with them (#243).
+    pub owner: Option<String>,
 }
 
 impl Default for AutoBackup {
@@ -40,6 +44,7 @@ impl Default for AutoBackup {
             last_bytes: 0,
             last_error: None,
             last_try: 0,
+            owner: None,
         }
     }
 }

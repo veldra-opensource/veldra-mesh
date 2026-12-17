@@ -456,20 +456,30 @@ pub async fn backup_auto_save(
             .folder
             .filter(|f| !f.trim().is_empty())
             .map(PathBuf::from);
+        // Another account than the one that set them up confirms too, and
+        // becomes their owner.
         let sensitive = change.enabled
-            && (!settings.enabled || folder != settings.folder || !change.password.is_empty());
+            && (!settings.enabled
+                || folder != settings.folder
+                || !change.password.is_empty()
+                || settings.owner != key);
         if sensitive {
-            let key = key.ok_or("Vous n'êtes pas connecté.")?;
+            let key = key.as_deref().ok_or("Vous n'êtes pas connecté.")?;
             if change.account_password.is_empty() {
                 return Err("Entrez le mot de passe de votre compte pour confirmer.".into());
             }
             store
-                .export(&key, &change.account_password)
+                .export(key, &change.account_password)
                 .map_err(message)?;
         }
         if change.enabled {
             if !folder.as_ref().is_some_and(|d| d.is_dir()) {
                 return Err("Choisissez un dossier qui existe pour les sauvegardes.".into());
+            }
+            // A new owner never inherits the previous owner's backup password:
+            // its backups would open with it.
+            if settings.owner != key && change.password.is_empty() {
+                return Err("Choisissez votre propre mot de passe des sauvegardes.".into());
             }
             if !change.password.is_empty() {
                 backup::check_password(&change.password).map_err(text)?;
@@ -491,6 +501,7 @@ pub async fn backup_auto_save(
             // A new folder gets its first backup right away.
             last_at: if folder_changed { 0 } else { settings.last_at },
             last_error: None,
+            owner: if change.enabled { key.clone() } else { None },
             ..settings
         }
         .sanitized();
@@ -535,6 +546,11 @@ async fn auto_round(app: &tauri::AppHandle, force: bool) -> Result<bool, String>
     else {
         return Ok(false);
     };
+    // Only the account that chose the folder and the password: another one
+    // signed in on this PC would be sealed with the first one's password (#243).
+    if settings.owner.as_deref() != Some(key.as_str()) {
+        return Ok(false);
+    }
     let settings_now = current_settings().await;
     let lists = current_lists().await;
     let display = DISPLAY
