@@ -113,8 +113,15 @@ function autoLine(a) {
         el('div', { class: 'jr-acts' }, el('time', { text: when(a.at) })));
 }
 
+/** A text cell a spreadsheet would read as a formula gets a leading quote. */
+export function csvCell(v) {
+    let text = String(v ?? '');
+    if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return `"${text.replaceAll('"', '""')}"`;
+}
+
 function csv(all) {
-    const q = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+    const q = csvCell;
     const rows = [['date', 'kind', 'title', 'author', 'reason', 'voters', 'weight', 'keep'].join(',')];
     for (const x of all) {
         const date = new Date(x.at * 1000).toISOString();

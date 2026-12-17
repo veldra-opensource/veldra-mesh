@@ -202,6 +202,7 @@ async function showAuto(box) {
     const folder = el('input', { class: 'input', name: 'folder', value: view.folder ?? '', placeholder: t('bk.folderHint'), spellcheck: 'false' });
     const password = el('input', { class: 'input', name: 'password', type: 'password', autocomplete: 'new-password', placeholder: view.has_password ? t('bk.passwordKept') : '' });
     const confirm = el('input', { class: 'input', name: 'confirm', type: 'password', autocomplete: 'new-password' });
+    const accountPassword = el('input', { class: 'input', name: 'account_password', type: 'password', autocomplete: 'current-password' });
     const helpLine = el('span', { class: 'field__help', 'data-help': 'auto' });
     const status = el('p', { class: 'bk-status' });
     const showStatus = (v) => {
@@ -233,6 +234,9 @@ async function showAuto(box) {
         el('div', { class: 'form form--inline' },
             el('label', { class: 'field' }, el('span', { class: 'field__label', text: t('bk.autoPassword') }), password),
             el('label', { class: 'field' }, el('span', { class: 'field__label', text: t('bk.confirm') }), confirm)),
+        el('label', { class: 'field' },
+            el('span', { class: 'field__label', text: t('bk.accountPassword') }), accountPassword,
+            el('span', { class: 'field__help', text: t('bk.accountPasswordHelp') })),
         helpLine,
         status,
         el('div', { class: 'row' },
@@ -273,9 +277,11 @@ async function showAuto(box) {
                 folder: folder.value.trim() || null,
                 keep: Number(form.elements.keep.value),
                 password: password.value,
+                account_password: accountPassword.value,
             });
             password.value = '';
             confirm.value = '';
+            accountPassword.value = '';
             password.placeholder = v.has_password ? t('bk.passwordKept') : '';
             helpLine.textContent = t(v.enabled ? 'bk.savedOn' : 'bk.savedOff');
             helpLine.dataset.state = 'ok';

@@ -365,6 +365,7 @@ const commands = {
     backup_auto_save: ({ change }) => {
         if (change.enabled && !change.folder) throw 'Choisissez un dossier pour les sauvegardes.';
         if (change.enabled && !change.password && !previewAuto.has_password) throw 'Choisissez un mot de passe pour les sauvegardes.';
+        if (change.enabled && (!previewAuto.enabled || change.folder !== previewAuto.folder || change.password) && !change.account_password) throw 'Entrez le mot de passe de votre compte pour confirmer.';
         Object.assign(previewAuto, { enabled: change.enabled, every_days: change.every_days, folder: change.folder, keep: change.keep, has_password: previewAuto.has_password || Boolean(change.password) });
         return commands.backup_auto();
     },

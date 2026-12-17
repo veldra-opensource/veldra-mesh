@@ -431,6 +431,11 @@ pub struct AutoChange {
     /// New backup password; empty keeps the one in the keychain.
     #[serde(default)]
     password: String,
+    /// Account password: asked to switch the backups on, or to change their
+    /// folder or password, so that an unlocked PC is not enough to send the
+    /// account somewhere else.
+    #[serde(default)]
+    account_password: String,
 }
 
 #[tauri::command]
@@ -438,7 +443,12 @@ pub async fn backup_auto_save(
     change: AutoChange,
     state: State<'_, AppState>,
 ) -> CommandResult<AutoView> {
+    let key = {
+        let guard = state.session.lock().map_err(|_| LOCKED)?;
+        guard.as_ref().map(|s| s.identity.public_key_hex())
+    };
     let secrets = Arc::clone(&state.secrets);
+    let store = Arc::clone(&state.store);
     blocking(move || {
         let path = paths::auto_backup_file();
         let mut settings = AutoBackup::load(&path);
@@ -446,6 +456,17 @@ pub async fn backup_auto_save(
             .folder
             .filter(|f| !f.trim().is_empty())
             .map(PathBuf::from);
+        let sensitive = change.enabled
+            && (!settings.enabled || folder != settings.folder || !change.password.is_empty());
+        if sensitive {
+            let key = key.ok_or("Vous n'êtes pas connecté.")?;
+            if change.account_password.is_empty() {
+                return Err("Entrez le mot de passe de votre compte pour confirmer.".into());
+            }
+            store
+                .export(&key, &change.account_password)
+                .map_err(message)?;
+        }
         if change.enabled {
             if !folder.as_ref().is_some_and(|d| d.is_dir()) {
                 return Err("Choisissez un dossier qui existe pour les sauvegardes.".into());
