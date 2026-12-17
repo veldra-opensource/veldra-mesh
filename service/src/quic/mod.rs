@@ -112,20 +112,12 @@ pub fn covered(addr: SocketAddrV4) -> bool {
         .is_ok_and(|a| a.covered.contains_key(&addr))
 }
 
-/// True if `a` and `b` are two paths to the same peer: an HTTP address and
-/// the alias of the Iroh node that address named for itself (asked over
-/// HTTP, then proven by the QUIC handshake), so a third party cannot pass
-/// for it.
-pub fn same_peer(a: SocketAddrV4, b: SocketAddrV4) -> bool {
-    let Ok(al) = aliases().read() else {
-        return false;
-    };
-    let one_way = |alias: SocketAddrV4, direct: SocketAddrV4| {
-        al.by_addr
-            .get(&alias)
-            .is_some_and(|id| al.covered.get(&direct) == Some(id))
-    };
-    one_way(a, b) || one_way(b, a)
+/// The Iroh node behind a path: its alias (proven by the QUIC handshake),
+/// or the HTTP address that named this node for itself and is now reached
+/// through it.
+pub fn peer_id(addr: SocketAddrV4) -> Option<String> {
+    let al = aliases().read().ok()?;
+    al.by_addr.get(&addr).or_else(|| al.covered.get(&addr)).cloned()
 }
 
 /// Tests: `direct` is covered by the Iroh node `id`, reached at `alias`.
