@@ -78,6 +78,15 @@ export function initCatalogue() {
     // display modes, which mark this PC as an older installation).
     chips.before(welcomeBanner());
 
+    // A new list starts at its top, header and tabs in view. Only #content
+    // scrolls; a list replaced under a scrolled page left the catalogue's
+    // header half hidden under the top bar (#242).
+    const content = document.getElementById('content');
+    const toTop = () => content.scrollTo({ top: 0 });
+    const showListTop = () => {
+        if (chips.getBoundingClientRect().top < content.getBoundingClientRect().top) toTop();
+    };
+
     const state = {
         category: null, genre: null, query: '', offset: 0, loaded: false, request: 0, later: false,
         mode: 'affiches', items: [], memo: { recent: [], waiting: [] }, work: null,
@@ -115,9 +124,12 @@ export function initCatalogue() {
     busyBar.after(offlineBar);
     document.addEventListener('catalogue:work', (event) => {
         dialog.close();
-        const { work, title } = event.detail;
+        toTop();
+        const { work, title, query } = event.detail;
         if (!work) {
-            search.value = title;
+            // Without a work id, search its title alone: the year in brackets
+            // is rarely in the torrent names and found nothing, not even this listing (#242).
+            search.value = query ?? title;
             search.dispatchEvent(new Event('input', { bubbles: true }));
             return;
         }
@@ -265,7 +277,10 @@ export function initCatalogue() {
             if (append) {
                 progress.clearSkeletons();
                 grid.append(...cards);
-            } else grid.replaceChildren(...cards);
+            } else {
+                grid.replaceChildren(...cards);
+                showListTop();
+            }
             if (state.mode === 'vitrine') drawShowcase();
             if (suivi) progress.images(cards).then(() => { if (ticket === state.request) more.hidden = last; });
             else more.hidden = last;
@@ -710,7 +725,7 @@ function listingView(f) {
     const allOfWork = ['film', 'serie'].includes(f.category) && el('button', {
         class: 'btn btn--ghost btn--block listing__work', type: 'button',
         onclick: () => document.dispatchEvent(new CustomEvent('catalogue:work', {
-            detail: { work: f.work ?? null, title: f.year ? `${f.title} (${f.year})` : f.title },
+            detail: { work: f.work ?? null, title: f.year ? `${f.title} (${f.year})` : f.title, query: f.title },
         })),
     }, icon('grid', 'icon--sm'), t(f.category === 'serie' ? 'cat.workSerie' : 'cat.workFilm'));
 

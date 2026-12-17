@@ -43,6 +43,8 @@ On release, that block becomes the version heading.
 
 
 ### Corrections · Fixes
+- 🇫🇷 Catalogue : « Voir tous les torrents de ce film / cette série » ramène le catalogue en haut et trouve aussi les fiches sans identifiant d'œuvre (il cherchait le titre avec l'année entre parenthèses et ne trouvait rien), au lieu de laisser son titre à moitié caché sous la barre du haut ; une nouvelle recherche fait de même, le panneau Filtres n'est plus coupé à gauche, et la page web du serveur Docker / NAS ne glisse plus vers le haut sous son bandeau (#242)
+- 🇬🇧 Catalogue: "See all torrents of this film / series" brings the catalogue back to its top and also finds listings without a work id (it searched the title with the year in brackets and found nothing), instead of leaving its title half hidden under the top bar; a new search does the same, the Filters panel is no longer cut on its left, and the Docker / NAS server web page no longer slides up under its banner (#242)
 - 🇫🇷 Serveur Docker / NAS : sa page web propose aussi « Proposer la suppression » et « Fiche vide ? » sur une fiche, comme l'application
 - 🇬🇧 Docker / NAS server: its web page also offers "Propose removal" and "Bare listing?" on a listing, like the app
 - 🇫🇷 Catalogue : une fiche dont la dernière vérification trouve 0 source n'est plus affichée, même si elle a été vue en ligne il y a quelques minutes ou si un autre Veldra la dit en ligne ; elle est revérifiée une heure plus tard et revient dès qu'une source réapparaît.

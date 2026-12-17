@@ -119,6 +119,25 @@ async function openView(page, view) {
     return true;
 }
 
+// The page itself never scrolls, only #content does: the top bar stays in
+// place and the catalogue header is in view (#242).
+async function expectLayoutInPlace(page, what, { header = true } = {}) {
+    const at = await page.evaluate(() => {
+        const content = document.getElementById('content').getBoundingClientRect();
+        const title = document.querySelector('[data-view="catalogue"] .view-head__title')?.getBoundingClientRect();
+        return {
+            // Right under the server banner on the web page, at the very top in the app.
+            bar: Math.round(document.querySelector('.topbar').getBoundingClientRect().top
+                - (document.querySelector('.web-banner')?.getBoundingClientRect().bottom ?? 0)),
+            page: document.scrollingElement.scrollTop + document.body.scrollTop,
+            title: title ? Math.round(title.top - content.top) : null,
+        };
+    });
+    expect(at.bar, `${what}: top bar moved`).toBe(0);
+    expect(at.page, `${what}: the page itself scrolled`).toBe(0);
+    if (header && at.title !== null) expect(at.title, `${what}: catalogue header hidden`).toBeGreaterThanOrEqual(0);
+}
+
 // The pointer is parked in a corner (no hover effect left on a menu entry)
 // and what changes with time is hidden (screenshot.css).
 async function shot(page, name) {
@@ -253,6 +272,42 @@ test('sign in, search, listing, language', async ({ page }) => {
         await expect(dialog).toBeHidden();
     });
 
+    await test.step('catalogue: "see all of this film" from a scrolled list (#242)', async () => {
+        const cards = page.locator('[data-view="catalogue"] .poster-card');
+        const dialog = page.locator('#listing-dialog');
+        // A film or a series further down the list: the catalogue is scrolled.
+        let found = false;
+        for (let i = Math.min(await cards.count(), 12) - 1; i >= 0 && !found; i--) {
+            await cards.nth(i).scrollIntoViewIfNeeded();
+            await cards.nth(i).click();
+            await expect(dialog).toBeVisible({ timeout: 30_000 });
+            found = await dialog.locator('.listing__work').isVisible();
+            if (!found) {
+                await dialog.locator('[data-close]').first().click();
+                await expect(dialog).toBeHidden();
+            }
+        }
+        if (!found) {
+            test.info().annotations.push({ type: 'skipped step', description: 'no film or series among the first listings' });
+            return;
+        }
+        // The list was scrolled down to this card on purpose: only the bar and the page.
+        await expectLayoutInPlace(page, 'open listing', { header: false });
+        await dialog.locator('.listing__work').click();
+        await expect(dialog).toBeHidden();
+        await page.waitForTimeout(1500);
+        await expectLayoutInPlace(page, 'see all of this film');
+        expect(await page.evaluate(() => document.getElementById('content').scrollTop), 'catalogue back at its top').toBe(0);
+        // The listing itself is among the results.
+        await expect(page.locator('[data-view="catalogue"] .poster-card').first()).toBeVisible({ timeout: 15_000 });
+        await shot(page, 'catalogue-oeuvre');
+        // Back to the whole catalogue.
+        await page.fill('[data-search]', 'lumière');
+        await page.press('[data-search]', 'Enter');
+        await page.waitForTimeout(1500);
+        await expectLayoutInPlace(page, 'new search');
+    });
+
     await test.step('catalogue: welcome banner, every origin ticked (#227)', async () => {
         const view = page.locator('[data-view="catalogue"]');
         await expect(view.locator('[data-cat-welcome]')).toBeVisible();
@@ -260,6 +315,15 @@ test('sign in, search, listing, language', async ({ page }) => {
         const panel = view.locator('[data-cat-filters]');
         await expect(panel).toBeVisible();
         await expect(panel.locator('input[name=origins]:checked')).toHaveCount(3);
+        // Inside the page column, not cut on its left (#242).
+        const sides = await page.evaluate(() => {
+            const p = document.querySelector('[data-cat-filters]').getBoundingClientRect();
+            const c = document.getElementById('content').getBoundingClientRect();
+            return { left: p.left - c.left, right: c.right - p.right };
+        });
+        expect(sides.left, 'filter panel cut on its left').toBeGreaterThanOrEqual(0);
+        expect(sides.right, 'filter panel cut on its right').toBeGreaterThanOrEqual(0);
+        await expectLayoutInPlace(page, 'filter panel');
         // A missing translation shows its key ("flt.origins.pair", #191).
         expect(await panel.innerText()).not.toMatch(/\bflt\.[\w.]+/);
         await page.keyboard.press('Escape');

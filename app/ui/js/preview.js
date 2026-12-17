@@ -400,7 +400,9 @@ const commands = {
             words.every((w) => `${f.title} ${f.subtitle} ${f.description}`.toLowerCase().includes(w))
             && (!q.year_min || f.year >= q.year_min) && (!q.year_max || f.year <= q.year_max));
         const counts = Object.entries(base.reduce((acc, f) => ({ ...acc, [f.category]: (acc[f.category] ?? 0) + 1 }), {}));
-        const inCat = base.filter((f) => (!q.category || f.category === q.category) && (!q.ids || q.ids.includes(f.id)));
+        // "See all the torrents of this series": the series of the preview share one work.
+        const ofWork = (f) => !q.work || (q.work === 'tv:39350' && f.category === 'serie');
+        const inCat = base.filter((f) => (!q.category || f.category === q.category) && (!q.ids || q.ids.includes(f.id)) && ofWork(f));
         const genreOf = (f) => GENRES[f.id.slice(0, 2)] ?? [];
         const genres = q.category ? Object.entries(inCat.flatMap(genreOf).reduce((acc, g) => ({ ...acc, [g]: (acc[g] ?? 0) + 1 }), {})) : [];
         const items = inCat.filter((f) => !q.genre || genreOf(f).includes(q.genre))
