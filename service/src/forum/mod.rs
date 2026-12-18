@@ -465,6 +465,11 @@ mod tests {
         let forum = Forum::in_memory();
         let alice = Identity::generate();
         let mut p = Post::new(&alice, "alice", draft_topic(1), now()).unwrap();
+        // With the tests' few bits, nonce 0 passes once in 64: make sure it
+        // does not.
+        while p.has_work(WORK_BITS) {
+            p.nonce += 1;
+        }
         assert!(!forum.receive_post(&p), "no proof of work");
         p.do_work(WORK_BITS);
         assert!(forum.receive_post(&p));
