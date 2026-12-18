@@ -36,7 +36,7 @@ jobs:
           JETON: ${{ forgejo.token }}
         run: |
           set -eu
-          git config --global --add safe.directory '*'
+          git config --global --get safe.directory > /dev/null || git config --global --add safe.directory '*'
           git init -q .
           git -c http.extraHeader="Authorization: token $JETON" fetch -q --depth=1 \
             "${{ forgejo.server_url }}/${{ forgejo.repository }}.git" "${{ forgejo.ref }}"
@@ -79,7 +79,7 @@ jobs:
           JETON: ${{ forgejo.token }}
         run: |
           set -eu
-          git config --global --add safe.directory '*'
+          git config --global --get safe.directory > /dev/null || git config --global --add safe.directory '*'
           git init -q .
           url="${{ forgejo.server_url }}/${{ forgejo.repository }}.git"
           git -c http.extraHeader="Authorization: token $JETON" fetch -q "$url" \
@@ -103,7 +103,7 @@ jobs:
           JETON: ${{ forgejo.token }}
         run: |
           set -eu
-          git config --global --add safe.directory '*'
+          git config --global --get safe.directory > /dev/null || git config --global --add safe.directory '*'
           git init -q .
           git -c http.extraHeader="Authorization: token $JETON" fetch -q --depth=1 \
             "${{ forgejo.server_url }}/${{ forgejo.repository }}.git" "${{ forgejo.ref }}"
