@@ -92,7 +92,7 @@ Ubuntu in WSL), except the Linux jobs of `tests.yml`: they run on the Forgejo
 host's own runner (`linux302`), which takes no machine lock (#249). The
 maintainer's Linux PC pushes and builds Linux trials only: no runner there.
 
-The Linux runner (`linux302`) runs up to 5 jobs at once, with 3 build jobs
+The Linux runner (`linux302`) runs up to 10 jobs at once, with 3 build jobs
 each, one fixed target dir per purpose (`target-veldra`, `target-coverage`,
 `target-securite`, `target-fuzz`), and waits for free memory before building
 (`outils/circuit/attendre-memoire.sh`). It runs the Linux jobs of
