@@ -144,12 +144,6 @@ pub fn peer_id(addr: SocketAddrV4) -> Option<String> {
     al.by_addr.get(&addr).or_else(|| al.covered.get(&addr)).cloned()
 }
 
-/// The HTTP address that named the Iroh node `id` for itself, if any.
-pub fn covered_by(id: &str) -> Option<SocketAddrV4> {
-    let al = aliases().read().ok()?;
-    al.covered.iter().find(|(_, of)| *of == id).map(|(a, _)| *a)
-}
-
 /// Tests: the Iroh link to `id` dropped.
 #[cfg(test)]
 pub fn uncover_for_test(id: &str) {

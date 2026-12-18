@@ -58,9 +58,7 @@ struct Entry {
     /// The HTTP address this presence came from, or that the node above
     /// covered: when the Iroh link drops, the same presence back from there
     /// keeps it alive and takes the route back (#245).
-    /// `true` when the presence itself came from there (a route as good as
-    /// any), `false` when only the node said that address was its own.
-    http: Option<(SocketAddrV4, bool)>,
+    http: Option<SocketAddrV4>,
 }
 
 /// What the app displays about a user.
@@ -169,16 +167,17 @@ impl Directory {
                     }
                     continue;
                 }
-                let back_home = e.http.filter(|(addr, _)| *addr == route);
-                if let (Some((_, came_from)), true, false) = (back_home, same, refresh) {
-                    // Back on its HTTP address (its Iroh link dropped). If
-                    // the presence first came from there, that is as good as
-                    // the same route and the route goes back; an address the
-                    // node only named for itself keeps it alive, no more.
+                if same && !refresh && e.http == Some(route) {
+                    // Back on the HTTP address the presence first came from
+                    // (as good as the same route). The route goes back there
+                    // only if it is not on a live Iroh alias: a proven path
+                    // is never traded for an unsigned one.
                     e.seen = now;
                     e.service = true;
                     e.online &= online;
-                    if came_from {
+                    let on_live_alias =
+                        matches!(e.route, Route::Direct(a) if crate::quic::is_alias(a));
+                    if !on_live_alias {
                         e.route = Route::Direct(route);
                     }
                     continue;
@@ -200,10 +199,9 @@ impl Directory {
             }
             let user = presence.user.clone();
             let peer = crate::quic::peer_id(route);
-            let http = match crate::quic::alias_id(route) {
-                Some(id) => crate::quic::covered_by(&id).map(|a| (a, false)),
-                None => Some((route, true)),
-            };
+            // Only an address the presence itself came from, never one an
+            // Iroh node merely claimed.
+            let http = crate::quic::alias_id(route).is_none().then_some(route);
             self.entries.insert(
                 user,
                 Entry {
@@ -529,6 +527,10 @@ mod tests {
         d.merge_remote(http, [(p.clone(), false)], NOW);
         crate::quic::cover_for_test(&id, alias, http);
         d.merge_remote(alias, [(p.clone(), false)], NOW + 60);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(alias)));
+        // While the alias lives, the HTTP address keeps it alive but does not
+        // take the route back.
+        d.merge_remote(http, [(p.clone(), false)], NOW + 90);
         assert_eq!(d.route_of_node(&node), Some(Route::Direct(alias)));
         crate::quic::uncover_for_test(&id);
         d.merge_remote(other, [(p.clone(), false)], NOW + SILENT_AFTER);
