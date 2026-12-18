@@ -92,6 +92,14 @@ Ubuntu in WSL), except the Linux jobs of `tests.yml`: they run on the Forgejo
 host's own runner (`linux302`), which takes no machine lock (#249). The
 maintainer's Linux PC pushes and builds Linux trials only: no runner there.
 
+The Linux runner (`linux302`) runs up to 5 jobs at once, with 3 build jobs
+each, one fixed target dir per purpose (`target-veldra`, `target-coverage`,
+`target-securite`, `target-fuzz`), and waits for free memory before building
+(`outils/circuit/attendre-memoire.sh`). It runs the Linux jobs of
+`tests.yml`, the Linux half of `securite.yml` (deny, audit, Linux clippy,
+hadolint, trivy: `outils/securite/controles.sh`) and `fuzzing.yml`. The
+"one heavy job at a time" rule is for the Windows test machine only.
+
 ## Disk space: one build at a time
 
 **Before any new build, delete the previous build output**, on both
