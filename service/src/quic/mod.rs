@@ -94,6 +94,30 @@ fn aliases() -> &'static RwLock<Aliases> {
 }
 
 /// True if this address is an alias of an Iroh peer (to be called like a peer).
+/// HTTP addresses to ask for their Iroh node at the next round: the
+/// messaging directory got a presence from there and the same one through
+/// an Iroh alias, without knowing yet whether both are the same service
+/// (#245). The answer, proven by the QUIC handshake, fills `covered`.
+fn wanted() -> &'static Mutex<HashSet<SocketAddrV4>> {
+    static W: OnceLock<Mutex<HashSet<SocketAddrV4>>> = OnceLock::new();
+    W.get_or_init(Default::default)
+}
+
+/// Asks `addr` which Iroh node it is, at the next round (at most 64 waiting).
+pub fn ask_about(addr: SocketAddrV4) {
+    if let Ok(mut w) = wanted().lock() {
+        if w.len() < 64 {
+            w.insert(addr);
+        }
+    }
+}
+
+/// Tests: `addr` waits to be asked for its Iroh node.
+#[cfg(test)]
+pub fn is_wanted(addr: SocketAddrV4) -> bool {
+    wanted().lock().is_ok_and(|w| w.contains(&addr))
+}
+
 pub fn is_alias(addr: SocketAddrV4) -> bool {
     aliases()
         .read()
@@ -118,6 +142,21 @@ pub fn covered(addr: SocketAddrV4) -> bool {
 pub fn peer_id(addr: SocketAddrV4) -> Option<String> {
     let al = aliases().read().ok()?;
     al.by_addr.get(&addr).or_else(|| al.covered.get(&addr)).cloned()
+}
+
+/// The HTTP address that named the Iroh node `id` for itself, if any.
+pub fn covered_by(id: &str) -> Option<SocketAddrV4> {
+    let al = aliases().read().ok()?;
+    al.covered.iter().find(|(_, of)| *of == id).map(|(a, _)| *a)
+}
+
+/// Tests: the Iroh link to `id` dropped.
+#[cfg(test)]
+pub fn uncover_for_test(id: &str) {
+    let mut a = aliases().write().unwrap();
+    a.by_id.remove(id);
+    a.by_addr.retain(|_, of| of != id);
+    a.covered.retain(|_, of| of != id);
 }
 
 /// Tests: `direct` is covered by the Iroh node `id`, reached at `alias`.
@@ -735,11 +774,17 @@ impl Quic {
             .map(|a| a.covered.keys().copied().collect())
             .unwrap_or_default();
         covered_now.retain(|a| !direct.contains(a));
+        let mut asked_for: Vec<SocketAddrV4> = wanted()
+            .lock()
+            .map(|mut w| w.drain().collect())
+            .unwrap_or_default();
+        asked_for.retain(|a| !direct.contains(a) && !covered_now.contains(a) && !is_alias(*a));
         let to_ask: Vec<SocketAddrV4> = {
             let st = self.state.lock();
             direct
                 .into_iter()
                 .chain(covered_now)
+                .chain(asked_for)
                 .filter(|p| {
                     st.as_ref()
                         .is_ok_and(|s| s.dir.should_ask(*p, now, ASK_HTTP_EVERY))
