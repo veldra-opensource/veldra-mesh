@@ -49,6 +49,8 @@ On release, that block becomes the version heading.
 
 
 ### Corrections · Fixes
+- 🇫🇷 Tests (CI) : les tests Linux tournent sur leur propre machine et n'attendent plus la machine de test Windows (#249).
+- 🇬🇧 Tests (CI): the Linux tests run on a machine of their own and no longer wait for the Windows test machine (#249).
 - 🇫🇷 Catalogue : les fiches reçues des autres que personne n'a encore sondées passent maintenant avant la revérification des fiches masquées. Avant, elles pouvaient rester des jours affichées avec 0 source sans jamais être vérifiées.
 - 🇬🇧 Catalogue: listings received from others that nobody has probed yet now come before the recheck of hidden listings. They could stay shown with 0 sources for days without ever being checked.
 - 🇫🇷 Page web du serveur : la sourdine marche (chat, messages privés, forum), Réglages › Bloqués et sourdine s'y affiche, et le forum montre vos signalements, sa liste de sourdines et ouvre ses liens https (#246).
