@@ -55,6 +55,12 @@ struct Entry {
     /// HTTP address it covers): the same node keeps the presence alive
     /// through a new alias after a reconnection (#245).
     peer: Option<String>,
+    /// The HTTP address this presence came from, or that the node above
+    /// covered: when the Iroh link drops, the same presence back from there
+    /// keeps it alive and takes the route back (#245).
+    /// `true` when the presence itself came from there (a route as good as
+    /// any), `false` when only the node said that address was its own.
+    http: Option<(SocketAddrV4, bool)>,
 }
 
 /// What the app displays about a user.
@@ -94,6 +100,7 @@ impl Directory {
                 service: true,
                 seen: now,
                 peer: None,
+                http: None,
             },
         );
     }
@@ -162,11 +169,41 @@ impl Directory {
                     }
                     continue;
                 }
+                let back_home = e.http.filter(|(addr, _)| *addr == route);
+                if let (Some((_, came_from)), true, false) = (back_home, same, refresh) {
+                    // Back on its HTTP address (its Iroh link dropped). If
+                    // the presence first came from there, that is as good as
+                    // the same route and the route goes back; an address the
+                    // node only named for itself keeps it alive, no more.
+                    e.seen = now;
+                    e.service = true;
+                    e.online &= online;
+                    if came_from {
+                        e.route = Route::Direct(route);
+                    }
+                    continue;
+                }
+                if same && !refresh && via.is_some() && known.is_none() {
+                    // Through an Iroh alias while the entry's route is an
+                    // HTTP address of unknown node: ask that address which
+                    // node it is; if it is this one, the next exchange
+                    // keeps the presence alive (above).
+                    if let Route::Direct(h) = e.route {
+                        if !crate::quic::is_alias(h) {
+                            crate::quic::ask_about(h);
+                        }
+                    }
+                }
                 if !(newer || refresh) {
                     continue;
                 }
             }
             let user = presence.user.clone();
+            let peer = crate::quic::peer_id(route);
+            let http = match crate::quic::alias_id(route) {
+                Some(id) => crate::quic::covered_by(&id).map(|a| (a, false)),
+                None => Some((route, true)),
+            };
             self.entries.insert(
                 user,
                 Entry {
@@ -175,7 +212,8 @@ impl Directory {
                     online,
                     service: true,
                     seen: now,
-                    peer: crate::quic::peer_id(route),
+                    peer,
+                    http,
                 },
             );
         }
@@ -472,6 +510,60 @@ mod tests {
         // Silent everywhere: off again.
         d.prune(t + SILENT_AFTER + 1);
         assert_eq!(d.online_remote(), 0);
+    }
+
+    /// #245: first seen over HTTP, then through the Iroh alias covering that
+    /// address; the Iroh link drops and the presence comes back over HTTP:
+    /// it stays alive and the route goes back there. Another HTTP address
+    /// changes nothing.
+    #[test]
+    fn back_on_its_http_address_after_the_iroh_link_drops() {
+        let dan = Identity::generate();
+        let node = "dd".repeat(32);
+        let id = "b1".repeat(32);
+        let mut d = Directory::default();
+        let http: SocketAddrV4 = "198.51.100.21:47812".parse().unwrap();
+        let alias: SocketAddrV4 = "127.0.0.1:40301".parse().unwrap();
+        let other: SocketAddrV4 = "198.51.100.22:47812".parse().unwrap();
+        let p = presence(&dan, "dan", "fr", &node);
+        d.merge_remote(http, [(p.clone(), false)], NOW);
+        crate::quic::cover_for_test(&id, alias, http);
+        d.merge_remote(alias, [(p.clone(), false)], NOW + 60);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(alias)));
+        crate::quic::uncover_for_test(&id);
+        d.merge_remote(other, [(p.clone(), false)], NOW + SILENT_AFTER);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(alias)));
+        d.merge_remote(http, [(p.clone(), false)], NOW + SILENT_AFTER);
+        d.prune(NOW + SILENT_AFTER + 61);
+        assert_eq!(d.online_remote(), 1);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(http)));
+    }
+
+    /// #245: first seen over an HTTP address of unknown Iroh node, then only
+    /// through an alias. The address is asked which node it is; once it
+    /// names the alias's node, the presence stays alive and the route moves
+    /// to the alias.
+    #[test]
+    fn http_route_of_unknown_node_is_asked_then_followed() {
+        let eve = Identity::generate();
+        let node = "ee".repeat(32);
+        let id = "c1".repeat(32);
+        let mut d = Directory::default();
+        let http: SocketAddrV4 = "198.51.100.31:47812".parse().unwrap();
+        let alias: SocketAddrV4 = "127.0.0.1:40401".parse().unwrap();
+        let p = presence(&eve, "eve", "fr", &node);
+        d.merge_remote(http, [(p.clone(), false)], NOW);
+        // The alias exists, but nothing ties it to the HTTP address yet.
+        crate::quic::cover_for_test(&id, alias, "198.51.100.32:47812".parse().unwrap());
+        d.merge_remote(alias, [(p.clone(), false)], NOW + 60);
+        assert!(crate::quic::is_wanted(http));
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(http)));
+        // The HTTP address names that node for itself.
+        crate::quic::cover_for_test(&id, alias, http);
+        d.merge_remote(alias, [(p.clone(), false)], NOW + SILENT_AFTER);
+        d.prune(NOW + SILENT_AFTER + 1);
+        assert_eq!(d.online_remote(), 1);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(alias)));
     }
 
     /// #245: first seen through an Iroh alias; after a reconnection the same
