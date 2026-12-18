@@ -20,6 +20,13 @@ max_file=$lock/max
 wait_max=${WAIT_MAX:-300}      # minutes
 stale=$(( ${STALE_HOURS:-6} * 60 ))  # minutes, for a lock without a duration
 
+# Only the Windows test machine (WSL included, /mnt/c) is shared: on a
+# runner of its own (the Linux runner of the Forgejo host), no lock (#249).
+if [ -z "${LOCK_DIR:-}" ] && [ ! -d /mnt/c/ci ]; then
+    echo "Not on the shared test machine: no lock needed."
+    exit 0
+fi
+
 if [ "$action" = give ]; then
     current=$(tr -d '\r' < "$owner" 2>/dev/null || true)
     case "$current" in

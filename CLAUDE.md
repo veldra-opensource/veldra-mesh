@@ -88,8 +88,9 @@ By hand, take it too before a heavy command:
 same name.
 
 Every build and test runs on the test machine (Windows runner, or Debian and
-Ubuntu in WSL). The maintainer's Linux PC only hosts Forgejo and pushes: no
-runner, build or test there.
+Ubuntu in WSL), except the Linux jobs of `tests.yml`: they run on the Forgejo
+host's own runner (`linux302`), which takes no machine lock (#249). The
+maintainer's Linux PC pushes and builds Linux trials only: no runner there.
 
 ## Disk space: one build at a time
 
