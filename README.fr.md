@@ -239,6 +239,7 @@ Vous avez trouvé une faille ? Merci de ne pas la publier dans une issue : utili
 
 Dernières nouveautés :
 
+- **v0.3.18** : un serveur réglé entièrement depuis sa [page web](docs/DOCKER.md), sans l'appli ; [votes de masquage et « Garder »](https://github.com/Veldra-opensource/veldra-mesh/issues/229) avec un [journal de modération](https://github.com/Veldra-opensource/veldra-mesh/issues/238) ; [santé du réseau](https://github.com/Veldra-opensource/veldra-mesh/issues/237) sur la page Maillage ; [sauvegarde du compte](https://github.com/Veldra-opensource/veldra-mesh/issues/236) plus complète avec une clé sur papier ; [mode nouveau venu](https://github.com/Veldra-opensource/veldra-mesh/issues/239) prudent ; anti-spam renforcé ; les personnes jointes par Iroh restent en ligne.
 - Un [forum modéré sans modérateur](https://github.com/Veldra-opensource/veldra-mesh/issues/230) : les signalements, pesés selon la Confiance, replient un message pour tous (jamais supprimé), un petit coût anti-spam par message, un filtre perso et des listes de masquage qu'on choisit de suivre.
 - Chaque version passe maintenant par une [chaîne de tests](tools/chain/README.md) sur notre machine de test, une étape à la fois (installation et mise à jour, maillage, interface, charge, Prowlarr, Debian et Ubuntu), et par un [test visuel](https://github.com/Veldra-opensource/veldra-mesh/issues/204) de chaque page.
 - Nouvelle page **Réglages › Serveur** en onglets, plusieurs serveurs (Linux, Docker, NAS), page web du serveur et mises à jour indépendantes.

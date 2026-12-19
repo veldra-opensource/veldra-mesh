@@ -7,6 +7,8 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+## v0.3.18 · 2026-12-19
+
 ### Nouveautés · New
 - 🇫🇷 Page web du serveur : on peut maintenant écrire dans le forum et modérer comme dans l'application (sujets, réponses, « Utile », signalements, « Acceptable », contestation, outils de l'auteur, « Aider à modérer », blocage public, liste de modération), signés par le serveur avec votre compte (#247).
 - 🇬🇧 Server web page: you can now write in the forum and moderate as in the app (topics, replies, "Useful", reports, "Acceptable", appeals, author tools, "Help moderate", public block, moderation list), signed by the server with your account (#247).
@@ -28,7 +30,6 @@ On release, that block becomes the version heading.
 - 🇬🇧 Newcomer mode: a brand-new account starts with 7 careful days (listings sorted by Trust, "Doubtful" sharers and X content hidden, every download holding a program paused once), with a welcome window, a 5-step tour and a banner to replay the tour or leave the mode. Adjustable in Settings › Display. New "Trust" catalogue sort (#239).
 - 🇫🇷 Demandes : un « Je l'ai » donné par erreur (mauvais film) s'annule avec le bouton « Annuler « Je l'ai » » de la demande ; le partage n'est plus relié à l'œuvre. La fenêtre « Je l'ai » rappelle que le film doit d'abord être dans « Mes partages » (#226).
 - 🇬🇧 Requests: an "I have it" given by mistake (wrong film) is undone with the request's "Cancel I have it" button; the share is no longer linked to the work. The "I have it" window reminds that the film must first be in "My shares" (#226).
-
 - 🇫🇷 Fiches vides : une fiche sans description, sans image et sans infos passe après les fiches complètes. Un partageur qui n'est pas Fiable et envoie surtout des fiches vides reçoit un avertissement « Fiches vides ». Sur une fiche vide, chacun peut répondre « Oui, c'est vrai » ou « Non, c'est faux » : les « oui » baissent sa confiance, et si les « non » l'emportent, l'avertissement disparaît. Le profil du partageur montre toutes ses fiches et les avis reçus, et un clic ouvre la fiche concernée (#29).
 - 🇬🇧 Bare listings: a listing with no description, picture or details comes after the complete ones. A sharer who is not Reliable and mostly sends bare listings gets a "Bare listings" warning. On a bare listing, everyone can answer "Yes, it is" or "No, it is not": "yes" lowers their trust, and if "no" wins, the warning goes away. The sharer's profile shows all their listings and the reviews they received, and a click opens that listing (#29).
 - 🇫🇷 Serveur autonome : un serveur Docker, NAS ou Linux s'installe et se règle entièrement depuis sa page web, sans l'appli. Premier démarrage en 4 étapes (compte créé sur la page, sauvegarde `.veldra` restaurée ou appli reliée par un code à 6 chiffres ; dossiers ; ressources et veille ; accès et mises à jour), puis Réglages › Ce serveur (mêmes onglets que Réglages › Serveur de l'appli, compte, « Relier une appli », alertes dans la cloche et vers ntfy, Gotify, Discord ou Telegram). Chat, messages, avis, suivi des séries, clés d'API et choix des dossiers du serveur marchent aussi sur la page ; le mot de passe n'y circule jamais en clair.
@@ -43,10 +44,6 @@ On release, that block becomes the version heading.
 - 🇬🇧 Settings › About, in the app and on the web page: versions, channel, build date, commit, system, "Check for an update", project links (source code, release notes, pre-filled "Report a problem", roadmap, star, backup copy) and an "Info for a report" block to copy, with no personal data.
 - 🇫🇷 Fiche : bouton « Proposer la suppression » tout en bas, avec une raison (faux, virus ou piège, spam, contenu choquant). Une seule voix ne change rien : dès que 3 personnes sont d'accord (le partageur ne compte pas, les comptes tout neufs comptent peu), la fiche est masquée pour tout le monde : catalogue, accueil, alertes et Torznab. Elle n'est pas effacée : son nom exact de torrent ou son empreinte la retrouvent. Chaque vote est signé, circule entre les Veldra comme un avis et peut être retiré (#229).
 - 🇬🇧 Listing: "Propose removal" button at the very bottom, with a reason (fake, virus or trap, spam, shocking content). A single voice changes nothing: once 3 people agree (the sharer does not count, brand-new accounts weigh little), the listing is masked for everyone: catalogue, home page, alerts and Torznab. It is not deleted: its exact torrent name or fingerprint still finds it. Each vote is signed, travels between Veldras like a review and can be withdrawn (#229).
-
-- 🇫🇷 Fiches vides : une fiche sans description, sans image et sans infos passe après les fiches complètes. Un partageur qui n'est pas Fiable et envoie surtout des fiches vides reçoit un avertissement « Fiches vides ». Sur une fiche vide, chacun peut répondre « Oui, c'est vrai » ou « Non, c'est faux » : les « oui » baissent sa confiance, et si les « non » l'emportent, l'avertissement disparaît. Le profil du partageur montre toutes ses fiches et les avis reçus, et un clic ouvre la fiche concernée (#29).
-- 🇬🇧 Bare listings: a listing with no description, picture or details comes after the complete ones. A sharer who is not Reliable and mostly sends bare listings gets a "Bare listings" warning. On a bare listing, everyone can answer "Yes, it is" or "No, it is not": "yes" lowers their trust, and if "no" wins, the warning goes away. The sharer's profile shows all their listings and the reviews they received, and a click opens that listing (#29).
-
 
 ### Corrections · Fixes
 - 🇫🇷 Tests (CI) : les tests Linux tournent sur leur propre machine et n'attendent plus la machine de test Windows (#249).
@@ -73,19 +70,12 @@ On release, that block becomes the version heading.
 - 🇬🇧 Anti-spam (continued): brand-new keys weigh less and give way first (reviews: at most 50 of the 300 places for them, complements, requests); one address no longer brings more than 100 new sharing keys a day (except on a fresh install) nor more than 4 services in "Present on the network"; reviews, added summaries and requests carrying a link, a phone number or a Telegram account are refused; the title and poster of a request are those of most requesters (#233).
 - 🇫🇷 Anti-spam (revue) : un même bloc d'adresses ne remplit plus « Présents sur le réseau » (512 personnes au plus, et un nouveau venu d'ailleurs passe toujours) ; la recherche chez les pairs compte aussi les nouvelles clés par origine ; les pairs Iroh sont comptés chacun à part et non plus ensemble ; une installation neuve ne reste sans limite que pendant sa première heure (#240).
 - 🇬🇧 Anti-spam (review): one address block no longer fills "Present on the network" (512 people at most, and a newcomer from elsewhere always gets in); searching peers also counts new keys per origin; Iroh peers are counted one by one instead of together; a fresh install stays unlimited only for its first hour (#240).
-
-### Corrections · Fixes
 - 🇫🇷 Fiche, bloc « Sécurité des fichiers » : la ligne Partageur affiche « Nouveau partageur, pas encore d'avis » (et les niveaux « Très fiable » et « Avis partagés ») au lieu d'un code brut, dans les 6 langues (#212).
 - 🇬🇧 Listing, "File safety" box: the Sharer line shows "New sharer, no reviews yet" (and the "Very reliable" and "Mixed reviews" levels) instead of a raw code, in all 6 languages (#212).
-
-### Corrections · Fixes
 - 🇫🇷 Catalogue : une fiche reçue d'un autre Veldra dont le titre se résume au nom du logiciel (« Veldra », « Veldra Mesh », « VELDRA 1080p »…) n'est plus affichée ni retransmise ; celles déjà reçues sont retirées une fois en arrière-plan. Les vrais titres qui contiennent le mot restent (#228).
 - 🇬🇧 Catalogue: a listing received from another Veldra whose title is only the software's name ("Veldra", "Veldra Mesh", "VELDRA 1080p"…) is no longer shown nor passed on; those already received are removed once in the background. Real titles containing the word stay (#228).
-
 - 🇫🇷 Catalogue : la croix du bandeau « Import des sources » propose aussi 48 h et « Pour toujours ». Réglages › Scan a un interrupteur pour le réafficher (#225).
 - 🇬🇧 Catalogue: the cross on the "Source import" banner also offers 48 h and "For good". Settings › Scan has a switch to show it again (#225).
-
-### Corrections · Fixes
 - 🇫🇷 Catalogue : un bandeau explique aux nouveaux utilisateurs, les premiers jours, que les œuvres d'Archive.org s'affichent d'abord et que les fiches des autres Veldra arrivent ensuite toutes seules (avec le nombre de Veldra joints). Dans Filtres › Provenance, tout est coché par défaut, et les cases « Autres Veldra », « Avec affiche » et « Avec résumé » affichent de nouveau leur nom (#227).
 - 🇬🇧 Catalogue: for the first days, a banner tells newcomers that Archive.org works show up first and that the other Veldra listings arrive on their own afterwards (with how many Veldra are reached). In Filters › Origin everything is ticked by default, and the "Other Veldras", "With poster" and "With summary" chips show their name again (#227).
 
