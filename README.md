@@ -241,6 +241,7 @@ Found a vulnerability? Please don't post it in an issue: use **[Report a vulnera
 
 Latest additions:
 
+- **v0.3.18**: a server run entirely from its [web page](docs/DOCKER.md), without the app; [removal and keep votes](https://github.com/Veldra-opensource/veldra-mesh/issues/229) with a [moderation log](https://github.com/Veldra-opensource/veldra-mesh/issues/238); [network health](https://github.com/Veldra-opensource/veldra-mesh/issues/237) on the Mesh page; a fuller [account backup](https://github.com/Veldra-opensource/veldra-mesh/issues/236) with a paper key; a careful [newcomer mode](https://github.com/Veldra-opensource/veldra-mesh/issues/239); stronger anti-spam; people reached through Iroh stay online.
 - A [forum moderated without moderators](https://github.com/Veldra-opensource/veldra-mesh/issues/230): reports weighted by Trust fold a post for everyone (never deleted), a small anti-spam cost per post, a personal filter and masking lists you choose to follow.
 - Every version now goes through a [test chain](tools/chain/README.md) on our test machine, one stage at a time (install and update, mesh, interface, load, Prowlarr, Debian and Ubuntu), and a [visual test](https://github.com/Veldra-opensource/veldra-mesh/issues/204) of every page.
 - New **Settings › Server** page with tabs, several servers (Linux, Docker, NAS), the server's web page and independent updates.
