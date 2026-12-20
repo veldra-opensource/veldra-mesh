@@ -144,6 +144,47 @@ pub fn open_magnet(magnet: String) -> CommandResult<()> {
     })
 }
 
+/// Pages of the project that Settings › About opens: the repository (code,
+/// release notes, issues, star), its roadmap and its backup copy.
+pub fn is_project_link(url: &str) -> bool {
+    const ALLOWED: [&str; 3] = [
+        "https://github.com/veldra-opensource/veldra-mesh",
+        "https://github.com/users/Veldra-opensource/projects/1",
+        "https://git.veldra.cc/veldra-opensource/veldra-mesh",
+    ];
+    url.len() < 8192
+        && url.bytes().all(|b| b.is_ascii_graphic())
+        && ALLOWED.iter().any(|a| {
+            url.strip_prefix(a)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?']))
+        })
+}
+
+/// Settings › About: opens one of the project's pages in the browser.
+#[tauri::command]
+pub fn open_project_link(url: String) -> CommandResult<()> {
+    if !is_project_link(&url) {
+        return Err("Lien inconnu.".into());
+    }
+    open_in_browser(&url)
+}
+
+/// Settings › About: this build of the application.
+#[tauri::command]
+pub fn about_info() -> serde_json::Value {
+    use veldra_core::release;
+    serde_json::json!({
+        "version": release::VERSION,
+        "server_version": release::SERVER_VERSION,
+        "build": release::current_build(),
+        "commit": release::COMMIT,
+        "platform": release::platform(),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "portable": veldra_core::paths::is_portable(),
+    })
+}
+
 pub fn open_in_browser(url: &str) -> CommandResult<()> {
     let mut command = if cfg!(windows) {
         // `start` reads `&` as a separator: rundll32 opens the address as is.
@@ -289,5 +330,20 @@ mod magnet_tests {
         assert!(!is_magnet("magnet:?dn=sans-empreinte"));
         assert!(!is_magnet("magnet:?xt=urn:btih:abc --option"));
         assert!(!is_magnet("magnet:?xt=urn:btih:abc\n"));
+    }
+}
+
+#[cfg(test)]
+mod project_link_tests {
+    use super::is_project_link;
+
+    #[test]
+    fn only_the_project_pages() {
+        assert!(is_project_link("https://github.com/veldra-opensource/veldra-mesh"));
+        assert!(is_project_link("https://github.com/veldra-opensource/veldra-mesh/issues/new?template=retour-utilisateur.yml&version=v0.3.15"));
+        assert!(is_project_link("https://git.veldra.cc/veldra-opensource/veldra-mesh"));
+        assert!(!is_project_link("https://github.com/veldra-opensource/veldra-mesh-evil"));
+        assert!(!is_project_link("https://example.com/?https://github.com/veldra-opensource/veldra-mesh"));
+        assert!(!is_project_link("https://github.com/veldra-opensource/veldra-mesh/a b"));
     }
 }

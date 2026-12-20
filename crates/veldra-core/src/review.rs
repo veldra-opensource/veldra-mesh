@@ -33,6 +33,12 @@ pub struct ReviewBody {
     pub author: String,
     pub author_name: String,
     pub written_at: u64,
+    /// Answer to "is this listing bare or useless?" (#29): `Some(true)` yes,
+    /// `Some(false)` no. Absent from the signed bytes when unset, so the
+    /// reviews written before keep their signature; older versions drop the
+    /// reviews that carry it (their signature no longer matches for them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bare: Option<bool>,
 }
 
 /// Review signed by its author.
@@ -114,9 +120,9 @@ impl ReviewBody {
         Ok(())
     }
 
-    /// A withdrawal rather than a review.
+    /// A withdrawal rather than a review: no rating and no bare vote.
     pub fn is_withdrawal(&self) -> bool {
-        self.rating == 0
+        self.rating == 0 && self.bare.is_none()
     }
 
     fn signed_bytes(&self) -> Vec<u8> {
@@ -165,6 +171,7 @@ mod tests {
             author: id.public_key_hex(),
             author_name: "alice".into(),
             written_at: 1,
+            bare: None,
         }
     }
 
@@ -191,6 +198,26 @@ mod tests {
         let other = Identity::generate();
         let stolen = body(&id, 5, "").sign(&other).unwrap();
         assert_eq!(stolen.verify(), Err(ReviewError::Signature));
+    }
+
+    #[test]
+    fn bare_vote_is_signed_and_old_reviews_keep_their_signature() {
+        let id = Identity::generate();
+        // A vote alone, without stars, is not a withdrawal.
+        let mut vote = body(&id, 0, "");
+        vote.bare = Some(true);
+        let vote = vote.sign(&id).unwrap();
+        assert_eq!(vote.verify(), Ok(()));
+        assert!(!vote.body.is_withdrawal());
+        let mut flipped = vote.clone();
+        flipped.body.bare = Some(false);
+        assert_eq!(flipped.verify(), Err(ReviewError::Signature));
+        // Without a vote the signed bytes are those of the first version.
+        let old = body(&id, 4, "ok").sign(&id).unwrap();
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(!json.contains("bare"));
+        let back: Review = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.verify(), Ok(()));
     }
 
     #[test]

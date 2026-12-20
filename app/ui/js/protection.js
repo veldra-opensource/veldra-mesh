@@ -122,10 +122,13 @@ function ageLine(f) {
     return { tone: fresh ? 'warn' : 'ok', text: fresh ? `${text}. ${t('av.age.fresh')}` : text };
 }
 
+/** Reputation levels the service sends (catalogue/reputation.rs). */
+const RANKS = ['tres_fiable', 'fiable', 'neutre', 'nouveau', 'douteux', 'pieges'];
+
 function sharerLine(f, onSharer) {
     const rank = f.reputation?.rank ?? f.publisher_rank;
-    const label = rank ? t(`av.rank.${rank}`) : t('av.rank.none');
-    const tone = { fiable: 'ok', douteux: 'warn', pieges: 'bad' }[rank] ?? 'muted';
+    const label = RANKS.includes(rank) ? t(`av.rank.${rank}`) : t('av.rank.none');
+    const tone = { tres_fiable: 'ok', fiable: 'ok', douteux: 'warn', pieges: 'bad' }[rank] ?? 'muted';
     return {
         tone,
         node: el('span', {}, label, ' · ',

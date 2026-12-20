@@ -1,0 +1,67 @@
+# Docker / NAS server check on the Windows test machine (WSL Ubuntu 24.04,
+# tools/chain/docker.sh): the published image and an image built from the
+# commit under test with the real Dockerfile, on their own and together with
+# an app node on the chain's private network. By hand only (heavy: builds the
+# image). Same machine lock and own WSL folder (/home/ci/docker) as the
+# visual test.
+name: Docker server
+on:
+  workflow_dispatch:
+    inputs:
+      published:
+        description: "Published image to check"
+        default: "ghcr.io/veldra-opensource/veldra-mesh:latest"
+
+jobs:
+  docker:
+    name: Docker server
+    runs-on: windows
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 120 min (#248).
+    timeout-minutes: 420
+    steps:
+      - name: Wait for the machine (one heavy job at a time)
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
+        env:
+          JETON: ${{ forgejo.token }}
+        run: |
+          # The lock script of the commit under test, read through the API
+          # (this job has no Windows copy of the code).
+          $raw = "${{ forgejo.server_url }}/api/v1/repos/${{ forgejo.repository }}/raw/outils/circuit/machine-lock.ps1?ref=${{ forgejo.sha }}"
+          $lock = Join-Path $env:TEMP 'veldra-docker-machine-lock.ps1'
+          $script = (Invoke-WebRequest -UseBasicParsing -Headers @{ Authorization = "token $env:JETON" } $raw).Content.TrimStart([char]0xFEFF)
+          [IO.File]::WriteAllText($lock, $script, [Text.UTF8Encoding]::new($true))
+          & $lock take -Who '${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}' -MaxMinutes 150
+          exit $LASTEXITCODE
+      - name: Build in WSL, then check the server images
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
+        env:
+          JETON: ${{ forgejo.token }}
+          CHAIN_URL: ${{ forgejo.server_url }}/${{ forgejo.repository }}.git
+          CHAIN_REF: ${{ forgejo.ref }}
+          CHAIN_ROOT: /home/ci/docker
+          PUBLISHED: ${{ inputs.published }}
+          CHAIN_LIGHT: "1"
+        run: |
+          $env:WSLENV = 'JETON/u:CHAIN_URL/u:CHAIN_REF/u:CHAIN_ROOT/u:CHAIN_LIGHT/u:PUBLISHED/u'
+          # setup and fetch run the script of the commit under test, read
+          # through the API; the next steps run the fetched copy.
+          $raw = "${{ forgejo.server_url }}/api/v1/repos/${{ forgejo.repository }}/raw/tools/chain/wsl.sh?ref=${{ forgejo.sha }}"
+          $tmp = Join-Path $env:TEMP 'veldra-docker-wsl.sh'
+          $script = (Invoke-WebRequest -UseBasicParsing -Headers @{ Authorization = "token $env:JETON" } $raw).Content
+          [IO.File]::WriteAllText($tmp, ($script -replace "`r`n", "`n"))
+          $first = (wsl -d Ubuntu-24.04 -u root -- wslpath -a ($tmp -replace '\\', '/')).Trim()
+          foreach ($step in 'setup', 'fetch', 'build', 'docker') {
+              "=== $step"
+              $path = if ($step -in 'setup', 'fetch') { $first } else { '/home/ci/docker/code/tools/chain/wsl.sh' }
+              wsl -d Ubuntu-24.04 -u root -- bash $path $step 2>&1 | ForEach-Object { "$_" }
+              if ($LASTEXITCODE -ne 0) {
+                  exit $LASTEXITCODE
+              }
+          }
+      - name: Free the machine
+        if: ${{ always() }}
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
+        run: |
+          & (Join-Path $env:TEMP 'veldra-docker-machine-lock.ps1') give -Who '${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}'
+          exit 0

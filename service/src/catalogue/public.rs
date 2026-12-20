@@ -27,10 +27,13 @@ impl Catalogue {
                AND (?2 IS NULL OR f.category = ?2)
                AND NOT EXISTS (SELECT 1 FROM json_each(f.json, '$.tags') WHERE value = 'prive')
                AND f.id NOT IN (SELECT id FROM hidden_fiches)
+               AND f.id NOT IN (SELECT id FROM fiches_removed WHERE name_key != ?4 AND hash != ?4)
              ORDER BY f.published_at DESC LIMIT ?3",
         )?;
+        // Masked by removal votes: only for whoever typed its exact name.
+        let exact = veldra_core::catalogue_sql::exact_query(query);
         let rows = stmt.query_map(
-            params![fts, category.map(|c| c.as_str().to_owned()), limit],
+            params![fts, category.map(|c| c.as_str().to_owned()), limit, exact],
             |r| r.get::<_, String>(0),
         )?;
         Ok(rows

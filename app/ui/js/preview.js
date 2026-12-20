@@ -8,6 +8,7 @@ import { seedboxCommands, torznabCommands } from './preview-seedbox.js';
 import { serverCommands } from './preview-server.js';
 import { decorate, mediaCommands, mediaUrl } from './preview-media.js';
 import { homeCommands } from './preview-home.js';
+import { forumCommands } from './preview-forum.js';
 
 const params = new URLSearchParams(location.search);
 const profiles = [];
@@ -88,12 +89,14 @@ const NFO_DEMO = String.raw`  ███╗   ██╗ ██████╗ █
   Audio ........ AAC 2.0 · partition de 1922
   Sous-titres .. Intertitres FR, EN (SRT)`;
 const SHARE_MEDIA = { resolution: '1080p', codec: 'HEVC 10 bits', audio: 'AAC 2.0', langues: 'Muet', sous_titres: 'FR, EN', 'nfo.1': NFO_DEMO };
+const bareVotes = { yes: 3, no: 1, mine: null };
 function listingExtra(f) {
     const now = Math.floor(Date.now() / 1000);
     const key = f.id.slice(0, 2);
     const ws = '&ws=https%3A%2F%2Farchive.org%2Fdownload%2Fexemple%2F&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce';
     const extra = {
         a1: { variant: '1080p · VOSTFR', genres: GENRES.a1, nfo: NFO_DEMO, health: { peers: 0, checked_at: now - 7200, alive_at: now - 4 * 86400 }, origin: 'pair', publisher_name: 'Lecteur_77', publisher_fingerprint: 'E41B', publisher: 'c'.repeat(64), reputation: { rank: 'fiable', score: 1.12, reviewers: 12 } },
+        e1: { publisher_bare: { listings: 12, bare: 9, yes: 3, no: 1, warn: true }, reputation: { rank: 'nouveau', score: 0, reviewers: 0 } },
         c1: { origin: 'pair', reputation: { rank: 'douteux', score: -0.62, reviewers: 5 } },
         c2: { origin: 'pair', reputation: { rank: 'pieges', score: -1.4, reviewers: 9 } },
         a5: { variant: '720p · VOSTFR · WEB', genres: GENRES.a5, health: { peers: 37, checked_at: now - 900, alive_at: now - 900 }, magnet: `magnet:?xt=urn:btih:${'a5'.repeat(20)}&dn=Pioneer.One.S01${ws}` },
@@ -126,6 +129,9 @@ LISTINGS.push(
     { ...fiche('d1', 'film', 'Night of the Living Dead', 1968, 'George A. Romero', 1.9 * GB, { realisation: 'George A. Romero', duree: '96 min' }, 'Des survivants se barricadent dans une ferme.'), origin: 'pair', publisher_name: 'Cinephile_42', publisher_fingerprint: '9A2C', magnet: `magnet:?xt=urn:btih:${'d1'.repeat(20)}&dn=Night.of.the.Living.Dead.1968` },
     // Same case, but another Veldra announced a number of sources.
     { ...fiche('d2', 'film', 'Carnival of Souls', 1962, 'Herk Harvey', 1.1 * GB, { realisation: 'Herk Harvey', duree: '78 min' }, 'Après un accident, une organiste est hantée par une silhouette.'), origin: 'pair', publisher_name: 'Cinephile_42', publisher_fingerprint: '9A2C', magnet: `magnet:?xt=urn:btih:${'d2'.repeat(20)}&dn=Carnival.of.Souls.1962`, health: { peers: 4000, checked_at: Math.floor(Date.now() / 1000) - 300, alive_at: Math.floor(Date.now() / 1000) - 300, by_peer: true } },
+    // Bare listing (#29): no description, no picture, no details, from a
+    // sharer who mostly sends such listings: warning and vote.
+    { ...fiche('e1', 'logiciel', 'Bitter.component', null, '', 1.2 * MB, {}, ''), origin: 'pair', publisher_name: 'kouphrou', publisher_fingerprint: '6356', publisher: 'e'.repeat(64), licence: '', bare: true, publisher_bare_warn: true },
     { ...fiche('c2', 'logiciel', 'Suite Pro 2026 activée', 2026, 'Version complète', 3 * GB, {}, 'Lancez setup.exe.'), publisher_name: 'Free_Soft', publisher_fingerprint: 'F7EE', publisher_rank: 'pieges' },
 );
 // Trust of the sharers (#29): every level, "Nouveau" by default.
@@ -150,6 +156,16 @@ function previewReviews() {
     all.forEach((r) => { stars[r.rating - 1] += 1; });
     const average = all.reduce((sum, r) => sum + r.rating, 0) / all.length;
     return { target: 'ab'.repeat(20), can_review: true, rating: { average, count: all.length }, stars, mine: myReview, items };
+}
+const myRemovals = new Map();
+function previewRemoval(id) {
+    const f = LISTINGS.find((x) => x.id === id);
+    const reasons = /FILM COMPLET/.test(f?.title ?? '') ? { fake: 2 } : {};
+    const mine = myRemovals.get(id) ?? null;
+    if (mine && mine !== 'keep') reasons[mine] = (reasons[mine] ?? 0) + 1;
+    const keepers = mine === 'keep' ? 1 : 0;
+    const voters = Object.values(reasons).reduce((a, b) => a + b, 0);
+    return { target: 'ab'.repeat(20), can_vote: f?.origin !== 'moi', mine, voters, reasons, keepers, needed: 3, removed: voters - keepers >= 3 };
 }
 const chNow = () => Math.floor(Date.now() / 1000);
 let libraryConfig = { enabled: true, model: 'plex', root: '', templates: {}, server: { enabled: false, kind: 'jellyfin', url: '', token: '' } };
@@ -274,6 +290,8 @@ function previewStep(id) {
     };
 }
 
+const previewAuto = { enabled: true, every_days: 7, folder: '/media/usb/Veldra', keep: 4, last_at: Math.floor(Date.now() / 1000) - 2 * 86400, last_bytes: 47_890, last_error: null, last_try: null, has_password: true };
+
 const commands = {
     catalogue_step: ({ id }) => previewStep(id),
     ...shopCommands,
@@ -281,6 +299,7 @@ const commands = {
     ...torznabCommands,
     ...serverCommands,
     ...homeCommands,
+    ...forumCommands,
     auth_state: () => ({ session, profiles: profiles.map(({ pseudo, fingerprint: f }) => ({ pseudo, fingerprint: f })) }),
     check_pseudo: ({ pseudo }) => {
         if (pseudo.length < 3 || pseudo.length > 24) throw 'Le pseudo doit contenir entre 3 et 24 caractères.';
@@ -340,6 +359,33 @@ const commands = {
         return { pseudo: parts.account ? 'Alice' : null, settings: parts.settings, secrets: parts.secrets ? 2 : 0, display: {} };
     },
 
+    // Account backup (#236): lists, automatic backup, paper key.
+    backup_lists_counts: () => ({ blocked: 3, masked: 2, channels: 4, series: 6, alerts: 2, forum_words: 5, forum_lists: 1 }),
+    backup_auto: () => ({ ...previewAuto, next_at: previewAuto.enabled ? (previewAuto.last_at ?? Math.floor(Date.now() / 1000)) + previewAuto.every_days * 86400 : null }),
+    backup_auto_save: ({ change }) => {
+        if (change.enabled && !change.folder) throw 'Choisissez un dossier pour les sauvegardes.';
+        if (change.enabled && !change.password && !previewAuto.has_password) throw 'Choisissez un mot de passe pour les sauvegardes.';
+        if (change.enabled && (!previewAuto.enabled || change.folder !== previewAuto.folder || change.password) && !change.account_password) throw 'Entrez le mot de passe de votre compte pour confirmer.';
+        Object.assign(previewAuto, { enabled: change.enabled, every_days: change.every_days, folder: change.folder, keep: change.keep, has_password: previewAuto.has_password || Boolean(change.password) });
+        return commands.backup_auto();
+    },
+    backup_auto_pick: () => '/media/usb/Veldra',
+    backup_auto_now: () => {
+        Object.assign(previewAuto, { last_at: Math.floor(Date.now() / 1000), last_bytes: 48_213, last_error: null });
+        return commands.backup_auto();
+    },
+    paper_key: ({ password }) => {
+        const p = profiles.find((x) => x.pseudo === session.pseudo);
+        if (p.password !== password) throw 'Mot de passe actuel incorrect.';
+        return 'legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title'.split(' ');
+    },
+    paper_key_restore: ({ words, pseudo, password }) => {
+        if (words.trim().split(/\s+/).length !== 24) throw 'Il faut exactement 24 mots.';
+        profiles.push({ pseudo, password, fingerprint: 'AB12-CD34' });
+        session = { pseudo, fingerprint: 'AB12-CD34' };
+        return session;
+    },
+
     // Preview: three Veldra answer, nothing new to add.
     // `?recherche=lente`: this PC takes 0.9 s, the other Veldra 6 s.
     catalogue_remote_search: () => new Promise((done) => setTimeout(() => done({ asked: 3, answered: 3, added: 0 }), slowSearch ? 6000 : 600)),
@@ -355,7 +401,9 @@ const commands = {
             words.every((w) => `${f.title} ${f.subtitle} ${f.description}`.toLowerCase().includes(w))
             && (!q.year_min || f.year >= q.year_min) && (!q.year_max || f.year <= q.year_max));
         const counts = Object.entries(base.reduce((acc, f) => ({ ...acc, [f.category]: (acc[f.category] ?? 0) + 1 }), {}));
-        const inCat = base.filter((f) => (!q.category || f.category === q.category) && (!q.ids || q.ids.includes(f.id)));
+        // "See all the torrents of this series": the series of the preview share one work.
+        const ofWork = (f) => !q.work || (q.work === 'tv:39350' && f.category === 'serie');
+        const inCat = base.filter((f) => (!q.category || f.category === q.category) && (!q.ids || q.ids.includes(f.id)) && ofWork(f));
         const genreOf = (f) => GENRES[f.id.slice(0, 2)] ?? [];
         const genres = q.category ? Object.entries(inCat.flatMap(genreOf).reduce((acc, g) => ({ ...acc, [g]: (acc[g] ?? 0) + 1 }), {})) : [];
         const items = inCat.filter((f) => !q.genre || genreOf(f).includes(q.genre))
@@ -363,12 +411,12 @@ const commands = {
         const sorters = { titre: (a, b) => a.title.localeCompare(b.title), annee: (a, b) => b.year - a.year, taille: (a, b) => b.size_bytes - a.size_bytes };
         if (sorters[q.sort]) items.sort(sorters[q.sort]);
         // Dubious sharers: after all the others, like the service.
-        const low = (f) => Number(['douteux', 'pieges'].includes(f.publisher_rank));
+        const low = (f) => Number(['douteux', 'pieges'].includes(f.publisher_rank) || Boolean(f.bare));
         items.sort((a, b) => low(a) - low(b));
         const eps = [{ season: 3, episode: null, complete: true }, { season: 1, episode: 5, complete: false }, { season: null, episode: null, complete: true }];
         const variants = ['1080p · MULTI · BluRay · x265', '720p · VOSTFR · WEB', '4K · VFF · WEB · HDR', null];
         const ratings = [{ average: 4.4, count: 12 }, null, { average: 3, count: 2 }];
-        const withEp = (f, i) => ({ ...(f.category === 'serie' ? { ...f, episode: eps[i % eps.length] } : f), variant: variants[i % variants.length], genres: genreOf(f), rating: ratings[i % ratings.length] ?? undefined, copies: f.category === 'film' && i % 4 === 0 ? 3 : undefined });
+        const withEp = (f, i) => ({ ...(f.category === 'serie' ? { ...f, episode: eps[i % eps.length] } : f), variant: variants[i % variants.length], genres: genreOf(f), rating: ratings[i % ratings.length] ?? undefined, copies: f.category === 'film' && i % 4 === 0 ? 3 : undefined, ...(f.bare ? { variant: undefined, rating: undefined } : {}) });
         return { total: items.length, counts, genres, items: items.slice(q.offset, q.offset + q.limit).map(withEp), suggestion: items.length === 0 && words.length ? LISTINGS[0].title : undefined };
     },
     catalogue_copies: ({ id }) => {
@@ -394,9 +442,55 @@ const commands = {
         myReview = { author: 'a'.repeat(64), author_name: pseudo || 'Anonyme', author_fingerprint: '4F2A', rating, text, written_at: Math.floor(Date.now() / 1000), mine: true };
         return previewReviews();
     },
+    listing_bare_votes: () => ({ ...bareVotes }),
+    listing_bare_vote: ({ value }) => {
+        if (bareVotes.mine === true) bareVotes.yes--;
+        if (bareVotes.mine === false) bareVotes.no--;
+        if (value === true) bareVotes.yes++;
+        if (value === false) bareVotes.no++;
+        bareVotes.mine = value;
+        return { ...bareVotes };
+    },
     listing_review_withdraw: () => {
         myReview = null;
         return previewReviews();
+    },
+    // Removal votes: the trap listing already has two.
+    listing_removal: ({ id }) => previewRemoval(id),
+    // Moderation log (#238): a few lines of each kind.
+    moderation_log: ({ days }) => {
+        const now = Math.floor(Date.now() / 1000);
+        const [a, b] = [LISTINGS[0], LISTINGS[1] ?? LISTINGS[0]];
+        return {
+            days,
+            catalogue_total: 24_950,
+            listings: [
+                { at: now - 2 * 3600, id: a.id, title: 'Avatar : De feu et de cendres (2025) 2160p', event: 'masked', voters: 5, keepers: 0, weight: 4, trusted: 3, reason: 'fake', publisher_name: 'cinefan_2025', publisher_rank: 'nouveau', removed: true },
+                { at: now - 26 * 3600, id: b.id, title: 'Photoshop 2026 Portable FR', event: 'masked', voters: 7, keepers: 0, weight: 5.5, trusted: 4, reason: 'malware', publisher_name: 'soft_free', publisher_rank: 'pieges', removed: true },
+                { at: now - 2 * 86400, id: a.id, title: 'Nosferatu (1922) Restauré 1080p', event: 'restored', voters: 3, keepers: 3, weight: 2.5, trusted: 2, reason: 'fake', publisher_name: 'alice', publisher_rank: 'fiable', removed: false },
+            ],
+            forum: {
+                folded: [{ at: now - 30 * 3600, id: 'f1', topic: 'f1', title: '-70 % sur le meilleur VPN, lien en bio', category: 'talk', pseudo: 'promo_vpn_77', level: 'douteux', people: 4, weight: 4.25, reason: 'spam' }],
+                lowered: [{ at: now - 31 * 3600, pseudo: 'promo_vpn_77', level: 'douteux', posts: 9, penalty: { notches: 2, junk: false, burst: true, masked_topics: true, blocked: false } }],
+            },
+        };
+    },
+    moderation_voices: () => ({
+        voices: [
+            { name: 'Margaux', key: 'a1b2c3d4', rank: 'tres_fiable', reason: 'fake', weight: 1, mine: false },
+            { name: null, key: '9f8e7d6c', rank: 'fiable', reason: 'fake', weight: 1, mine: false },
+            { name: 'lucie', key: '11223344', rank: 'fiable', reason: 'fake', weight: 1, mine: true },
+            { name: 'kaz', key: '55667788', rank: 'neutre', reason: 'spam', weight: 0.5, mine: false },
+            { name: null, key: 'deadbeef', rank: 'nouveau', reason: 'keep', weight: 0.25, mine: false },
+        ],
+    }),
+    listing_removal_vote: ({ id, reason }) => {
+        myRemovals.set(id, reason);
+        return previewRemoval(id);
+    },
+    listing_removal_withdraw: ({ id }) => {
+        myRemovals.delete(id);
+        return previewRemoval(id);
     },
     catalogue_listing_recheck: async ({ id }) => {
         await new Promise((resolve) => { setTimeout(resolve, 1500); });
@@ -405,8 +499,10 @@ const commands = {
         return { health: { peers: 0, checked_at: Math.floor(Date.now() / 1000), alive_at: 0 }, hidden: true };
     },
     catalogue_torrent: ({ hash }) => {
-        if (hash !== torrents[0]?.id) throw 'Aucune fiche pour ce téléchargement.';
-        return { id: LISTINGS[0].id };
+        if (hash === torrents[0]?.id) return { id: LISTINGS[0].id };
+        const found = LISTINGS.find((l) => l.magnet?.toLowerCase().includes(`btih:${hash}`));
+        if (!found) throw 'Aucune fiche pour ce téléchargement.';
+        return { id: found.id };
     },
     catalogue_image: () => ({ image_hex: null }),
     trailer_open: () => null,
@@ -421,6 +517,7 @@ const commands = {
     catalogue_mask: () => ({ removed: 3 }),
     catalogue_unmask: () => ({ found: true }),
     // Trust of a sharer (#29): Lecteur_77 ('c…') well rated, the others new.
+    publisher_listings: () => ['Nova.pack', 'x_files_2'].map((title, i) => ({ id: `f${i}`.padEnd(32, '0'), title, category: 'logiciel', published_at: 1765000000, average: 0, count: 0, bare: true })),
     publishers_reputation: ({ keys }) => Object.fromEntries(keys.map((k) => [k, k === 'c'.repeat(64)
         ? { rank: 'fiable', score: 1.12, reviewers: 12 } : { rank: 'nouveau', score: 0, reviewers: 0 }])),
     publisher_profile: ({ publisher }) => (publisher === 'c'.repeat(64) ? {
@@ -442,6 +539,22 @@ const commands = {
             { id: 'a4'.padEnd(32, '0'), title: 'Sintel', variant: '720p', average: 2.3, count: 3 },
             { id: 'a6'.padEnd(32, '0'), title: 'Ghosts I–IV', average: 3, count: 2 },
         ],
+        recent: LISTINGS.filter((f) => f.id.startsWith('a')).slice(0, 8).map((f, i) => ({ id: f.id, title: f.title, category: f.category, published_at: f.published_at - i * 86400 * 3, average: [4.9, 4.7, 4.4, 2.3, 0, 3, 4.1, 0][i], count: [9, 6, 5, 3, 0, 2, 4, 0][i], bare: false })),
+        received: [
+            { listing: 'a1'.padEnd(32, '0'), title: 'Nosferatu', author_name: 'Margaux', rating: 5, text: 'Superbe restauration, les intertitres FR sont parfaits.', written_at: 1765400000 },
+            { listing: 'a4'.padEnd(32, '0'), title: 'Sintel', author_name: 'Tom_42', rating: 2, text: 'Son décalé d’une seconde à partir de la moitié.', written_at: 1765300000 },
+            { listing: 'a2'.padEnd(32, '0'), title: 'Le Voyage dans la Lune', author_name: 'CinéPhil', rating: 5, text: '', written_at: 1765200000 },
+            { listing: 'a3'.padEnd(32, '0'), title: 'Big Buck Bunny', author_name: 'Lina', rating: 4, text: 'Bonne qualité, rien à redire.', written_at: 1765100000 },
+        ],
+        me: false,
+    } : publisher === 'e'.repeat(64) ? {
+        publisher, name: 'kouphrou', fingerprint: '6356', since: 1765411200, listings: 12, rated_listings: 1, reviews: 1, average: 2,
+        reputation: { rank: 'nouveau', score: -0.1, reviewers: 1 },
+        breakdown: [{ kind: 'new', voices: 1, average: 2, share: 1, capped: false }],
+        best: [], worst: [{ id: 'e1'.padEnd(32, '0'), title: 'Bitter.component', average: 2, count: 1 }],
+        bare: { listings: 12, bare: 9, warn: true },
+        recent: ['Bitter.component', 'Sweet.module', 'core_v2.bin', 'pack_final', 'Raven.Setup', 'update.dat', 'Lumen.component', 'files_013', 'Orbit 2026', 'misc.rar'].map((title, i) => ({ id: (i ? `e${i + 1}` : 'e1').padEnd(32, '0'), title, category: 'logiciel', published_at: 1765411200 + i * 3600, average: i ? 0 : 2, count: i ? 0 : 1, bare: ![3, 8].includes(i) })),
+        received: [{ listing: 'e1'.padEnd(32, '0'), title: 'Bitter.component', author_name: 'Margaux', rating: 2, text: 'Aucune info, impossible de savoir ce que c’est.', written_at: 1765500000 }],
         me: false,
     } : { publisher, name: '', fingerprint: publisher.slice(0, 4).toUpperCase(), since: 0, listings: 2, rated_listings: 0, reviews: 0, reputation: { rank: 'nouveau', score: 0, reviewers: 0 }, breakdown: [], best: [], worst: [], me: false }),
     // Followed channels: two sharers already followed.
@@ -690,6 +803,8 @@ const commands = {
         };
     },
     update_status: () => ({ ...maj, app_build: 1764868800 }),
+    about_info: () => ({ version: '0.1.0', server_version: '', build: 1764868800, commit: 'abc1234', platform: 'windows-x86_64', os: 'windows', arch: 'x86_64', portable: false }),
+    open_project_link: ({ url }) => { window.open(url, '_blank', 'noopener'); },
     update_check: () => updateCheck(),
     update_set_source: ({ source }) => Object.assign(maj, {
         source,
@@ -712,6 +827,28 @@ const commands = {
 
     messaging_heartbeat: () => ({ room: chatRoomOf(), me: ME }),
     mesh_relays: () => ({ relais: ['3fa94c0b1d2e7a65', 'c41e07b9a2d35f18'] }),
+    // Network health (#237): figures of the day and 30 days of history.
+    mesh_health: () => {
+        const now = Math.floor(Date.now() / 1000);
+        const today = Math.floor(now / 86400);
+        const history = Array.from({ length: 30 }, (_, i) => {
+            const wave = Math.sin(i / 3) * 40;
+            return { day: today - 29 + i, online: Math.round(880 + i * 14 + wave), relays: 33 + (i % 5), trusted: 350 + i * 2, listings: 24_000 + i * 30, alive: Math.round((24_000 + i * 30) * (0.7 + i / 750)) };
+        });
+        return {
+            every: 900,
+            history,
+            now: {
+                at: now - 95, online: 1284, relays: 37, listings: 24_950, alive: 18_377, trusted_sharers: 412,
+                new_day: 312, new_day_archive: 28, masked_by_vote: 12, mine: 14, mine_alone: 3,
+                categories: [
+                    { category: 'film', total: 11_470, alive: 9410 }, { category: 'serie', total: 4050, alive: 3120 },
+                    { category: 'logiciel', total: 1695, alive: 1204 }, { category: 'musique', total: 3610, alive: 2310 },
+                    { category: 'livre', total: 2845, alive: 1650 }, { category: 'jeu', total: 1394, alive: 683 },
+                ],
+            },
+        };
+    },
     messaging_people: () => PEOPLE.map((p) => ({ ...p, room: chatRoomOf(), local: false })),
     chat_messages: () => ({ room: chatRoomOf(), messages: chat }),
     chat_send: ({ text, replyTo, attachment }) => {
@@ -730,6 +867,9 @@ const commands = {
     chat_hidden: () => chatHidden,
     chat_hide: ({ user, pseudo }) => { chatHidden = [...chatHidden.filter((h) => h.user !== user), { user, pseudo, at: nowSecs() }]; return chatHidden; },
     chat_unhide: ({ user }) => { chatHidden = chatHidden.filter((h) => h.user !== user); return chatHidden; },
+    chat_mutes: () => chatMuted.filter((m) => !m.until || m.until > nowSecs()),
+    chat_mute: ({ user, pseudo, until, chat, direct, forum }) => { chatMuted = [{ user, pseudo, until, chat, direct, forum, at: nowSecs() }, ...chatMuted.filter((m) => m.user !== user)]; return chatMuted; },
+    chat_unmute: ({ user }) => { chatMuted = chatMuted.filter((m) => m.user !== user); return chatMuted; },
     // Like the app: messages from a blocked person, received after the block, are refused.
     direct_messages: ({ after }) => {
         const refused = (m) => chatHidden.some((h) => h.user === m.from && m.sent_at >= h.at);
@@ -789,6 +929,7 @@ const nowSecs = () => Math.floor(Date.now() / 1000);
 const randomId = () => Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
 const message = (from, pseudo, text, replyTo, ago = 0) => ({ id: randomId(), from, pseudo, text, sent_at: nowSecs() - ago, reply_to: replyTo ?? null });
 let chatHidden = [];
+let chatMuted = [];
 const listingChatMessages = [
     message(PEOPLE[0].user, PEOPLE[0].pseudo, 'Quelqu\'un a des sous-titres FR synchronisés pour cette version ?', null, 2 * 86400),
     message(PEOPLE[1].user, PEOPLE[1].pseudo, 'Oui, ceux de la VOSTFR WEB collent parfaitement, aucun décalage.', null, 86400),

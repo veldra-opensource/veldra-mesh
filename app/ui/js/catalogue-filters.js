@@ -8,7 +8,7 @@
 import { t } from './i18n.js';
 import { el, icon, prefs } from './ui.js';
 
-const SORTS = ['recent', 'ancien', 'titre', 'titre_desc', 'annee', 'annee_asc', 'taille', 'taille_asc'];
+const SORTS = ['recent', 'ancien', 'titre', 'titre_desc', 'annee', 'annee_asc', 'taille', 'taille_asc', 'confiance'];
 
 /** Chip groups: field name, options, multiple or single choice. */
 const CHIP_GROUPS = [
@@ -21,15 +21,29 @@ const CHIP_GROUPS = [
     { name: 'kind', options: ['', 'episode', 'saison'], single: true },
     { name: 'added_days', options: ['', '1', '7', '30', '365'], single: true },
     { name: 'owner', options: ['', 'moi', 'autres'], single: true },
-    { name: 'origins', options: ['archive', 'pair', 'perso'] },
+    // Ticked = shown. All ticked by default: a newcomer sees Archive.org and
+    // the listings of the other Veldra, without having to find this filter.
+    { name: 'origins', options: ['archive', 'pair', 'perso'], allOn: true },
     { name: 'licence', options: ['domaine', 'cc', 'libre'] },
-    { name: 'fiche', options: ['with_image', 'with_description'] },
+    { name: 'fiche', options: ['with_image', 'with_description'], label: 'listing' },
 ];
+
+/**
+ * Translation key of a chip. The values are sent to the service and never
+ * change; some of their labels were renamed with the code in English (#191).
+ */
+const LABEL_VALUES = { 'origins.pair': 'peer' };
+const chipLabel = ({ name, label }, value) =>
+    `flt.${label ?? name}.${LABEL_VALUES[`${name}.${value}`] ?? (value || 'all')}`;
+
+/** Groups where every option is ticked by default (see `origins`). */
+const ALL_ON = CHIP_GROUPS.filter((g) => g.allOn);
 
 /** Sort: one criterion per row, two directions to choose from. */
 const SORT_ROWS = [
     ['added', 'recent', 'ancien'], ['title', 'titre', 'titre_desc'],
     ['year', 'annee', 'annee_asc'], ['size', 'taille', 'taille_asc'],
+    ['trust', 'confiance'],
 ];
 
 /** Shortcuts that fill two fields at once (years, sizes in MB). */
@@ -91,18 +105,27 @@ export function buildFilterPanel(form) {
     const sortRows = section('sort', el('div', { class: 'fsort' }, SORT_ROWS.map(([key, first, second]) =>
         el('div', { class: 'fsort__row' },
             el('span', { class: 'fsort__label', text: t(`flt.sortBy.${key}`) }),
-            el('span', { class: 'fsort__dirs' }, [first, second].map((value) => el('label', { class: 'fsort__dir' },
+            el('span', { class: 'fsort__dirs' }, [first, second].filter(Boolean).map((value) => el('label', { class: 'fsort__dir' },
                 el('input', { class: 'fchip__input', type: 'radio', name: 'sort', value, checked: value === 'recent' }),
                 el('span', { text: t(`flt.dir.${value}`) }))))))));
 
-    const chips = ({ name, options, single }) => section(name, el('div', { class: 'fchips' }, options.map((value) =>
+    const chips = (group) => section(group.name, el('div', { class: 'fchips' }, group.options.map((value) =>
         el('label', { class: 'fchip' },
             el('input', {
-                class: 'fchip__input', type: single ? 'radio' : 'checkbox',
-                name: name === 'fiche' ? value : name, value: name === 'fiche' ? 'on' : value,
-                checked: single && value === '',
+                class: 'fchip__input', type: group.single ? 'radio' : 'checkbox',
+                name: group.name === 'fiche' ? value : group.name, value: group.name === 'fiche' ? 'on' : value,
+                // The attribute: "Reset" ticks them all again.
+                checked: group.allOn || (group.single && value === ''),
             }),
-            el('span', { text: t(`flt.${name}.${value || 'all'}`) })))));
+            el('span', { text: t(chipLabel(group, value)) })))));
+    // Nothing ticked would show nothing at all: the last ticked one stays.
+    form.addEventListener('change', (event) => {
+        const group = ALL_ON.find((g) => g.name === event.target.name);
+        if (group && !form.querySelector(`input[name="${group.name}"]:checked`)) {
+            event.target.checked = true;
+            form.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    });
 
     const text = (name) => el('input', { class: 'input', type: 'text', name, maxlength: 120, placeholder: t(`flt.${name}.hint`), 'aria-label': t(`flt.${name}`) });
 
@@ -155,6 +178,9 @@ export function readFilters(form) {
         with_image: data.has('with_image'),
         with_description: data.has('with_description'),
         ...Object.fromEntries(['quality', 'language', 'source', 'codec', 'audio', 'hdr', 'origins', 'licence'].map((n) => [n, many(n)])),
+        // Everything ticked = no filter (own listings included).
+        ...Object.fromEntries(ALL_ON.map(({ name, options }) =>
+            [name, options.every((o) => many(name).includes(o)) ? [] : many(name)])),
     };
 }
 
@@ -165,6 +191,8 @@ export function countActive(form) {
         if (key === 'sort') return n + (v !== 'recent' ? 1 : 0);
         // A range (years, size) counts as a single filter.
         if (key === 'year_max' || key === 'size_max_mb') return n + (v !== null && q[key.replace('max', 'min')] === null ? 1 : 0);
+        // Origins: some unticked = one filter.
+        if (ALL_ON.some((g) => g.name === key)) return n + (v.length ? 1 : 0);
         if (Array.isArray(v)) return n + v.length;
         return n + (v === null || v === '' || v === false ? 0 : 1);
     }, 0);

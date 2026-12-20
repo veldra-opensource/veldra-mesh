@@ -282,6 +282,15 @@ export const articles = [
             { h: "Other people's reviews" },
             { p: "Each listing can receive a signed rating and review. Sharers whose listings are badly rated go to the bottom of the catalogue, or are hidden if you ask. Everything is explained in the guide \"Reviews and sharer trust\"." },
 
+            { h: "Proposing to remove a listing" },
+            { p: "A fake or trapped listing, spam or shocking content? At the very bottom of the listing, **Propose removal**, then pick the reason. Your vote is signed and travels to the other Veldras, like a review." },
+            { list: [
+                "A single voice changes nothing: it takes **at least 3 people**. The listing's sharer does not count, and brand-new accounts weigh little (against fake accounts).",
+                "Once masked, the listing no longer shows in the catalogue, the home page, alerts or Torznab, for anyone.",
+                "It is not deleted: typing its **exact torrent name** or its **fingerprint** (or a magnet link) still finds it, marked \"Masked by the community\".",
+                "You can withdraw your proposal at any time, from the same button.",
+            ] },
+
             { h: "Torrents without sources are hidden" },
             { p: "Every 10 minutes, your PC checks on the network that catalogue torrents really have sources. A listing whose checks find **no source at all** is removed from the catalogue, even if another user saw it online shortly before: a false \"alive\" is no longer enough to show it again, it only triggers a new check. It comes back as soon as a source reappears. Archive.org listings and your own are never hidden." },
 
@@ -326,8 +335,9 @@ export const articles = [
                 "A **Trust** shield badge with a 5-step gauge gives the sharer's level: **Very reliable**, **Reliable**, **Fair**, **New**, **Doubtful** or **Traps reported**.",
                 "On **catalogue cards**, it only shows for **Doubtful** and **Traps reported**, to keep them uncluttered. It also shows in the **list view**, in the **chat** and in the **list of connected people**.",
                 "On the **listing**, the **Sharer** block shows their level, \"rated by N people\" and a link to their profile.",
-                "The sharer's **profile** explains where the level comes from: the share of each kind of review, their best and worst rated listings. The **\"How it is computed\"** window details the computation.",
+                "The sharer's **profile** explains where the level comes from: the share of each kind of review, their best and worst rated listings. It also lists **all their listings** and **the reviews they received**: a click opens that listing. The **\"How it is computed\"** window details the computation.",
                 "Reminder: nobody is rated directly, the level only comes from the reviews left on their listings.",
+                "A **bare listing** (no description, picture or details) comes after the complete ones. If a sharer who is not Reliable mostly sends bare listings, a **\"Bare listings\"** warning shows. On a bare listing you can answer **\"Yes, it is\"** or **\"No, it is not\"**: \"yes\" lowers their trust, and if \"no\" wins, the warning goes away.",
                 "Listings from badly rated sharers always go to the **bottom** of the catalogue. In **Settings › Catalogue**, you choose to hide those reported for traps, the doubtful ones too, or nothing.",
             ] },
             { go: "Open Settings › Catalogue", view: 'reglages', page: 's-catalogue' },

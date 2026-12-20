@@ -3,7 +3,7 @@
 # machine: one heavy job at a time on the whole machine.
 #   sh machine-lock.sh take "<who>" [max minutes]   ...   sh machine-lock.sh give "<who>"
 # The lock expires on its own: `take` writes "<who>|<start>" in `owner` and
-# the job's longest duration (its timeout-minutes + 10, 130 by default) in
+# the job's longest duration (its work, without the wait, + 10; 130 by default) in
 # `max`; another `take` takes over a lock held longer than that. A job
 # stopped by its timeout or cancelled may never run its final `give` step.
 # `owner` keeps the start time as its LAST field, for the older copies of
@@ -19,6 +19,13 @@ owner=$lock/owner
 max_file=$lock/max
 wait_max=${WAIT_MAX:-300}      # minutes
 stale=$(( ${STALE_HOURS:-6} * 60 ))  # minutes, for a lock without a duration
+
+# Only the Windows test machine (WSL included, /mnt/c) is shared: on a
+# runner of its own (the Linux runner of the Forgejo host), no lock (#249).
+if [ -z "${LOCK_DIR:-}" ] && [ ! -d /mnt/c/ci ]; then
+    echo "Not on the shared test machine: no lock needed."
+    exit 0
+fi
 
 if [ "$action" = give ]; then
     current=$(tr -d '\r' < "$owner" 2>/dev/null || true)

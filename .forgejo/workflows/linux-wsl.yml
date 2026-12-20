@@ -15,7 +15,9 @@ on:
 jobs:
   debian:
     runs-on: wsl-debian
-    timeout-minutes: 120
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 120 min (#248).
+    timeout-minutes: 420
     env:
       CARGO_TARGET_DIR: /home/ci/target-veldra
       CARGO_BUILD_JOBS: "2"
@@ -48,7 +50,9 @@ jobs:
     # After Debian: both distributions share the WSL memory.
     needs: debian
     runs-on: wsl-ubuntu
-    timeout-minutes: 120
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 120 min (#248).
+    timeout-minutes: 420
     env:
       CARGO_TARGET_DIR: /home/ci/target-veldra
       CARGO_BUILD_JOBS: "2"

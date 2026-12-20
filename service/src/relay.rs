@@ -254,10 +254,7 @@ pub fn import_keys(keys: veldra_core::server_key::ServerKeys) -> std::io::Result
             veldra_core::fsutil::write_private(&data.join(name), &raw)?;
         }
     }
-    eprintln!(
-        "server key: backup restored ({})",
-        keys.fingerprint
-    );
+    eprintln!("server key: backup restored ({})", keys.fingerprint);
     Ok(())
 }
 
@@ -329,9 +326,7 @@ pub fn command(name: &str) -> std::io::Result<()> {
         "relais-compte" => {
             let mut raw = Vec::new();
             std::io::stdin().take(64 * 1024).read_to_end(&mut raw)?;
-            let account = serde_json::from_slice(&raw)
-                .map_err(|e| std::io::Error::other(format!("compte illisible : {e}")))?;
-            crate::web_page::set_account(&account).map_err(std::io::Error::other)?;
+            crate::web_page::account_from_app(&raw).map_err(std::io::Error::other)?;
             println!("OK");
             Ok(())
         }
@@ -486,10 +481,7 @@ mod tests {
         assert_eq!(next.cache_limit_mb, 8192);
         assert!(!next.hide_adult);
         assert_eq!(next.network.listing_port, 50_000);
-        assert!(
-            next.sources.custom.is_empty(),
-            "no folder on a relay"
-        );
+        assert!(next.sources.custom.is_empty(), "no folder on a relay");
     }
 
     #[test]

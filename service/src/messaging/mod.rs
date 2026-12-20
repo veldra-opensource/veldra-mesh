@@ -21,9 +21,12 @@
 //! See `public` (routes between services), `relay` (sends and polls) and
 //! `local` (app API).
 
+#[cfg(test)]
+mod abuse_tests;
 mod directory;
 pub mod listings;
 pub mod local;
+pub mod mutes;
 pub mod public;
 pub mod quota;
 mod relay;
@@ -377,10 +380,16 @@ impl Messaging {
         };
         let json = serde_json::to_string(&letter).map_err(|_| "Message invalide.")?;
         if let Letter::Chat { message } = letter {
-            self.rooms
+            // Refused here (too many messages at once): the others would
+            // refuse it too.
+            let kept = self
+                .rooms
                 .lock()
                 .map_err(|_| "Erreur interne.")?
                 .add(*message, now);
+            if !kept {
+                return Err("Trop de messages d'un coup : attendez une minute.");
+            }
         }
         let store = self.store.lock().map_err(|_| "Erreur interne.")?;
         for node in nodes.iter().filter(|n| *n != &self.node_hex) {

@@ -80,13 +80,38 @@ The Windows test machine has 8 GB of memory. **One heavy job at a time**,
 day and night (build, tests, clippy, CodeQL, fuzzing, WSL). Every Forgejo job
 on the machine, Windows runner and WSL runners alike, takes the machine lock
 (`outils/circuit/machine-lock.ps1`, `machine-lock.sh` in WSL) and waits while
-another job holds it. By hand, take it too before a heavy command:
+another job holds it. Each such job's `timeout-minutes` is its own work plus
+the lock's longest wait (300 min), so waiting never eats the work's time
+(#248); the runners and the Forgejo instance allow jobs of up to 11 h.
+By hand, take it too before a heavy command:
 `outils\circuit\machine-lock.ps1 take -Who "by hand"`, then `give` with the
 same name.
 
 Every build and test runs on the test machine (Windows runner, or Debian and
-Ubuntu in WSL). The maintainer's Linux PC only hosts Forgejo and pushes: no
-runner, build or test there.
+Ubuntu in WSL), except the Linux jobs of `tests.yml`: they run on the Forgejo
+host's own runner (`linux302`), which takes no machine lock (#249). The
+maintainer's Linux PC pushes and builds Linux trials only: no runner there.
+
+The Linux runner (`linux302`) runs up to 10 jobs at once, with 3 build jobs
+each, one fixed target dir per purpose (`target-veldra`, `target-coverage`,
+`target-securite`, `target-fuzz`), and waits for free memory before building
+(`outils/circuit/attendre-memoire.sh`). It runs the Linux jobs of
+`tests.yml`, the Linux half of `securite.yml` (deny, audit, Linux clippy,
+hadolint, trivy: `outils/securite/controles.sh`) and `fuzzing.yml`. The
+"one heavy job at a time" rule is for the Windows test machine only.
+
+## Disk space: one build at a time
+
+**Before any new build, delete the previous build output**, on both
+machines. Keep only:
+- the installed trial and its fallback copies;
+- ONE target dir per purpose, reused: the CI runners' fixed dirs, and one for
+  Linux trials.
+
+Never keep a target dir per branch, worktree or trial. When a branch is
+merged, delete its worktree and the worktree's `target/`. On the Linux PC,
+build and install a trial with `sh outils/linux/build-trial.sh`: it removes
+old trial copies and the previous test build first (#248).
 
 ## Issues, labels and changelog
 
@@ -99,6 +124,10 @@ runner, build or test there.
 - **Every PR adds its line to `CHANGELOG.md`** under "Unreleased" (French then
   English, the changelog stays bilingual for users). On release, that block
   takes the version number.
+- **Release notes start with what changed** (French then English), before
+  the install instructions: the release workflows take it from the version's
+  `CHANGELOG.md` section (`outils/github/notes-version.mjs`), so each
+  changelog line says what was fixed or added, with its issue number.
 - **Release calendar** (docs/HOW-WE-WORK.md): on each release, move it to
   "Latest releases" and announce the next one (weekend dates, planned content).
 
@@ -115,3 +144,6 @@ runner, build or test there.
   approval.
 - Write a password, token, key, private IP address or machine name in the
   repository (it is public) or in a message.
+- Sign anything as Claude: no "Generated with Claude Code", claude.ai link,
+  "Requested by" line or `Co-Authored-By: Claude` trailer in commits, PRs,
+  issues, release notes or discussions.

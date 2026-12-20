@@ -90,6 +90,12 @@ impl ProfileStore {
         Ok(ExportedProfile(file))
     }
 
+    /// The account as it is stored (private key still encrypted by the
+    /// account password), for the automatic backup of a logged-in user.
+    pub fn export_stored(&self, public_key: &str) -> Result<ExportedProfile, ProfileError> {
+        Ok(ExportedProfile(self.find(public_key)?))
+    }
+
     /// Puts a backed-up account back on this PC. The same account (same key) is
     /// replaced; another account carrying the same username blocks it.
     pub fn import(&self, profile: &ExportedProfile) -> Result<ProfileSummary, ProfileError> {
@@ -154,6 +160,55 @@ impl ExportedProfile {
     pub fn pseudo(&self) -> &str {
         &self.0.pseudo
     }
+
+    /// Account for a backup made from a key held elsewhere than in a
+    /// profile file (the account of a server, see the server web page).
+    pub fn from_identity(
+        pseudo: &str,
+        identity: &Identity,
+        password: &str,
+        created_at: u64,
+        kdf: vault::KdfParams,
+    ) -> Result<Self, ProfileError> {
+        check_password(password)?;
+        let public_key = identity.public_key_hex();
+        let secret = Zeroizing::new(identity.secret_bytes());
+        let sealed = vault::seal(
+            &secret,
+            password,
+            &associated_data(pseudo, &public_key),
+            kdf,
+        )
+        .map_err(|_| ProfileError::Corrupted)?;
+        Ok(Self(ProfileFile {
+            version: FORMAT_VERSION,
+            pseudo: pseudo.to_owned(),
+            public_key,
+            created_at,
+            secret: sealed,
+        }))
+    }
+
+    /// Opens the key with the account password (restoring a backup
+    /// on a server, which keeps the key itself).
+    pub fn unlock(&self, password: &str) -> Result<Session, ProfileError> {
+        if self.0.version > FORMAT_VERSION || pseudo::validate(&self.0.pseudo).is_err() {
+            return Err(ProfileError::Corrupted);
+        }
+        let secret = unlock(&self.0, password)?;
+        let identity = Identity::from_secret(&secret);
+        if identity.public_key_hex() != self.0.public_key {
+            return Err(ProfileError::Corrupted);
+        }
+        Ok(Session {
+            pseudo: self.0.pseudo.clone(),
+            identity,
+        })
+    }
+
+    pub fn created_at(&self) -> u64 {
+        self.0.created_at
+    }
 }
 
 impl Session {
@@ -173,4 +228,30 @@ fn unlock(file: &ProfileFile, password: &str) -> Result<Zeroizing<[u8; 32]>, Pro
         VaultError::Decrypt => ProfileError::WrongPassword,
         _ => ProfileError::Corrupted,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_account_backup_round_trip() {
+        let identity = Identity::generate();
+        let fast = vault::KdfParams {
+            memory_kib: 64,
+            iterations: 1,
+            parallelism: 1,
+        };
+        let exported =
+            ExportedProfile::from_identity("Alice", &identity, "un mot de passe long", 5, fast)
+                .unwrap();
+        assert!(matches!(
+            exported.unlock("mauvais mot de passe"),
+            Err(ProfileError::WrongPassword)
+        ));
+        let session = exported.unlock("un mot de passe long").unwrap();
+        assert_eq!(session.pseudo, "Alice");
+        assert_eq!(session.identity.public_key_hex(), identity.public_key_hex());
+        assert!(ExportedProfile::from_identity("Alice", &identity, "court", 5, fast).is_err());
+    }
 }

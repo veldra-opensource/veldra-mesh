@@ -115,7 +115,9 @@ function createButton(provider, setStatus) {
     button.addEventListener('click', async () => {
         const texts = Object.fromEntries(HELPER_TEXTS.map((k) => [k, t(`keys.helper.${k}`)]));
         try {
-            await api.keyHelperOpen(provider, texts);
+            const reply = await api.keyHelperOpen(provider, texts);
+            // Server web page: the site opened in a new tab, the key is pasted here.
+            if (reply?.paste) setStatus(t('keys.pasteHere'), true);
         } catch (err) {
             setStatus(errorMessage(err), false);
         }

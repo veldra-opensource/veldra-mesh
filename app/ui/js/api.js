@@ -9,8 +9,11 @@ const tauri = window.__TAURI__?.core;
 let backend = tauri ? { call: (cmd, args) => tauri.invoke(cmd, args) } : null;
 /** Web page of a Docker or NAS server (marked by the server). */
 export const WEB = !tauri && document.documentElement.dataset.web === '1';
-/** Settings sections that only concern the PC: hidden on the web page. */
-export const WEB_HIDDEN_SETTINGS = WEB ? ['s-compte', 's-serveur', 's-vpn', 's-cles', 's-protection'] : [];
+/**
+ * Settings sections that only concern the PC: hidden on the web page
+ * ("Server" is replaced there by "This server").
+ */
+export const WEB_HIDDEN_SETTINGS = WEB ? ['s-serveur', 's-vpn'] : ['s-ce-serveur'];
 
 async function getBackend() {
     if (!backend && WEB) {
@@ -22,6 +25,11 @@ async function getBackend() {
         backend = previewBackend;
     }
     return backend;
+}
+
+/** Server web page: where the Shop plugin files are served (null in the app). */
+export function webPluginBase() {
+    return WEB && backend?.pluginBase ? backend.pluginBase() : null;
 }
 
 /** Client response when the service does not answer (it is then restarted). */
@@ -70,6 +78,13 @@ export const api = {
     backupExport: (accountPassword, backupPassword, display) => call('backup_export', { accountPassword, backupPassword, display }),
     backupPick: () => call('backup_pick'),
     backupRestore: (path, password, parts) => call('backup_restore', { path, password, parts }),
+    backupListsCounts: () => call('backup_lists_counts'),
+    backupAuto: (display) => call('backup_auto', { display }),
+    backupAutoSave: (change) => call('backup_auto_save', { change }),
+    backupAutoPick: () => call('backup_auto_pick'),
+    backupAutoNow: () => call('backup_auto_now'),
+    paperKey: (password) => call('paper_key', { password }),
+    paperKeyRestore: (words, pseudo, password) => call('paper_key_restore', { words, pseudo, password }),
 
     catalogueSearch: (query) => call('catalogue_search', { query }),
     catalogueStep: (id) => call('catalogue_step', { id }),
@@ -106,6 +121,7 @@ export const api = {
     catalogueMask: (publisher, name) => call('catalogue_mask', { publisher, name }),
     catalogueUnmask: (publisher) => call('catalogue_unmask', { publisher }),
     publisherProfile: (publisher) => call('publisher_profile', { publisher }),
+    publisherListings: (publisher, offset, limit) => call('publisher_listings', { publisher, offset, limit }),
     publishersReputation: (keys) => call('publishers_reputation', { keys }),
     channels: () => call('channels_list'),
     channelFollow: (publisher, name) => call('channel_follow', { publisher, name }),
@@ -204,6 +220,16 @@ export const api = {
     serverKeyInfo: () => call('server_key_info'),
     serverKeySave: (password) => call('server_key_save', { password }),
     serverKeyRestore: (password, copy) => call('server_key_restore', { password, copy }),
+    serverLink: (host, code) => call('server_link', { host, code }),
+    serverLinkKeepApp: (password) => call('server_link_keep_app', { password }),
+    serverLinkKeepServer: (password) => call('server_link_keep_server', { password }),
+    thisServerAlerts: () => call('this_server_alerts'),
+    thisServerAlertsSave: (alerts) => call('this_server_alerts_save', { alerts }),
+    thisServerAlertsTest: () => call('this_server_alerts_test'),
+    thisServerAccount: () => call('this_server_account'),
+    thisServerCode: () => call('this_server_code'),
+    aboutInfo: () => call('about_info'),
+    openProjectLink: (url) => call('open_project_link', { url }),
     vpnStatus: () => call('vpn_status'),
     vpnWireguardImport: (path) => call('vpn_wireguard_import', { path }),
     vpnWireguardRemove: (name) => call('vpn_wireguard_remove', { name }),
@@ -226,6 +252,7 @@ export const api = {
     messagingHeartbeat: (online) => call('messaging_heartbeat', { online }),
     messagingPeople: () => call('messaging_people'),
     meshRelays: () => call('mesh_relays'),
+    meshHealth: () => call('mesh_health'),
     chatMessages: () => call('chat_messages'),
     chatSend: (text, replyTo, attachment) => call('chat_send', { text, replyTo, attachment }),
     directMessages: (after) => call('direct_messages', { after }),
@@ -239,6 +266,31 @@ export const api = {
     chatHidden: () => call('chat_hidden'),
     chatHide: (user, pseudo) => call('chat_hide', { user, pseudo }),
     chatUnhide: (user) => call('chat_unhide', { user }),
+    chatMutes: () => call('chat_mutes'),
+    chatMute: (user, pseudo, until, chat, direct, forum) => call('chat_mute', { user, pseudo, until, chat, direct, forum }),
+    chatUnmute: (user) => call('chat_unmute', { user }),
+
+    forumTopics: (category) => call('forum_topics', { category }),
+    forumTopic: (id, sort) => call('forum_topic', { id, sort }),
+    forumPost: (post) => call('forum_post', { post }),
+    forumUseful: (post, on) => call('forum_useful', { post, on }),
+    forumUsefulPeople: (post) => call('forum_useful_people', { post }),
+    forumReport: (post, reason, on) => call('forum_report', { post, reason, on }),
+    forumBlock: (user, pseudo, on) => call('forum_block', { user, pseudo, on }),
+    forumModeration: () => call('forum_moderation'),
+    forumModerationSave: (prefs) => call('forum_moderation_save', { prefs }),
+    forumLists: () => call('forum_lists'),
+    forumFollow: (author, on) => call('forum_follow', { author, on }),
+    forumListPublish: (name, about, posts, authors) => call('forum_list_publish', { name, about, posts, authors }),
+    forumReports: () => call('forum_reports'),
+    forumOk: (post, on) => call('forum_ok', { post, on }),
+    forumAppeal: (post, text) => call('forum_appeal', { post, text }),
+    forumTool: (kind, target, reason, on) => call('forum_tool', { kind, target, reason, on }),
+    forumReview: () => call('forum_review'),
+    forumReviewSkip: (post) => call('forum_review_skip', { post }),
+    forumJournal: () => call('forum_journal'),
+    forumVoters: (post) => call('forum_voters', { post }),
+    forumOpenLink: (url) => call('forum_open_link', { url }),
 
     apiKeys: () => call('api_keys'),
     setApiKey: (id, value) => call('api_key_set', { id, value }),
@@ -290,8 +342,15 @@ export const api = {
     wishAdd: (kind, tmdb, pseudo) => call('wish_add', { kind, tmdb, pseudo }),
     wishWithdraw: (work) => call('wish_withdraw', { work }),
     listingReviews: (id) => call('listing_reviews', { id }),
+    listingBareVotes: (id) => call('listing_bare_votes', { id }),
+    listingBareVote: (id, value, pseudo) => call('listing_bare_vote', { id, value, pseudo }),
     listingReviewWrite: (id, rating, text, pseudo) => call('listing_review_write', { id, rating, text, pseudo }),
     listingReviewWithdraw: (id) => call('listing_review_withdraw', { id }),
+    listingRemoval: (id) => call('listing_removal', { id }),
+    listingRemovalVote: (id, reason) => call('listing_removal_vote', { id, reason }),
+    listingRemovalWithdraw: (id) => call('listing_removal_withdraw', { id }),
+    moderationLog: (days = 30) => call('moderation_log', { days }),
+    moderationVoices: (id) => call('moderation_voices', { id }),
 };
 
 /** Listens to an event sent by the app (nothing in the preview). */

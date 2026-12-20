@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use tiny_http::{Header, Response, Server};
 use veldra_core::complement::Complement;
 use veldra_core::listing::Listing;
+use veldra_core::removal::RemovalVote;
 use veldra_core::review::Review;
 use veldra_core::settings::Settings;
 
@@ -109,6 +110,15 @@ struct ComplementPage {
 struct ReviewPage {
     #[serde(rename = "avis")]
     reviews: Vec<Review>,
+    next: i64,
+    more: bool,
+}
+
+/// Page of removal votes (`GET /v1/signalements?apres=`), withdrawals included.
+#[derive(Serialize, Deserialize)]
+struct RemovalPage {
+    #[serde(rename = "signalements")]
+    votes: Vec<RemovalVote>,
     next: i64,
     more: bool,
 }
@@ -255,6 +265,9 @@ fn serve(
         let Some(request) = crate::health::handle(request, enabled(&settings)) else {
             continue;
         };
+        let Some(request) = crate::forum::sync::handle_shared(request, enabled(&settings)) else {
+            continue;
+        };
         let Some(request) = crate::sharers::handle(request, enabled(&settings)) else {
             continue;
         };
@@ -310,6 +323,27 @@ fn serve(
             let page = ReviewPage {
                 next: list.last().map(|(row, _)| *row).unwrap_or(since),
                 reviews: list.into_iter().map(|(_, r)| r).collect(),
+                more,
+            };
+            let body = serde_json::to_string(&page).unwrap_or_default();
+            let _ = request.respond(Response::from_string(body).with_header(json.clone()));
+            continue;
+        }
+        let removals_since = request
+            .url()
+            .strip_prefix("/v1/signalements?apres=")
+            .and_then(|v| v.parse::<i64>().ok());
+        if let Some(since) = removals_since.filter(|_| enabled(&settings)) {
+            let list = catalogue
+                .lock()
+                .ok()
+                .and_then(|c| c.removals_since(since, PAGE + 1).ok())
+                .unwrap_or_default();
+            let more = list.len() > PAGE as usize;
+            let list: Vec<(i64, RemovalVote)> = list.into_iter().take(PAGE as usize).collect();
+            let page = RemovalPage {
+                next: list.last().map(|(row, _)| *row).unwrap_or(since),
+                votes: list.into_iter().map(|(_, v)| v).collect(),
                 more,
             };
             let body = serde_json::to_string(&page).unwrap_or_default();
@@ -374,7 +408,7 @@ async fn pull_loop(
         return;
     };
     // Last date received from each peer, to ask only for what follows.
-    let mut seen: HashMap<SocketAddrV4, (i64, i64, i64)> = HashMap::new();
+    let mut seen: HashMap<SocketAddrV4, (i64, i64, i64, i64)> = HashMap::new();
     let daily = daily();
     plan_pull(FIRST_PULL_AFTER);
     crate::disk_sleep::pause(FIRST_PULL_AFTER).await;
@@ -388,7 +422,8 @@ async fn pull_loop(
             let list = usable(&peers);
             let mut tasks = tokio::task::JoinSet::new();
             for peer in list.into_iter().take(MAX_PEERS) {
-                let (since, since_c, since_r) = seen.get(&peer).copied().unwrap_or((0, 0, 0));
+                let (since, since_c, since_r, since_v) =
+                    seen.get(&peer).copied().unwrap_or((0, 0, 0, 0));
                 let (client, catalogue) = (client.clone(), catalogue.clone());
                 let (proposals, shop) = (proposals.clone(), shop.clone());
                 let daily = daily.clone();
@@ -397,6 +432,7 @@ async fn pull_loop(
                     // Complements after the listings they complete.
                     let last_c = pull_complements(&client, &catalogue, peer, since_c).await;
                     let last_r = pull_reviews(&client, &catalogue, peer, since_r).await;
+                    let last_v = pull_removals(&client, &catalogue, peer, since_v).await;
                     if let Ok(list) =
                         fetch_json(&client, &format!("http://{peer}/v1/sources")).await
                     {
@@ -404,7 +440,7 @@ async fn pull_loop(
                     }
                     shop.pull_peer(&client, peer).await;
                     crate::home::public::pull(&client, peer).await;
-                    (peer, (last, last_c, last_r))
+                    (peer, (last, last_c, last_r, last_v))
                 });
             }
             while let Some(Ok((peer, last))) = tasks.join_next().await {
@@ -413,7 +449,10 @@ async fn pull_loop(
             trim(&catalogue, &settings);
             // Sharers' reputation with the received reviews.
             if let Ok(cat) = catalogue.lock() {
-                let _ = cat.refresh_reputation(crate::import::text::now());
+                let now = crate::import::text::now();
+                let _ = cat.refresh_reputation(now);
+                // Listings masked by the received removal votes.
+                let _ = cat.refresh_removed(now);
             }
             shop.after_pull();
         }
@@ -508,6 +547,36 @@ async fn pull_reviews(
     since
 }
 
+/// Surveys a peer's removal votes after its listings (a vote on an
+/// unknown listing is ignored).
+async fn pull_removals(
+    client: &reqwest::Client,
+    catalogue: &Mutex<Catalogue>,
+    peer: SocketAddrV4,
+    mut since: i64,
+) -> i64 {
+    for _ in 0..MAX_PAGES {
+        let url = format!("http://{peer}/v1/signalements?apres={since}");
+        // A peer of an older version answers 404: nothing to do.
+        let Ok(page) = fetch_json::<RemovalPage>(client, &url).await else {
+            break;
+        };
+        since = since.max(page.next);
+        let now = crate::import::text::now();
+        let Ok(cat) = catalogue.lock() else {
+            return since;
+        };
+        for v in &page.votes {
+            let _ = cat.insert_removal(v, now, false);
+        }
+        drop(cat);
+        if !page.more || page.votes.is_empty() {
+            break;
+        }
+    }
+    since
+}
+
 /// Retrieves a peer's listings and returns the cursor to resume from.
 /// Each publication key is held to its quota (see `quotas`).
 async fn pull(
@@ -526,7 +595,8 @@ async fn pull(
             crate::seen_relays::seen(&id, IpAddr::V4(*peer.ip()), crate::import::text::now());
         }
         since = since.max(page.next);
-        if admit(catalogue, daily, &page.listings, &page.keys).is_err() {
+        let origin = crate::quotas::origin_of_addr(peer);
+        if admit(catalogue, daily, &page.listings, &page.keys, &origin).is_err() {
             return since;
         }
         if !page.more || page.listings.is_empty() {
@@ -551,6 +621,7 @@ pub(crate) fn admit(
     daily: &Daily,
     listings: &[Listing],
     keys: &BTreeMap<String, u64>,
+    origin: &str,
 ) -> Result<usize, ()> {
     if let Ok(cat) = catalogue.lock() {
         // Only the stamps of the received keys: a peer cannot make
@@ -568,7 +639,7 @@ pub(crate) fn admit(
         let known = source_key(listing).is_some_and(|k| cat.has_source(&k).unwrap_or(true))
             || cat.contains(&listing.id()).unwrap_or(true);
         let publisher = &listing.body.publisher;
-        if !known && daily.admits(&cat, publisher, now) {
+        if !known && daily.admits(&cat, publisher, origin, now) {
             // `insert` verifies the signature and rejects any invalid listing.
             if cat.insert(listing, ORIGIN).is_ok() {
                 daily.accepted(publisher, now);
@@ -724,6 +795,7 @@ mod tests {
                 author: author.public_key_hex(),
                 author_name: "alice".into(),
                 written_at: now,
+                bare: None,
             }
             .sign(&author)
             .unwrap();
@@ -737,5 +809,42 @@ mod tests {
         let got = b.lock().unwrap().reviews_since(0, 10).unwrap();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].1.body.text, "Bonne copie");
+    }
+
+    #[test]
+    fn peer_receives_removal_votes_from_another() {
+        use veldra_core::removal::{RemovalBody, REMOVAL_VERSION};
+        let a = Arc::new(Mutex::new(Catalogue::in_memory().unwrap()));
+        crate::testdata::seed(&a.lock().unwrap()).unwrap();
+        crate::quotas::refresh_own(&a);
+        let b = Mutex::new(Catalogue::in_memory().unwrap());
+        let rt = runtime();
+        let addr = serve_local(a.clone(), &rt);
+        let client = reqwest::Client::new();
+        // A vote written at A, on one of its listings.
+        let author = veldra_core::Identity::generate();
+        let now = crate::import::text::now();
+        {
+            let cat = a.lock().unwrap();
+            let id = cat.since(0, 1).unwrap()[0].1.id();
+            let vote = RemovalBody {
+                version: REMOVAL_VERSION,
+                target: cat.review_target(&id).unwrap().unwrap(),
+                reason: "fake".into(),
+                author: author.public_key_hex(),
+                written_at: now,
+            }
+            .sign(&author)
+            .unwrap();
+            assert_eq!(cat.insert_removal(&vote, now, true), Ok(true));
+        }
+        // Without the listing, B ignores the vote; with it, it keeps it.
+        assert!(rt.block_on(pull_removals(&client, &b, addr, 0)) > 0);
+        assert!(b.lock().unwrap().removals_since(0, 10).unwrap().is_empty());
+        rt.block_on(pull(&client, &b, &Daily::default(), addr, 0));
+        rt.block_on(pull_removals(&client, &b, addr, 0));
+        let got = b.lock().unwrap().removals_since(0, 10).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].1.body.reason, "fake");
     }
 }

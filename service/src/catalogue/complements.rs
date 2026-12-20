@@ -13,6 +13,20 @@ const MAX_PER_LISTING: i64 = 3;
 /// Clock advance tolerated on the date of a complement.
 const MAX_CLOCK_SKEW: u64 = 24 * 3600;
 
+/// Which complement of a listing is shown (alias `c`): the one whose work
+/// the most publishers agree on, then the heaviest key (see `key_trust`),
+/// then the best rated publisher (known ones only), then the first received. Never the most
+/// recent: a date is chosen by its signer, so a stranger could otherwise
+/// replace an honest summary with an ad by dating theirs later.
+pub(super) const CHOICE_ORDER: &str = "ORDER BY
+    (SELECT COUNT(*) FROM complements o WHERE o.fiche_id = c.fiche_id
+        AND json_extract(o.json, '$.tmdb') = json_extract(c.json, '$.tmdb')
+        AND json_extract(o.json, '$.kind') = json_extract(c.json, '$.kind')) DESC,
+    COALESCE(c.w, 1) DESC,
+    COALESCE((SELECT CASE WHEN r.weight >= 0.5 THEN r.score ELSE 0 END
+        FROM publisher_reputation r WHERE r.publisher = c.publisher), 0) DESC,
+    c.rowid ASC";
+
 impl Catalogue {
     pub(super) fn init_complements(&self) -> rusqlite::Result<()> {
         self.db.execute_batch(
@@ -23,7 +37,13 @@ impl Catalogue {
                  json TEXT NOT NULL,
                  PRIMARY KEY (fiche_id, publisher)
              );",
-        )
+        )?;
+        // Weight of the publisher when received (see `key_trust`), added
+        // later: NULL = older row, counted as established.
+        let _ = self
+            .db
+            .execute("ALTER TABLE complements ADD COLUMN w REAL", []);
+        Ok(())
     }
 
     /// Stores a verified complement, if it targets a listing received from a peer (the
@@ -41,6 +61,19 @@ impl Catalogue {
         // Date in the future: refused, so that no publisher gets ahead of
         // the others by cheating on the time.
         if b.published_at > crate::import::text::now() + MAX_CLOCK_SKEW {
+            return Ok(false);
+        }
+        // A summary written by a stranger about someone else's listing: no ads.
+        if super::key_trust::looks_like_ad(&b.overview)
+            || super::key_trust::looks_like_ad(&b.original_title)
+        {
+            return Ok(false);
+        }
+        let now = crate::import::text::now();
+        let weight = self
+            .key_weight(&b.publisher, now)
+            .map_err(|e| e.to_string())?;
+        if weight <= super::key_trust::BAD {
             return Ok(false);
         }
         let known: bool = db
@@ -72,7 +105,27 @@ impl Catalogue {
                     )
                     .map_err(|e| e.to_string())?;
                 if others >= MAX_PER_LISTING {
-                    return Ok(false);
+                    // Full: the lightest complement gives way to a heavier one
+                    // (three throwaway keys no longer lock a listing for good).
+                    let lightest: Option<(String, f64)> = db
+                        .query_row(
+                            "SELECT publisher, COALESCE(w, 1) FROM complements WHERE fiche_id = ?1
+                             ORDER BY COALESCE(w, 1) ASC, rowid DESC LIMIT 1",
+                            [&b.listing],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()
+                        .map_err(|e| e.to_string())?;
+                    match lightest {
+                        Some((publisher, w)) if w < weight => {
+                            db.execute(
+                                "DELETE FROM complements WHERE fiche_id = ?1 AND publisher = ?2",
+                                params![b.listing, publisher],
+                            )
+                            .map_err(|e| e.to_string())?;
+                        }
+                        _ => return Ok(false),
+                    }
                 }
             }
             Some(_) => {}
@@ -80,25 +133,30 @@ impl Catalogue {
         let json = serde_json::to_string(c).map_err(|e| e.to_string())?;
         // REPLACE gives a new row: the peers' cursor sees it again.
         db.execute(
-            "INSERT OR REPLACE INTO complements (fiche_id, publisher, published_at, json)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![b.listing, b.publisher, b.published_at as i64, json],
+            "INSERT OR REPLACE INTO complements (fiche_id, publisher, published_at, json, w)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![b.listing, b.publisher, b.published_at as i64, json, weight],
         )
         .map_err(|e| e.to_string())?;
-        let work = format!("{}:{}", b.kind, b.tmdb);
-        if super::works::is_valid(&work) {
-            super::works::set(db, &b.listing, Some(&work)).map_err(|e| e.to_string())?;
+        // The work of the listing follows the chosen complement, not the last
+        // one received.
+        if let Some(chosen) = self.complement_for(&b.listing).map_err(|e| e.to_string())? {
+            let work = format!("{}:{}", chosen.body.kind, chosen.body.tmdb);
+            if super::works::is_valid(&work) {
+                super::works::set(db, &b.listing, Some(&work)).map_err(|e| e.to_string())?;
+            }
         }
         Ok(true)
     }
 
-    /// Most recent complement of a listing.
+    /// Complement shown for a listing (see `CHOICE_ORDER`).
     pub fn complement_for(&self, listing_id: &str) -> rusqlite::Result<Option<Complement>> {
         let json: Option<String> = self
             .db
             .query_row(
-                "SELECT json FROM complements WHERE fiche_id = ?1
-                 ORDER BY published_at DESC LIMIT 1",
+                &format!(
+                    "SELECT c.json FROM complements c WHERE c.fiche_id = ?1 {CHOICE_ORDER} LIMIT 1"
+                ),
                 [listing_id],
                 |r| r.get(0),
             )

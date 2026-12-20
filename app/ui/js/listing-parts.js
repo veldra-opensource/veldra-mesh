@@ -6,6 +6,7 @@
 import { originLabel } from './catalogue-cards.js';
 import { locale, t } from './i18n.js';
 import { isLevel, openPublisherProfile, trustChip } from './trust.js';
+import { bareWarning } from './bare.js';
 import { el, icon } from './ui.js';
 
 const nf = (n) => Number(n).toLocaleString(locale());
@@ -130,6 +131,7 @@ export function publisherBlock(f, mask) {
                         r.reviewers > 0 && el('span', { class: 'fp-trust__who', text: t('rep.reviewers', { n: nf(r.reviewers) }) }),
                         f.publisher && el('button', { class: 'link fp-small', type: 'button', text: `${t('trust.openProfile')} ›`, onclick: profile }))
                     : originLabel(f.origin) && el('div', { class: 'fp-muted fp-small', text: originLabel(f.origin) }))),
+        bareWarning(f),
         mask);
 }
 

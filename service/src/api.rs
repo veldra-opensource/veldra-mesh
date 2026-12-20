@@ -40,6 +40,8 @@ pub struct Services {
     pub pseudos: Arc<crate::pseudos::Pseudos>,
     pub proposals: Arc<crate::proposals::Proposals>,
     pub messaging: Arc<crate::messaging::Messaging>,
+    /// Forum without moderators (#230).
+    pub forum: Arc<crate::forum::Forum>,
     pub updater: Arc<crate::update::Updater>,
     /// Letters to the creator kept and passed on by this PC.
     pub creator_mail: Arc<crate::creator_mail::CreatorMail>,
@@ -51,6 +53,8 @@ pub struct Services {
     pub home: Arc<crate::home::Home>,
     /// Torznab API (Prowlarr, Sonarr, Radarr), with its own key.
     pub torznab: Arc<crate::torznab::Torznab>,
+    /// Network health figures and their 30-day history (#237).
+    pub network_health: Arc<crate::network_health::NetworkHealth>,
     /// Share key: signs the ratings and reviews left on listings.
     pub review_key: Arc<veldra_core::Identity>,
     pub rt: tokio::runtime::Handle,
@@ -398,6 +402,27 @@ fn route(request: &mut Request, s: &Services) -> Reply {
         return crate::messaging::local::route(&s.messaging, request, &path, query);
     }
 
+    if let Some(rest) = url.strip_prefix("/v1/forum/") {
+        let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let path: Vec<&str> = path.split('/').collect();
+        let blocked: Vec<(String, String)> = s
+            .messaging
+            .hidden()
+            .into_iter()
+            .map(|h| (h.user, h.pseudo))
+            .collect();
+        let muted = s.messaging.muted_in_forum();
+        return crate::forum::local::route(
+            &s.forum,
+            &s.review_key,
+            &blocked,
+            &muted,
+            request,
+            &path,
+            query,
+        );
+    }
+
     if let Some(rest) = url
         .strip_prefix("/v1/boutique")
         .filter(|r| r.is_empty() || r.starts_with(['/', '?']))
@@ -451,6 +476,20 @@ fn route(request: &mut Request, s: &Services) -> Reply {
     if let Some(reply) = crate::reviews::route(s, request, &parts) {
         return reply;
     }
+    if let Some(reply) = crate::removals::route(s, request, &parts) {
+        return reply;
+    }
+
+    if let Some(query) = url.strip_prefix("/v1/meteo?") {
+        let get = |name: &str| {
+            query.split('&').find_map(|kv| {
+                let (k, v) = kv.split_once('=')?;
+                (k == name).then(|| decode_query(v))
+            })
+        };
+        let (city, lang) = (get("ville").unwrap_or_default(), get("langue").unwrap_or_default());
+        return s.rt.block_on(crate::web_tools::weather(&city, &lang));
+    }
 
     if let Some(rest) = url.strip_prefix("/v1/calendrier") {
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
@@ -478,6 +517,7 @@ fn route(request: &mut Request, s: &Services) -> Reply {
                 Err((409, "La veille des disques n'est pas activée.".into()))
             }
         }
+        (Method::Get, ["v1", "maillage", "sante"]) => s.network_health.view().map_err(|e| (500, e)),
         (Method::Get, ["v1", "maillage", "relais"]) => Ok(serde_json::json!({
             "relais": crate::seen_relays::list(crate::import::text::now()),
         })),
@@ -485,9 +525,14 @@ fn route(request: &mut Request, s: &Services) -> Reply {
             let mut q: SearchQuery = body(request)?;
             {
                 let settings = s.settings.read().map_err(internal)?;
-                q.hide_adult = settings.hide_adult;
-                q.hide_publishers =
-                    crate::catalogue::reputation::hide_threshold(&settings.hide_publishers);
+                // Newcomer mode (#239): X content and doubtful sharers hidden.
+                let newcomer = settings.newcomer(crate::import::text::now());
+                q.hide_adult = settings.hide_adult || newcomer;
+                let hide = match settings.hide_publishers.as_str() {
+                    "jamais" | "pieges" if newcomer => "douteux",
+                    other => other,
+                };
+                q.hide_publishers = crate::catalogue::reputation::hide_threshold(hide);
             }
             let found = s.readers.heavy().search(&q).map_err(busy)?;
             to_json(found)
@@ -725,6 +770,29 @@ fn route(request: &mut Request, s: &Services) -> Reply {
                 .map_err(busy)?;
             to_json(profile)
         }
+        // Every listing of a sharer, by pages (their profile).
+        (Method::Post, ["v1", "catalogue", "publisher", key, "fiches"]) => {
+            #[derive(Deserialize)]
+            struct Ask {
+                #[serde(default)]
+                offset: u32,
+                #[serde(default)]
+                limit: Option<u32>,
+            }
+            if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err((400, "Partageur inconnu.".into()));
+            }
+            let ask: Ask = body(request)?;
+            let limit = ask
+                .limit
+                .unwrap_or(crate::catalogue::reputation::PROFILE_PAGE);
+            to_json(
+                s.readers
+                    .heavy()
+                    .publisher_listings(key, ask.offset, limit)
+                    .map_err(busy)?,
+            )
+        }
         // Levels of several sharers at once (chat, people online).
         (Method::Post, ["v1", "catalogue", "publishers", "reputation"]) => {
             #[derive(Deserialize)]
@@ -912,6 +980,27 @@ fn route(request: &mut Request, s: &Services) -> Reply {
             Ok(serde_json::json!({}))
         }
         (Method::Get, ["v1", "createur", "lettres"]) => to_json(s.creator_mail.all()),
+        // Written on a server's web page: sealed here, as the app does.
+        (Method::Post, ["v1", "createur", "ecrire"]) => {
+            let ask: serde_json::Value = body_up_to(request, 4 * 1024 * 1024)?;
+            let letter = crate::web_tools::creator_letter(&ask)?;
+            if !s.creator_mail.add(&letter, crate::creator_mail::HERE) {
+                return Err((400, "Lettre refusée.".into()));
+            }
+            Ok(serde_json::json!({}))
+        }
+        (Method::Get, ["v1", "cles-api"]) => Ok(crate::web_tools::api_keys()),
+        (Method::Put, ["v1", "cles-api"]) => {
+            let ask: serde_json::Value = body(request)?;
+            let reply = crate::web_tools::api_key_set(&ask)?;
+            s.wake_enrich.notify_one();
+            s.wake_meta.notify_one();
+            Ok(reply)
+        }
+        (Method::Post, ["v1", "cles-api", id, "tester"]) => {
+            let ok = s.rt.block_on(crate::web_tools::api_key_test(id))?;
+            Ok(json!(ok))
+        }
         (Method::Get, ["v1", "vpn"]) => {
             let network = s
                 .settings
@@ -1267,6 +1356,35 @@ fn relaunch(s: &Services, source: Option<&str>) -> Result<(), (u16, String)> {
         s.wake_meta.notify_one();
     }
     Ok(())
+}
+
+/// Decodes a query value (`%XX`, `+`).
+pub(crate) fn decode_query(v: &str) -> String {
+    let bytes = v.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%')
+            .then(|| bytes.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (hex, bytes[i]) {
+            (Some(b), _) => {
+                out.push(b);
+                i += 3;
+            }
+            (None, b'+') => {
+                out.push(b' ');
+                i += 1;
+            }
+            (None, b) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 pub(crate) fn body<T: DeserializeOwned>(request: &mut Request) -> Result<T, (u16, String)> {

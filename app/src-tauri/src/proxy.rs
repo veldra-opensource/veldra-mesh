@@ -251,6 +251,25 @@ pub async fn publisher_profile(publisher: String) -> CommandResult<Value> {
     service("GET", format!("/v1/catalogue/publisher/{key}"), None).await
 }
 
+/// Every listing of a sharer, by pages (their profile).
+#[tauri::command]
+pub async fn publisher_listings(
+    publisher: String,
+    offset: u32,
+    limit: Option<u32>,
+) -> CommandResult<Value> {
+    if !is_hex(&publisher, 64) {
+        return Err("Partageur inconnu.".into());
+    }
+    let key = publisher.to_ascii_lowercase();
+    service(
+        "POST",
+        format!("/v1/catalogue/publisher/{key}/fiches"),
+        Some(json!({ "offset": offset, "limit": limit })),
+    )
+    .await
+}
+
 /// Levels of several sharers at once (chat, people online).
 #[tauri::command]
 pub async fn publishers_reputation(keys: Vec<String>) -> CommandResult<Value> {

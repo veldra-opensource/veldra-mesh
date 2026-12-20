@@ -9,6 +9,7 @@ mod backup;
 mod commands;
 mod creator;
 mod firewall;
+mod forum;
 mod fullscreen;
 mod home;
 mod instance;
@@ -19,6 +20,7 @@ mod messaging;
 mod offline_catalogue;
 mod plugins;
 mod proxy;
+mod removals;
 mod reviews;
 mod seedbox;
 mod server;
@@ -101,6 +103,7 @@ fn main() {
             open_main_window(app)?;
             fullscreen::init(app.handle());
             instance::serve_focus(app.handle().clone());
+            backup::start_auto(app.handle().clone());
             Ok(())
         })
         // Closing with an update pending: the service moves to the
@@ -144,6 +147,13 @@ fn main() {
             backup::backup_export,
             backup::backup_pick,
             backup::backup_restore,
+            backup::backup_lists_counts,
+            backup::backup_auto,
+            backup::backup_auto_save,
+            backup::backup_auto_pick,
+            backup::backup_auto_now,
+            backup::paper_key,
+            backup::paper_key_restore,
             proxy::catalogue_search,
             proxy::catalogue_step,
             proxy::catalogue_remote_search,
@@ -164,6 +174,7 @@ fn main() {
             proxy::catalogue_unmask,
             proxy::publisher_profile,
             proxy::publishers_reputation,
+            proxy::publisher_listings,
             proxy::channels_list,
             proxy::channel_follow,
             proxy::channel_unfollow,
@@ -208,6 +219,11 @@ fn main() {
             server::server_prepared_token,
             server::server_find,
             server::server_adopt,
+            server::server_link,
+            system::open_project_link,
+            system::about_info,
+            server::server_link_keep_app,
+            server::server_link_keep_server,
             server::server_save_text,
             server::server_web_account,
             server::server_web_page,
@@ -293,6 +309,7 @@ fn main() {
             messaging::messaging_heartbeat,
             messaging::messaging_people,
             messaging::mesh_relays,
+            messaging::mesh_health,
             messaging::chat_messages,
             messaging::chat_send,
             messaging::direct_messages,
@@ -301,9 +318,33 @@ fn main() {
             messaging::torrent_preview,
             messaging::listing_chat,
             messaging::listing_chat_send,
+            forum::forum_topics,
+            forum::forum_topic,
+            forum::forum_post,
+            forum::forum_useful,
+            forum::forum_useful_people,
+            forum::forum_report,
+            forum::forum_block,
+            forum::forum_moderation,
+            forum::forum_moderation_save,
+            forum::forum_lists,
+            forum::forum_follow,
+            forum::forum_list_publish,
+            forum::forum_reports,
+            forum::forum_ok,
+            forum::forum_appeal,
+            forum::forum_tool,
+            forum::forum_review,
+            forum::forum_review_skip,
+            forum::forum_journal,
+            forum::forum_voters,
+            forum::forum_open_link,
             messaging::chat_hidden,
             messaging::chat_hide,
             messaging::chat_unhide,
+            messaging::chat_mutes,
+            messaging::chat_mute,
+            messaging::chat_unmute,
             creator::creator_write,
             creator::creator_inbox,
             shop::shop_list,
@@ -339,6 +380,13 @@ fn main() {
             reviews::listing_reviews,
             reviews::listing_review_write,
             reviews::listing_review_withdraw,
+            reviews::listing_bare_votes,
+            reviews::listing_bare_vote,
+            removals::listing_removal,
+            removals::listing_removal_vote,
+            removals::listing_removal_withdraw,
+            removals::moderation_log,
+            removals::moderation_voices,
             plugins::plugins_list,
             plugins::plugin_test_load,
             plugins::plugin_test_remove,

@@ -17,7 +17,9 @@ on:
 jobs:
   windows:
     runs-on: windows
-    timeout-minutes: 180
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 180 min (#248).
+    timeout-minutes: 480
     env:
       # Build cache shared with the tests (no rust-lld here: we check
       # executables linked like the ones we publish).

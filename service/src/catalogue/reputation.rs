@@ -63,6 +63,8 @@ const AGED_AFTER: i64 = 14 * 24 * 3600;
 const AGED_REVIEWS: i64 = 3;
 /// Rating from me that makes a sharer someone trusted.
 const TRUST_RATING: f64 = 4.0;
+/// Weight of a "yes, this listing is bare" without stars: a two-star rating.
+const BARE_RATING: i64 = 2;
 
 /// Score thresholds (from −2 to +2).
 pub use veldra_core::catalogue_sql::{BAD, DOUBTFUL};
@@ -274,6 +276,45 @@ pub struct PublisherProfile {
     pub worst: Vec<RatedListing>,
     /// This sharer is me: no level for my own listings.
     pub me: bool,
+    /// Their bare listings and the warning (see `bare`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bare: Option<super::bare::PublisherBare>,
+    /// Their most recent listings (the rest through `publisher_listings`).
+    pub recent: Vec<ProfileListing>,
+    /// The latest reviews left on their listings.
+    pub received: Vec<ReceivedReview>,
+}
+
+/// Listings shown at once in a profile, and at most per page.
+pub const PROFILE_PAGE: u32 = 20;
+const PROFILE_PAGE_MAX: u32 = 100;
+/// Reviews received shown in a profile.
+const RECEIVED_SHOWN: usize = 30;
+
+/// One of the sharer's listings, in their profile.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ProfileListing {
+    pub id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    pub category: String,
+    pub published_at: u64,
+    /// Average rating and number of ratings (0 if none).
+    pub average: f32,
+    pub count: u32,
+    pub bare: bool,
+}
+
+/// A review left on one of the sharer's listings: it opens that listing.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ReceivedReview {
+    pub listing: String,
+    pub title: String,
+    pub author_name: String,
+    pub rating: u8,
+    pub text: String,
+    pub written_at: u64,
 }
 
 impl Catalogue {
@@ -327,6 +368,8 @@ impl Catalogue {
             }
         }
         tx.commit()?;
+        // Bare listings and their warnings depend on the levels just computed.
+        self.refresh_bare()?;
         Ok(tallies.len())
     }
 
@@ -340,20 +383,24 @@ impl Catalogue {
             let rows = stmt.query_map([], |r| r.get(0))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
-        // (sharer, author, rating) of each review on a known listing.
+        // (sharer, author, rating) of each review on a known listing. A
+        // "yes, it is bare" without stars counts as a low rating (see `bare`).
         let votes: Vec<(String, String, f64)> = {
-            let mut stmt = self.db.prepare(
-                "SELECT f.publisher, v.author, v.rating FROM reviews v
-                     JOIN fiches f ON f.id = v.target WHERE v.rating > 0
+            let sql = format!(
+                "SELECT f.publisher, v.author, {r} FROM reviews v
+                     JOIN fiches f ON f.id = v.target WHERE {voted}
                  UNION ALL
-                 SELECT MIN(f.publisher), v.author, MIN(v.rating) FROM reviews v
+                 SELECT MIN(f.publisher), v.author, MIN({r}) FROM reviews v
                      JOIN fiche_hashes h ON h.hash = v.target
                      JOIN fiches f ON f.id = h.id
-                 WHERE v.rating > 0
+                 WHERE {voted}
                  GROUP BY v.target, v.author
                  HAVING COUNT(DISTINCT f.publisher) = 1",
-            )?;
-            let rows = stmt.query_map([], |r| {
+                r = "(CASE WHEN v.rating > 0 THEN v.rating ELSE ?1 END)",
+                voted = "(v.rating > 0 OR v.bare = 1)",
+            );
+            let mut stmt = self.db.prepare(&sql)?;
+            let rows = stmt.query_map([BARE_RATING], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as f64))
             })?;
             rows.collect::<rusqlite::Result<_>>()?
@@ -506,8 +553,99 @@ impl Catalogue {
             best,
             worst,
             me: me.is_some_and(|m| m.eq_ignore_ascii_case(&publisher)),
+            bare: self.publisher_bare(&publisher)?,
+            recent: self.publisher_listings(&publisher, 0, PROFILE_PAGE)?,
+            received: self.received_reviews(&publisher)?,
             publisher,
         })
+    }
+
+    /// The sharer's listings on this PC, most recent arrival first.
+    pub fn publisher_listings(
+        &self,
+        publisher: &str,
+        offset: u32,
+        limit: u32,
+    ) -> rusqlite::Result<Vec<ProfileListing>> {
+        let sql = format!(
+            "SELECT f.id, f.title, json_extract(f.json, '$.details.torrent'), f.category,
+                    f.published_at, {rating}, f.id IN (SELECT id FROM fiches_bare)
+             FROM fiches f WHERE f.publisher = ?1
+             ORDER BY f.added_at DESC, f.rowid DESC LIMIT ?2 OFFSET ?3",
+            rating = super::reviews::RATING_SQL,
+        );
+        let mut stmt = self.db.prepare(&sql)?;
+        let rows = stmt.query_map(
+            params![
+                publisher.to_ascii_lowercase(),
+                limit.clamp(1, PROFILE_PAGE_MAX),
+                offset
+            ],
+            |r| {
+                let title: String = r.get(1)?;
+                let torrent: Option<String> = r.get(2)?;
+                let rating = super::reviews::parse_rating(r.get(5)?);
+                Ok(ProfileListing {
+                    id: r.get(0)?,
+                    variant: super::variant::of(torrent.as_deref().unwrap_or(&title)),
+                    title,
+                    category: r.get(3)?,
+                    published_at: r.get::<_, i64>(4)?.max(0) as u64,
+                    average: rating.map_or(0.0, |x| x.average),
+                    count: rating.map_or(0, |x| x.count),
+                    bare: r.get(6)?,
+                })
+            },
+        )?;
+        rows.collect()
+    }
+
+    /// The latest star reviews left on the sharer's listings (theirs left out),
+    /// one per author and listing.
+    fn received_reviews(&self, publisher: &str) -> rusqlite::Result<Vec<ReceivedReview>> {
+        let mut stmt = self.db.prepare(
+            "SELECT f.id, f.title, v.author, v.json, v.written_at FROM fiches f
+                 JOIN reviews v ON v.target = f.id
+             WHERE f.publisher = ?1 AND v.rating > 0
+             UNION ALL
+             SELECT f.id, f.title, v.author, v.json, v.written_at FROM fiches f
+                 JOIN fiche_hashes h ON h.id = f.id
+                 JOIN reviews v ON v.target = h.hash
+             WHERE f.publisher = ?1 AND v.rating > 0
+             ORDER BY 5 DESC LIMIT 200",
+        )?;
+        let publisher = publisher.to_ascii_lowercase();
+        let rows = stmt.query_map([&publisher], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for row in rows {
+            let (listing, title, author, json) = row?;
+            if author.eq_ignore_ascii_case(&publisher) || !seen.insert((listing.clone(), author)) {
+                continue;
+            }
+            let Ok(review) = serde_json::from_str::<veldra_core::review::Review>(&json) else {
+                continue;
+            };
+            out.push(ReceivedReview {
+                listing,
+                title,
+                author_name: review.body.author_name,
+                rating: review.body.rating,
+                text: review.body.text,
+                written_at: review.body.written_at,
+            });
+            if out.len() >= RECEIVED_SHOWN {
+                break;
+            }
+        }
+        Ok(out)
     }
 
     /// Listings of a sharer that received ratings, best first.
@@ -603,6 +741,7 @@ mod tests {
             author: key.public_key_hex(),
             author_name: "x".into(),
             written_at: 1,
+            bare: None,
         }
         .sign(key)
         .unwrap()
@@ -661,19 +800,20 @@ mod tests {
         let victim = Identity::generate();
         let f = listing(&victim, "Honnête");
         c.insert(&f, "pair").unwrap();
-        // A hundred brand-new fake keys put one star.
-        for _ in 0..100 {
-            let sybil = Identity::generate();
-            assert_eq!(
-                c.insert_review(&review(&f.id(), &sybil, 1), NOW, false),
-                Ok(true)
-            );
-        }
+        // A hundred brand-new fake keys put one star: the first 50 are kept
+        // (the share of new keys on a listing, see `reviews`).
+        let kept = (0..100)
+            .filter(|_| {
+                let sybil = Identity::generate();
+                c.insert_review(&review(&f.id(), &sybil, 1), NOW, false) == Ok(true)
+            })
+            .count();
+        assert_eq!(kept, 50);
         // At worst "douteux" (sorted lower), never hidden by default.
         assert_eq!(rank_of(&c, &victim), "douteux");
         let rep = c.reputation_of(&victim.public_key_hex()).unwrap();
         assert!(rep.score > BAD, "{rep:?}");
-        assert_eq!(rep.reviewers, 100);
+        assert_eq!(rep.reviewers, 50);
     }
 
     #[test]

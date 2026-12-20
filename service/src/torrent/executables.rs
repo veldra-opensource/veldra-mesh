@@ -282,8 +282,11 @@ pub fn start(engine: Engine, readers: Readers, settings: Arc<RwLock<Settings>>) 
     let _ = thread::Builder::new()
         .name("executables".into())
         .spawn(move || loop {
-            let pause = settings.read().map(|s| s.pause_executables).unwrap_or(true);
-            check(&engine, pause, |hash| {
+            let (pause, newcomer) = settings
+                .read()
+                .map(|s| (s.pause_executables, s.newcomer(crate::import::text::now())))
+                .unwrap_or((true, false));
+            check(&engine, pause, newcomer, |hash| {
                 readers.heavy().category_of_hash(hash).ok().flatten()
             });
             thread::sleep(TICK);
@@ -291,7 +294,14 @@ pub fn start(engine: Engine, readers: Readers, settings: Arc<RwLock<Settings>>) 
 }
 
 /// One pass of the guard. `category`: category of the listing for a fingerprint.
-pub(super) fn check(engine: &Engine, pause: bool, category: impl Fn(&str) -> Option<String>) {
+/// `newcomer`: newcomer mode (#239), every executable pauses once, even
+/// in software and games.
+pub(super) fn check(
+    engine: &Engine,
+    pause: bool,
+    newcomer: bool,
+    category: impl Fn(&str) -> Option<String>,
+) {
     let guard = engine.exe_guard();
     for (id, h) in engine.downloads() {
         if guard
@@ -318,7 +328,7 @@ pub(super) fn check(engine: &Engine, pause: bool, category: impl Fn(&str) -> Opt
         let mut g = guard.lock().unwrap_or_else(|e| e.into_inner());
         g.seen.insert(id.clone());
         let Some(a) = alert.as_mut() else { continue };
-        if a.unexpected && pause && !finished && !g.paused_once.contains(&id) {
+        if (a.unexpected && pause || newcomer) && !finished && !g.paused_once.contains(&id) {
             drop(g);
             match engine.pause(&id) {
                 Ok(()) => a.auto_paused = true,
@@ -348,10 +358,7 @@ pub enum Contents {
         traps: Vec<crate::protection::traps::Trap>,
     },
     #[serde(rename = "erreur")]
-    Error {
-        code: &'static str,
-        detail: String,
-    },
+    Error { code: &'static str, detail: String },
 }
 
 impl Engine {
@@ -510,7 +517,10 @@ mod tests {
         assert!(Alert::new(found.clone(), Some("film".into())).unexpected);
         assert!(Alert::new(found.clone(), Some("serie".into())).unexpected);
         assert!(Alert::new(found.clone(), Some("musique".into())).unexpected);
-        assert!(Alert::new(found.clone(), None).unexpected, "unknown listing");
+        assert!(
+            Alert::new(found.clone(), None).unexpected,
+            "unknown listing"
+        );
         assert!(!Alert::new(found.clone(), Some("logiciel".into())).unexpected);
         assert!(!Alert::new(found, Some("jeu".into())).unexpected);
     }
@@ -630,7 +640,7 @@ mod tests {
         let film = |_: &str| Some("film".to_string());
         let started = Instant::now();
         let alert = loop {
-            check(&other, true, film);
+            check(&other, true, false, film);
             if let Some(a) = other.list().into_iter().find_map(|t| t.executables) {
                 break a;
             }
@@ -654,7 +664,7 @@ mod tests {
         // The user resumes: the guard no longer touches it, even when restarted.
         other.resume(&hash).unwrap();
         *other.exe_guard().lock().unwrap() = Guard::load(guard_file(&torrents));
-        check(&other, true, film);
+        check(&other, true, false, film);
         assert_ne!(other.list()[0].state, "pause");
 
         // A software with an .exe: no red alert, no pause.
@@ -664,8 +674,19 @@ mod tests {
             g.seen.clear();
             g.paused_once.clear();
         }
-        check(&other, true, |_| Some("logiciel".to_string()));
+        check(&other, true, false, |_| Some("logiciel".to_string()));
         let a = other.list()[0].executables.clone().unwrap();
         assert!(!a.unexpected && !a.auto_paused);
+
+        // Newcomer mode (#239): the same software pauses once.
+        {
+            let guard = other.exe_guard();
+            let mut g = guard.lock().unwrap();
+            g.seen.clear();
+            g.paused_once.clear();
+        }
+        check(&other, true, true, |_| Some("logiciel".to_string()));
+        let a = other.list()[0].executables.clone().unwrap();
+        assert!(!a.unexpected && a.auto_paused);
     }
 }

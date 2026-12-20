@@ -163,6 +163,7 @@ File names are in French: *installateur* = installer, *32bits* = 32-bit.
 | Any Linux distribution | `…-x86_64.AppImage`, or `…-linux-x86_64.tar.gz` then `./installer.sh` (automatic updates) |
 | **macOS 11+**, Apple Silicon (M1…M4) · Intel | `…-macOS-AppleSilicon.dmg` · `…-macOS-Intel.dmg` |
 | **NAS / server** (Synology, QNAP, Unraid…) | Docker image `ghcr.io/veldra-opensource/veldra-mesh`, see [docs/DOCKER.md](docs/DOCKER.md#english) |
+| **Linux server without Docker** | `curl -fsSL https://raw.githubusercontent.com/veldra-opensource/veldra-mesh/main/tools/linux/install-server.sh \| sudo sh` (signed release, systemd service, web page on port 47821), see [docs/DOCKER.md](docs/DOCKER.md#linux-without-docker) |
 
 <details>
 <summary><b>Windows says "Windows protected your PC"</b></summary>
@@ -240,6 +241,8 @@ Found a vulnerability? Please don't post it in an issue: use **[Report a vulnera
 
 Latest additions:
 
+- **v0.3.18**: a server run entirely from its [web page](docs/DOCKER.md), without the app; [removal and keep votes](https://github.com/Veldra-opensource/veldra-mesh/issues/229) with a [moderation log](https://github.com/Veldra-opensource/veldra-mesh/issues/238); [network health](https://github.com/Veldra-opensource/veldra-mesh/issues/237) on the Mesh page; a fuller [account backup](https://github.com/Veldra-opensource/veldra-mesh/issues/236) with a paper key; a careful [newcomer mode](https://github.com/Veldra-opensource/veldra-mesh/issues/239); stronger anti-spam; people reached through Iroh stay online.
+- A [forum moderated without moderators](https://github.com/Veldra-opensource/veldra-mesh/issues/230): reports weighted by Trust fold a post for everyone (never deleted), a small anti-spam cost per post, a personal filter and masking lists you choose to follow.
 - Every version now goes through a [test chain](tools/chain/README.md) on our test machine, one stage at a time (install and update, mesh, interface, load, Prowlarr, Debian and Ubuntu), and a [visual test](https://github.com/Veldra-opensource/veldra-mesh/issues/204) of every page.
 - New **Settings › Server** page with tabs, several servers (Linux, Docker, NAS), the server's web page and independent updates.
 - [Ask connected Veldras](https://github.com/Veldra-opensource/veldra-mesh/issues/173) who is sharing a file when nobody is found.

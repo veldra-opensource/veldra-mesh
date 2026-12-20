@@ -61,3 +61,8 @@ pub fn remembered_file() -> PathBuf {
 pub fn interface_file() -> PathBuf {
     data_dir().join("interface.json")
 }
+
+/// Automatic backup settings (#236).
+pub fn auto_backup_file() -> PathBuf {
+    data_dir().join("sauvegarde-auto.json")
+}

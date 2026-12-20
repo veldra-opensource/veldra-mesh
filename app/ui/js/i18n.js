@@ -21,6 +21,12 @@ import { frWiki } from './locales/fr-wiki.js';
 import { enWiki } from './locales/en-wiki.js';
 import { frProtection } from './locales/fr-protection.js';
 import { enProtection } from './locales/en-protection.js';
+import { frWeb } from './locales/fr-web.js';
+import { enWeb } from './locales/en-web.js';
+import { frForum } from './locales/fr-forum.js';
+import { enForum } from './locales/en-forum.js';
+import { frSafety } from './locales/fr-safety.js';
+import { enSafety } from './locales/en-safety.js';
 import { es as esBase } from './locales/es.js';
 import { de as deBase } from './locales/de.js';
 import { it as itBase } from './locales/it.js';
@@ -28,8 +34,8 @@ import { pt as ptBase } from './locales/pt.js';
 import { TRANSLATED, chatRoom } from './languages.js';
 
 // Home, series tracking and requests: texts stored separately.
-const fr = { ...frBase, ...frHome, ...frServer, ...frTorznab, ...frDestination, ...frWiki, ...frProtection };
-const en = { ...enBase, ...enHome, ...enServer, ...enTorznab, ...enDestination, ...enWiki, ...enProtection };
+const fr = { ...frBase, ...frHome, ...frServer, ...frTorznab, ...frDestination, ...frWiki, ...frProtection, ...frWeb, ...frForum, ...frSafety };
+const en = { ...enBase, ...enHome, ...enServer, ...enTorznab, ...enDestination, ...enWiki, ...enProtection, ...enWeb, ...enForum, ...enSafety };
 // Spanish, German, Italian, Portuguese: a key not yet translated
 // is displayed in English.
 const DICTIONARIES = {

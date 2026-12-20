@@ -8,6 +8,7 @@
  * as it is open. Any text coming from the network goes through `el()`.
  */
 import { api } from './api.js';
+import { openMuteDialog } from './mute.js';
 import { t } from './i18n.js';
 import { excerpt, renderMessages, summary } from './talk.js';
 import { el, errorMessage, icon, toast } from './ui.js';
@@ -55,7 +56,7 @@ export function listingChat(f) {
     }
 
     function show(toBottom = false) {
-        renderMessages(list, messages, { me, toBottom, onReply: setReply, onHide: hide });
+        renderMessages(list, messages, { me, toBottom, onReply: setReply, onHide: hide, onMute: mute });
         empty.hidden = messages.length > 0;
         count.hidden = messages.length === 0;
         count.textContent = String(messages.length);
@@ -70,6 +71,14 @@ export function listingChat(f) {
         } catch {
             /* service momentarily unreachable: retry on the next tick */
         }
+    }
+
+    // Mute someone for a while (nothing is sent).
+    function mute(m) {
+        openMuteDialog({
+            user: m.from, pseudo: m.pseudo, quote: m.text ?? '',
+            onDone: () => { messages = messages.filter((x) => x.from !== m.from); show(); },
+        });
     }
 
     async function hide(m) {

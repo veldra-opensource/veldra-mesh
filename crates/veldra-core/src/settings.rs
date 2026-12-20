@@ -115,6 +115,10 @@ pub struct Settings {
     /// Pauses (only once) a download that contains an
     /// executable while its listing is neither "Software" nor "Game".
     pub pause_executables: bool,
+    /// Newcomer mode (#239) until this date (Unix seconds, 0 = off): the
+    /// catalogue also hides "doubtful" sharers and X content, and every
+    /// download with an executable is paused once, software included.
+    pub newcomer_until: u64,
     pub protection: Protection,
     pub start_with_pc: bool,
     /// With the window closed, Home notifications are also shown as
@@ -157,6 +161,7 @@ impl Default for Settings {
             max_active_downloads: 4,
             disk_reserve_gb: 2,
             pause_executables: true,
+            newcomer_until: 0,
             protection: Protection::default(),
             // The portable version does not register itself at PC startup
             // (can be enabled in the settings).
@@ -233,6 +238,11 @@ impl Settings {
 
     /// Brings any value outside the allowed choices back to its default value:
     /// the file may have been modified by hand.
+    /// Newcomer mode (#239) is on at `now`.
+    pub fn newcomer(&self, now: u64) -> bool {
+        now < self.newcomer_until
+    }
+
     pub fn sanitized(mut self) -> Self {
         let d = Appearance::default();
         let a = &mut self.appearance;

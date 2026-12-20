@@ -95,6 +95,12 @@ pub async fn mesh_relays() -> CommandResult<Value> {
     service("GET", "/v1/maillage/relais".into(), None).await
 }
 
+/// Network health seen from this PC and its 30-day history (#237).
+#[tauri::command]
+pub async fn mesh_health() -> CommandResult<Value> {
+    service("GET", "/v1/maillage/sante".into(), None).await
+}
+
 /// Latest messages of the user's room.
 #[tauri::command]
 pub async fn chat_messages() -> CommandResult<Value> {
@@ -354,6 +360,45 @@ pub async fn chat_unhide(user: String) -> CommandResult<Value> {
         return Err("Personne inconnue.".into());
     }
     service("DELETE", format!("/v1/messagerie/masques/{user}"), None).await
+}
+
+/// People muted for now (rooms, private messages, forum).
+#[tauri::command]
+pub async fn chat_mutes() -> CommandResult<Value> {
+    service("GET", "/v1/messagerie/sourdines".into(), None).await
+}
+
+/// Mutes someone until `until` (0: until lifted), where asked. Nothing is
+/// sent: it stays on this PC.
+#[tauri::command]
+pub async fn chat_mute(
+    user: String,
+    pseudo: String,
+    until: u64,
+    chat: bool,
+    direct: bool,
+    forum: bool,
+) -> CommandResult<Value> {
+    if !is_hex_key(&user) {
+        return Err("Personne inconnue.".into());
+    }
+    service(
+        "POST",
+        "/v1/messagerie/sourdines".into(),
+        Some(json!({
+            "user": user, "pseudo": pseudo, "until": until,
+            "chat": chat, "direct": direct, "forum": forum,
+        })),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn chat_unmute(user: String) -> CommandResult<Value> {
+    if !is_hex_key(&user) {
+        return Err("Personne inconnue.".into());
+    }
+    service("DELETE", format!("/v1/messagerie/sourdines/{user}"), None).await
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
  * or the app depending on the session ("Remember me" included).
  */
 import { api, WEB } from './api.js';
+import { initAbout } from './about.js';
 import { initAuth } from './auth.js';
 import { initBackup } from './backup.js';
 import { initCatalogue } from './catalogue.js';
@@ -21,8 +22,12 @@ import { initShell } from './shell.js';
 import { initUpdates } from './updates.js';
 import { initWishes } from './wishes.js';
 import { initWiki } from './wiki.js';
+import { initForum } from './forum.js';
 import { initScan } from './scan.js';
 import { initMesh } from './mesh.js';
+import { initMeshHealth } from './mesh-health.js';
+import { initJournal } from './journal.js';
+import { initNewcomer } from './newcomer.js';
 import { initCatalogueSync } from './catalogue-sync.js';
 import { initScanStrip } from './scan-strip.js';
 import { toast } from './ui.js';
@@ -36,7 +41,7 @@ if (WEB) {
 }
 
 const auth = initAuth(enterApp);
-initBackup();
+initBackup((session) => enterApp(session));
 initOnboarding(interfacePrefs);
 initCatalogue();
 initChannels();
@@ -49,7 +54,12 @@ const messaging = initMessaging();
 initShares();
 initWishes();
 initWiki();
+const forum = initForum();
 initMesh();
+initMeshHealth();
+initJournal();
+initNewcomer();
+initAbout();
 const settings = initSettings({
     onRenamed: (session) => shell.showSession(session),
     onDeleted: () => leaveApp(),
@@ -59,6 +69,7 @@ const shell = initShell({
     onViewChange: (view) => {
         if (view === 'reglages') settings.open();
         if (view === 'accueil') home.shown();
+        if (view === 'forum') forum.shown();
     },
 });
 

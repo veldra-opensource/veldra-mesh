@@ -1,7 +1,8 @@
 # Contrôles de sécurité de chaque push, sur le Forgejo de travail (GitHub
-# ignore ce dossier) : légers, sur la machine de test Windows.
-#   cargo deny + cargo audit, clippy strict, hadolint + trivy (Dockerfile,
-#   failles des dépendances, secrets).
+# ignore ce dossier), en parallèle (#249) :
+#   linux (runner linux302, sans verrou) : cargo deny + cargo audit, clippy
+#   strict sous Linux, hadolint + trivy (Dockerfile, failles, secrets) ;
+#   windows (machine de test) : clippy strict sous Windows.
 # Les contrôles lourds tournent la nuit : securite-nuit.yml (CodeQL, image
 # Docker de base) et fuzzing.yml. Détail et exceptions : docs/SECURITE.md.
 name: Sécurité
@@ -9,17 +10,49 @@ on:
   push:
   workflow_dispatch:
 
-env:
-  # Cache de compilation partagé de la machine de test.
-  RUSTC_WRAPPER: C:\ci\outils\sccache\sccache.exe
-  SCCACHE_DIR: C:\ci\cache\sccache
-  CARGO_INCREMENTAL: "0"
-  CARGO_BUILD_JOBS: "4"
-
 jobs:
+  linux:
+    runs-on: linux302
+    timeout-minutes: 60
+    env:
+      CARGO_TARGET_DIR: /home/ci/target-securite
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "3"
+    steps:
+      - name: Récupérer le code
+        env:
+          JETON: ${{ forgejo.token }}
+        run: |
+          set -eu
+          git config --global --get safe.directory > /dev/null || git config --global --add safe.directory '*'
+          git init -q .
+          git -c http.extraHeader="Authorization: token $JETON" fetch -q --depth=1 \
+            "${{ forgejo.server_url }}/${{ forgejo.repository }}.git" "${{ forgejo.ref }}"
+          git checkout -q --force FETCH_HEAD
+          echo "Commit contrôlé : $(git rev-parse HEAD)"
+      - name: Wait for free memory (several jobs at once)
+        run: sh outils/circuit/attendre-memoire.sh
+      - name: Dépendances (cargo deny, cargo audit)
+        if: ${{ !cancelled() }}
+        run: sh outils/securite/controles.sh dependances
+      - name: Clippy strict (Linux)
+        if: ${{ !cancelled() }}
+        run: sh outils/securite/controles.sh clippy
+      - name: Docker (hadolint, trivy)
+        if: ${{ !cancelled() }}
+        run: sh outils/securite/controles.sh docker
+
   windows:
     runs-on: windows
-    timeout-minutes: 90
+    env:
+      # Cache de compilation partagé de la machine de test.
+      RUSTC_WRAPPER: C:\ci\outils\sccache\sccache.exe
+      SCCACHE_DIR: C:\ci\cache\sccache
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "4"
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 90 min (#248).
+    timeout-minutes: 390
     steps:
       - name: Récupérer le code
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
@@ -41,23 +74,11 @@ jobs:
         run: |
           & 'C:\ci\veldra-mesh-securite\outils\circuit\machine-lock.ps1' take -Who '${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}' -MaxMinutes 100
           exit $LASTEXITCODE
-      - name: Dépendances (cargo deny, cargo audit)
-        if: ${{ !cancelled() }}
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
-        run: |
-          & 'C:\ci\veldra-mesh-securite\outils\securite\controles.ps1' -Controle dependances -Depot 'C:\ci\veldra-mesh-securite'
-          exit $LASTEXITCODE
-      - name: Clippy strict
+      - name: Clippy strict (Windows)
         if: ${{ !cancelled() }}
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
         run: |
           & 'C:\ci\veldra-mesh-securite\outils\securite\controles.ps1' -Controle clippy -Depot 'C:\ci\veldra-mesh-securite'
-          exit $LASTEXITCODE
-      - name: Docker (hadolint, trivy)
-        if: ${{ !cancelled() }}
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 '{0}'))); exit $LASTEXITCODE"
-        run: |
-          & 'C:\ci\veldra-mesh-securite\outils\securite\controles.ps1' -Controle docker -Depot 'C:\ci\veldra-mesh-securite'
           exit $LASTEXITCODE
       - name: Free the machine
         if: ${{ always() }}

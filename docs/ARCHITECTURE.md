@@ -31,6 +31,8 @@ code and docs for each French one you may meet there.
 | boutique | shop | Plugin store (Settings › Shop) |
 | retraits | revocations | Signed list of withdrawn plugins / listings |
 | avis | review | Signed rating/comment on a listing |
+| vide (fiche vide) | bare (bare listing) | Listing with no description, picture or details |
+| signalement | removal vote | Signed request to mask a listing |
 | souhait, envie | wish | A request for content someone wants |
 | demande | request | A wish published on the DHT (`veldra:demande:v1`) |
 | salon | room | Chat room (one per listing, or public) |
@@ -58,6 +60,9 @@ code and docs for each French one you may meet there.
 | journal | log | `journal-veldra.txt`, service log |
 | barre | tray | System tray icon (`veldra --barre`) |
 | page web | web page | Relay's browser UI |
+| autonome | standalone | Server whose account was made on its own web page (`compte-serveur.json`) |
+| relié | linked | Server that follows the account of the app linked to it |
+| relier | link | Pair an app with a server by a 6-digit code (`POST /web/relier`) |
 | paquet | package | Shop package / installer package |
 
 Peer-to-peer file sharing software with no central server, for Windows and Linux.
@@ -222,9 +227,14 @@ deleting anything. Turning a source off removes its listings.
   finally those nobody has news of for 24 h) and fetches the checks made by
   others (public route `/v1/sante?apres=N`, only checks made by this
   service, 5,000 at most). A torrent seen alive by a peer is not checked here.
-  A listing is hidden from the catalogue after two checks from this PC with no source at all,
-  if nobody has seen it alive for 12 h. It comes back as soon as a check (from
-  this PC or a peer) sees it alive. A peer saying "dead" hides nothing: it
+  A listing is hidden from the catalogue as soon as the last check from this
+  PC finds no source at all, even if it was seen alive a few minutes before:
+  zero sources means nothing to download. A single empty check is checked
+  again an hour later, in case the DHT missed the peers. It comes back as
+  soon as a check from this PC sees it alive. A peer saying
+  "alive" after our empty check moves that torrent to the front of our
+  checks (at most every 15 minutes) but never brings it back on its own. A
+  peer saying "dead" hides nothing: it
   only moves that torrent to the front of our checks. Archive.org listings
   and the user's own are never hidden. A hidden listing can still be
   opened from a download. .torrent folders benefit from the same
@@ -290,6 +300,41 @@ its author's key like "Hide everything from..." (listings and reviews). The aver
 on the catalogue cards, the detail on the listing. Received reviews are passed on with their
 listing. Those written on this PC stay. Local API: `GET`, `POST {rating, text, pseudo}`
 and `DELETE` on `/v1/catalogue/fiche/{id}/avis`.
+
+Bare listings (`service/src/catalogue/bare.rs`): a listing with no description, picture,
+year, tags, external identifier or details beyond the torrent name (complements from
+peers included) is "bare". Bare listings come after the complete ones in the catalogue,
+like those of doubtful sharers. A sharer who is not "fiable" and whose listings here are
+at least 5 and 60 % bare gets a warning. The review carries an optional signed field
+`bare` (`true`/`false`): the answer to "is this listing bare or useless?", so it is about
+a listing, never a person. It is left out of the signed bytes when unset, so older
+reviews keep their signature; older versions drop reviews that carry it. A "yes" without
+stars counts as a two-star voice in the sharer's trust; more "no" than "yes" removes the
+warning. Tables `fiches_bare` and `publisher_bare` are rebuilt with the reputation.
+Local API: `GET` and `POST {value, pseudo}` on `/v1/catalogue/fiche/{id}/vide`; the
+profile lists every listing (`POST /v1/catalogue/publisher/{key}/fiches {offset, limit}`)
+and the reviews received.
+
+Removal votes (`crates/veldra-core/src/removal.rs`, `service/src/catalogue/removals.rs`,
+`service/src/removals.rs`): "Propose removal" at the bottom of a listing, with a reason
+(`fake`, `malware`, `spam`, `illegal`). The vote is signed by the author's share key (prefix
+`veldra-signalement:`), targets the torrent like a review, one vote per author and per torrent,
+the most recent wins, and a vote without a reason is a withdrawal. Votes pass from peer to peer
+like reviews (`GET /v1/signalements?apres=<line>`, fetched after the reviews). Each Veldra counts
+them itself (`refresh_removed`, after each sync and each local vote): a listing is masked once
+at least 3 different people voted, at least 2 of them are trusted, **and** their weight
+reaches 3. The sharers of the listing never count. A trusted voice weighs 1: a vote written
+here, or a key that has both a proof-of-work stamp and a history (a month and five reviews or
+votes received). A stamp alone is cheap to mint for a few keys, so a key that is stamped or old
+but not both weighs 0.5, at most 1 together; a new key 0.25, at most 0.5 together. Without
+trusted voices the total stays under 3, so a batch of fresh keys can never mask a listing. Same limits as reviews (signature, known target, no vote on one's own shares, future
+dates refused, 30 new votes per author per day, 2000 in total, 300 authors per torrent, masked
+sharers dropped). Masked listings go to `fiches_removed` with their exact name key and hash;
+`catalogue_sql::HIDE_REMOVED` drops them from the catalogue search (and so the home page and
+Torznab), peer search answers, keyword alerts and the offline read, **unless** the query is
+their exact torrent name or fingerprint (`exact_query`). A 40-character fingerprint or a magnet
+link typed in the search finds its listings directly. Nothing is deleted. Local API: `GET`,
+`POST {reason}` and `DELETE` on `/v1/catalogue/fiche/{id}/suppression`.
 
 Share wishes (`service/src/wants.rs`): a download with nobody to
 send it is announced on the DHT at the SHA-1 address of `veldra:demande:v1:<hash>`.
@@ -375,6 +420,91 @@ details of each share.
   author. "Hide" (on each message, here and in the language chat)
   hides a person and deletes their kept messages. The list, to
   show them again, is under each listing's room.
+
+## Forum (moderated without moderators)
+
+Community › Forum (#230): topics in four categories (`help`, `requests`,
+`veldra`, `talk`) and replies in threads. Nobody can delete anything: posts
+are folded, never removed, and each person decides what folds on their PC.
+
+- **Signed objects** (`crates/veldra-core/src/forum.rs`): a `Post` (topic or
+  reply, signed by the author's identity, with an optional `PublisherLink`
+  that ties it to their catalogue Trust), a `Signal` (`useful`, `report` with
+  a reason, or `block`, each signed and withdrawable: the newest from an
+  author wins) and a `ModList` (a published list of posts and authors that
+  others may follow).
+- **Cost to post**: each post carries a proof of work (21 bits, about one to
+  two seconds, `veldra_core::work`), computed by the service before keeping
+  it. Daily quota by account age: 5 posts on days 1-2, 10 on days 3-4, 20 up
+  to day 7, then unlimited; a "Reliable" account has no limit, a "Doubtful"
+  one goes back to 5. The account age is when this service first received
+  a post of the author, never the date written in the post (chosen by its
+  author). The quota counts the posts received here in the last 24 hours;
+  only during the first week of a service, while it fetches the whole
+  history, does it go by the dates of the posts.
+- **Community folding** (`service/src/forum/rules.rs`): a post folds when at
+  least 3 people report it and their weights add up to 3 or more (2 and 2 in
+  "stricter" mode). Weight by forum level: very reliable 2, reliable 1.5,
+  fair 1, new 0.25, doubtful 0; the author's own reports do not count. An
+  account with no listing is "fair" after 7 days.
+- **Automatic anti-spam**: the forum level drops one notch for meaningless
+  or copied posts, for more than 5 topics in an hour, or when at least five
+  accounts older than 7 days blocked the author in the last 30 days; two
+  notches when most of their topics are folded. Signs fade after 30 days.
+  Only the forum level changes, never the catalogue Trust.
+- **Signals kept**: only on a post or a person known here; a withdrawal
+  of a signal never received is dropped (it would only tell the world about
+  someone); 2,000 signals at most per author. Beyond 200,000, those of
+  people who never posted go first, then the oldest received.
+- **Blocks are private by default**: blocking from the chat or "My
+  moderation" stays on this PC. The signed `block` signal is sent only when
+  the user ticks the box of the report dialog that says it is public.
+- **Filter of this PC** (`service/src/forum/view.rs`): blocked people (the
+  same list as the chat), hidden words, "doubtful" accounts, accounts younger
+  than 3 days, and the followed lists. Folded posts and topics are sent apart
+  and shown at the bottom with "Show anyway". "Useful" is only a thank-you:
+  it sorts replies and marks the most useful one (two marks at least), and
+  touches neither Trust nor folding.
+- **"Acceptable" and appeals** (#244): `ok` signals (from people who did
+  not report the post, nor its author) hold a fold back: the reports must
+  weigh more, and "acceptable" weighing 4 unfolds it for good. The author
+  of a folded post may send one `appeal` (one sentence, never rewritten);
+  an appeal the community does not follow counts as one more folded post.
+  A reporter whose folding reports of the last 30 days were overturned 3
+  times and more than half the time weighs × 0.5; 5 times and more than two
+  thirds, × 0.
+- **Reports that do not fold**: `spoiler` and `sensitive` blur the post,
+  `offtopic` sends a reply to the bottom, `duplicate:<topic>` folds a topic
+  under the original (with a link), `category:<cat>` lists it in another
+  category. Same thresholds as folding; the author's level does not change.
+- **Tools of a topic's author**: `solved` (a reply, shown first), `slow`
+  (2, 10 or 60 minutes between two replies of one person, checked when a
+  reply is written and when it arrives), `closed` (replies sent after it
+  are refused), `author_fold` (a reply folded for everyone in that topic).
+  Kept only from the topic's author. An author who folded three replies
+  others found useful (2 marks) in 30 days loses the folding power.
+- **Help moderate** (`view::review`): posts with reports or an appeal that
+  are not decided yet, for "fair" accounts or better; never their own posts,
+  people they blocked, posts they voted on or put aside. **Community log**
+  (`view::journal`): folds, restorations, duplicates, moves, blurs and
+  accounts gone "doubtful" in the last 30 days.
+- **Mutes** (`service/src/messaging/mutes.rs`, table `sourdines`): a person
+  muted for a time (or for good) in the rooms, private messages and/or
+  forum. Local only, nothing is sent. Rooms hide them, the forum folds them,
+  private messages are kept without an unread count.
+- **Links**: by default, links of accounts younger than 7 days are plain
+  text (or folded, by choice); others open in the browser after a
+  confirmation, https only (`forum_open_link`).
+- **Exchange** (`service/src/forum/sync.rs`): every 5 minutes, each service
+  pulls `/v1/forum?apres=N` (listing port) from up to 50 peers: posts, then
+  signals and lists, 500 entries a page. Everything is checked again on
+  arrival (signature, proof of work, quota, age under a year). A topic with
+  no reply for 90 days is no longer kept nor relayed (`store.rs`, `tidy`).
+- **Local API**: `/v1/forum/...` (topics, topic, post, signal, moderation,
+  lists, follow, reports, review, review/skip, journal, voters) and
+  `/v1/messagerie/sourdines`. The application signs with the session identity
+  (`app/src-tauri/src/forum.rs`); the server web page reads the forum and
+  sets its filter, and cannot write yet.
 
 ## Network security
 
@@ -486,6 +616,35 @@ port), 30 at most per torrent (`service/src/torrent/trackers.rs`).
   http/https, BEP 15 over udp, `service/src/torrent/scrape.rs`): known sharers and
   downloaders, or the error. Only on click, never as a background task, through the
   VPN if one is set, and nothing if it is down.
+
+## Server web page and standalone server
+
+The relay serves the same interface as the app on port 47821
+(`service/src/web_page.rs`); `app/ui/js/web/backend.js` maps each app
+command to the service's `/v1/…` routes or to the page's own `/web/…` routes.
+
+- **First start**: with no account, the page shows a wizard
+  (`web/setup.js`): create an account, restore a `.veldra` backup, or link an
+  app with a code; then folders, resources and sleep, access and updates.
+- **Standalone / linked**: an account made on the page belongs to the server
+  (`compte-serveur.json`, its own Ed25519 key, mode `autonome`): username,
+  password and backup are changed on the page. When an app links to it, the
+  user picks which account to keep; afterwards the server follows the app's
+  account (mode `relie`), changed in the app only.
+- **Signing**: the browser has no key. Chat, private messages and listing
+  chats go through `/web/me/…`, where the server signs with the account key
+  (`web_page/owner.rs`).
+- **Passwords**: sign-in is a PBKDF2 + HMAC challenge (the password never
+  leaves the browser). When the server must receive a password (creating,
+  restoring, changing it, exporting a backup), the browser seals it for a key
+  the server draws at start (X25519 + HMAC-SHA256, `veldra_core::web_seal`,
+  `web/seal.js`).
+- **Linking**: `POST /web/relier` trades a single-use code (10 minutes, 5
+  tries) for the direct-connection token.
+- **This server**: Settings › This server reuses `app/ui/js/server/` and the
+  direct-connection routes in-process (`web_page/this_server.rs`); the server
+  watches itself and can forward alerts to a webhook (ntfy, Gotify, Discord,
+  Telegram).
 
 ## Ports
 

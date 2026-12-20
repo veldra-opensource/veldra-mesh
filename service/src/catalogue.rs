@@ -12,7 +12,10 @@ use veldra_core::genres::{genres_of, is_known, rules as genre_rules};
 use veldra_core::identity::fingerprint_of;
 use veldra_core::listing::{Category, Listing};
 
+#[cfg(test)]
+mod abuse_tests;
 pub mod alerts;
+pub mod bare;
 mod by_work;
 pub mod channels;
 mod complements;
@@ -24,10 +27,14 @@ mod filters_bench;
 mod fts;
 pub mod hashes;
 pub mod health;
+pub mod key_trust;
 #[cfg(test)]
 mod load;
 pub mod masked;
+pub mod network_health;
+pub mod removals;
 pub mod reputation;
+mod reserved;
 pub mod reviews;
 pub mod steps;
 mod view_indexes;
@@ -146,6 +153,13 @@ pub struct ListingSummary {
     /// Same file published several times: number of copies (see `copies`).
     #[serde(skip_serializing_if = "one")]
     pub copies: u32,
+    /// The sharer mostly sends bare listings (see `bare`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub publisher_bare_warn: bool,
+    /// Masked by removal votes, shown because its exact name was searched
+    /// (see `removals`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
 }
 
 fn one(n: &u32) -> bool {
@@ -233,6 +247,12 @@ pub struct ListingDetail {
     /// own shares.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reputation: Option<reputation::Reputation>,
+    /// No description, picture or details (see `bare`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare: bool,
+    /// Bare listings of the sharer and the warning; absent for my own shares.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publisher_bare: Option<bare::PublisherBare>,
     #[serde(flatten)]
     #[serde(rename = "fiche")]
     pub listing: Listing,
@@ -383,6 +403,7 @@ impl Catalogue {
         };
         catalogue.init_complements()?;
         catalogue.init_reviews()?;
+        catalogue.init_removals()?;
         catalogue.init_works()?;
         catalogue.init_hashes()?;
         catalogue.init_health()?;
@@ -390,8 +411,11 @@ impl Catalogue {
         catalogue.init_quotas()?;
         catalogue.init_rescan()?;
         catalogue.init_reputation()?;
+        catalogue.init_bare()?;
         // Reputation of sharers from the kept reviews (see `reputation`).
         catalogue.refresh_reputation(crate::import::text::now())?;
+        // Listings masked by removal votes (see `removals`).
+        catalogue.refresh_removed(crate::import::text::now())?;
         if version < 3 {
             catalogue.index_all_genres()?;
             catalogue.db.execute_batch("PRAGMA user_version = 3;")?;
@@ -535,6 +559,11 @@ impl Catalogue {
             return Err("Partageur masqué.".into());
         }
         let b = &listing.body;
+        // A peer's listing titled only "Veldra" or "Veldra Mesh": it would
+        // borrow the software's name and say nothing of its content.
+        if origin == ORIGIN_PEER && reserved::is_name_only(&b.title) {
+            return Err("Titre réduit au nom du logiciel.".into());
+        }
         let id = listing.id();
         // One of my listings coming back from a peer, while this PC already has its
         // own listing of the same torrent (published separately, under another
@@ -975,6 +1004,7 @@ impl Catalogue {
         if n > 0 {
             self.drop_orphan_complements()?;
             self.drop_orphan_reviews()?;
+            self.drop_orphan_removals()?;
         }
         Ok(n)
     }
@@ -1056,7 +1086,17 @@ impl Catalogue {
         let mut filters: Vec<String> = Vec::new();
         let mut args: Vec<rusqlite::types::Value> = Vec::new();
 
-        let fts = fts_query(&q.query);
+        // A torrent fingerprint (or a magnet link) finds its listings directly.
+        let hash = veldra_core::catalogue_sql::query_hash(&q.query);
+        let fts = if hash.is_some() {
+            None
+        } else {
+            fts_query(&q.query)
+        };
+        if let Some(hash) = &hash {
+            filters.push("f.id IN (SELECT id FROM fiche_hashes WHERE hash = ?)".into());
+            args.push(hash.clone().into());
+        }
         if let Some(fts) = &fts {
             filters.push("f.id IN (SELECT id FROM fiches_fts WHERE fiches_fts MATCH ?)".into());
             args.push(fts.clone().into());
@@ -1077,6 +1117,10 @@ impl Catalogue {
         }
         // Dead torrents (see `health`): hidden until seen again.
         filters.push(veldra_core::catalogue_sql::HIDE_DEAD.into());
+        // Masked by removal votes, unless searched by exact name (see `removals`).
+        filters.push(veldra_core::catalogue_sql::HIDE_REMOVED.into());
+        let exact = veldra_core::catalogue_sql::exact_query(&q.query);
+        args.extend([exact.clone().into(), exact.into()]);
         // Same file published several times: a single card (see `copies`).
         filters.push(copies::hide_lesser_sql());
         args.push(copies::doubtful_arg());
@@ -1165,6 +1209,14 @@ impl Catalogue {
             "annee_asc" => "f.year IS NULL, f.year ASC, f.title COLLATE NOCASE",
             "taille" => "f.size_bytes DESC",
             "taille_asc" => "f.size_bytes ASC",
+            // Trust of the sharer (#239): rated sharers by score, then
+            // Archive.org and this PC, then the unknown ones.
+            "confiance" => {
+                "coalesce((SELECT CASE WHEN p.weight >= 0.5 THEN p.score END \
+                 FROM publisher_reputation p WHERE p.publisher = f.publisher), \
+                 CASE WHEN f.origin IN ('archive', 'moi') THEN 0.4 ELSE -0.1 END) DESC, \
+                 f.added_at DESC, f.rowid DESC"
+            }
             // Arrival date on this PC: an Archive.org import (dated the day
             // of the import) no longer hides the listings received from peers after it.
             // On equal dates (listings from before this date, see migration 16),
@@ -1189,14 +1241,17 @@ impl Catalogue {
         // The listings of dubious sharers come after all the others
         // (see `reputation`): two lists one after the other, each in
         // the requested order. Without a dubious sharer, a single one.
+        // Bare listings (see `bare`) come after the complete ones in the same way.
         let demoted: bool = self.db.query_row(
-            "SELECT EXISTS (SELECT 1 FROM fiches_reputation WHERE score <= ?1)",
+            "SELECT EXISTS (SELECT 1 FROM fiches_reputation WHERE score <= ?1)
+                 OR EXISTS (SELECT 1 FROM fiches_bare)",
             [reputation::DOUBTFUL],
             |r| r.get(0),
         )?;
+        let lower = format!("({} OR {})", reputation::BELOW_SQL, bare::IS_BARE_SQL);
         let items = if demoted {
             let mut low = filters.clone();
-            low.push(reputation::BELOW_SQL.into());
+            low.push(lower.clone());
             let mut low_args = args.clone();
             low_args.push(reputation::DOUBTFUL.into());
             let low_where = where_clause(&low);
@@ -1208,20 +1263,14 @@ impl Catalogue {
                 .first()
                 .map_or(0, |(_, n)| *n);
             let mut high = filters.clone();
-            high.push(format!("NOT {}", reputation::BELOW_SQL));
+            high.push(format!("NOT {lower}"));
             let mut high_args = args.clone();
             high_args.push(reputation::DOUBTFUL.into());
             let high_total = total.saturating_sub(low_total);
             tracker.passed(steps::Step::Page);
             let mut items = Vec::new();
             if q.offset < high_total {
-                items = self.page(
-                    &where_clause(&high),
-                    &high_args,
-                    order,
-                    limit,
-                    q.offset,
-                )?;
+                items = self.page(&where_clause(&high), &high_args, order, limit, q.offset)?;
             }
             let room = limit.saturating_sub(items.len() as u32);
             if room > 0 && low_total > 0 {
@@ -1270,7 +1319,9 @@ impl Catalogue {
                     {rating},
                     (SELECT printf('%.4f|%.4f', score, weight) FROM publisher_reputation p
                      WHERE p.publisher = f.publisher),
-                    {copies}
+                    {copies},
+                    coalesce((SELECT warn FROM publisher_bare b WHERE b.publisher = f.publisher), 0),
+                    EXISTS (SELECT 1 FROM fiches_removed x WHERE x.id = f.id)
              FROM fiches f
              WHERE f.rowid IN (SELECT f.rowid FROM fiches f {full_where}
                                ORDER BY {order} LIMIT {limit} OFFSET {offset})
@@ -1294,6 +1345,8 @@ impl Catalogue {
                 let rating = reviews::parse_rating(r.get(12)?);
                 let reputation: Option<String> = r.get(13)?;
                 let copies: u32 = r.get(14)?;
+                let publisher_bare_warn: bool = r.get(15)?;
+                let removed: bool = r.get(16)?;
                 let origin: String = r.get(9)?;
                 Ok(ListingSummary {
                     id: r.get(0)?,
@@ -1315,6 +1368,8 @@ impl Catalogue {
                         .unwrap_or_default(),
                     rating,
                     copies,
+                    publisher_bare_warn,
+                    removed,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1362,7 +1417,39 @@ impl Catalogue {
                 [],
             )?;
         }
+        if !done("titres-nom-logiciel")? {
+            let removed = self.remove_name_only_titles()?;
+            if removed > 0 {
+                eprintln!("catalogue cleanup: {removed} listings titled only \"Veldra\" removed");
+            }
+            self.db.execute(
+                "INSERT OR IGNORE INTO taches_faites (name) VALUES ('titres-nom-logiciel')",
+                [],
+            )?;
+        }
         Ok(())
+    }
+
+    /// Removes the peers' listings titled only with the software's name
+    /// (see `reserved`), kept before they were refused.
+    fn remove_name_only_titles(&self) -> rusqlite::Result<usize> {
+        let ids: Vec<String> = {
+            let mut stmt = self.db.prepare(
+                "SELECT id, title FROM fiches WHERE origin = ?1 AND title LIKE '%v%ldra%'",
+            )?;
+            let rows = stmt.query_map([ORIGIN_PEER], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            rows.filter_map(Result::ok)
+                .filter(|(_, title)| reserved::is_name_only(title))
+                .map(|(id, _)| id)
+                .collect()
+        };
+        let mut removed = 0;
+        for id in ids {
+            removed += self.remove_where("id = ?1", &id)?;
+        }
+        Ok(removed)
     }
 
     /// Adds to existing listings their hyphenated words written as
@@ -1428,9 +1515,12 @@ impl Catalogue {
         }
         self.db
             .query_row(
-                "SELECT json_extract(json, '$.image_hex') FROM complements
-                 WHERE fiche_id = ?1 AND json_extract(json, '$.image_hex') IS NOT NULL
-                 ORDER BY published_at DESC LIMIT 1",
+                &format!(
+                    "SELECT json_extract(c.json, '$.image_hex') FROM complements c
+                     WHERE c.fiche_id = ?1 AND json_extract(c.json, '$.image_hex') IS NOT NULL
+                     {} LIMIT 1",
+                    complements::CHOICE_ORDER
+                ),
                 [id],
                 |r| r.get(0),
             )
@@ -1472,9 +1562,14 @@ impl Catalogue {
         let genres = self.genres_of_listing(id);
         Ok(row.and_then(|(json, origin)| {
             let mut listing: Listing = serde_json::from_str(&json).ok()?;
-            let reputation = (origin != crate::shares::ORIGIN)
+            let theirs = origin != crate::shares::ORIGIN;
+            let reputation = theirs
                 .then(|| self.reputation_of(&listing.body.publisher).ok())
                 .flatten();
+            let publisher_bare = theirs
+                .then(|| self.publisher_bare(&listing.body.publisher).ok().flatten())
+                .flatten();
+            let bare = self.is_bare(id).unwrap_or(false);
             // Display only: the signed listing stays intact in the database.
             if let Some(c) = &complement {
                 crate::enrich::apply_complement(&mut listing.body, &c.body);
@@ -1496,6 +1591,8 @@ impl Catalogue {
                 health,
                 nfo: crate::nfo::from_details(&listing.body.details),
                 reputation,
+                bare,
+                publisher_bare,
                 listing,
             })
         }))
@@ -1551,6 +1648,7 @@ impl Catalogue {
         if removed > 0 {
             self.drop_orphan_complements()?;
             self.drop_orphan_reviews()?;
+            self.drop_orphan_removals()?;
             self.db.execute_batch("VACUUM;")?;
         }
         Ok(removed)
@@ -1979,6 +2077,38 @@ mod tests {
         assert_eq!(found(&c), 1);
     }
 
+    /// A peer's listing titled only "Veldra" is refused; those kept before
+    /// go away with `tidy_once`, the other titles stay.
+    #[test]
+    fn name_only_titles_from_peers_are_dropped() {
+        let c = Catalogue::in_memory().unwrap();
+        let (_, sample) = filled().since(0, 1).unwrap().remove(0);
+        let id = veldra_core::Identity::generate();
+        let signed = |title: &str, source: &str| {
+            let mut body = sample.body.clone();
+            body.publisher = id.public_key_hex();
+            body.title = title.into();
+            body.external_ids =
+                std::collections::BTreeMap::from([("essai".to_owned(), source.to_owned())]);
+            body.sign(&id).unwrap()
+        };
+        assert!(c.insert(&signed("Veldra", "a"), "pair").is_err());
+        assert!(c.insert(&signed("Veldra Mesh 1080p", "b"), "pair").is_err());
+        c.insert(&signed("Les chroniques de Veldra", "c"), "pair")
+            .unwrap();
+        // Kept before the rule: received while it did not exist yet.
+        c.insert(&signed("VELDRA", "d"), "moi").unwrap();
+        c.db.execute_batch("UPDATE fiches SET origin = 'pair'")
+            .unwrap();
+        let count = |c: &Catalogue| -> i64 {
+            c.db.query_row("SELECT COUNT(*) FROM fiches", [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(count(&c), 2);
+        c.tidy_once().unwrap();
+        assert_eq!(count(&c), 1);
+    }
+
     /// "One Piece": the listing that has these words in its title comes before
     /// those, more recent, that only have them in their description.
     #[test]
@@ -2242,6 +2372,21 @@ mod episode_tests {
 #[cfg(test)]
 mod query_tests {
     use super::*;
+
+    #[test]
+    fn trust_sort_runs_and_keeps_every_listing() {
+        let c = Catalogue::in_memory().unwrap();
+        crate::testdata::seed(&c).unwrap();
+        let q = |sort: &str| SearchQuery {
+            sort: sort.into(),
+            limit: 100,
+            ..Default::default()
+        };
+        let recent = c.search(&q("recent")).unwrap();
+        let trust = c.search(&q("confiance")).unwrap();
+        assert_eq!(trust.total, recent.total);
+        assert_eq!(trust.items.len(), recent.items.len());
+    }
 
     #[test]
     fn full_ui_query() {

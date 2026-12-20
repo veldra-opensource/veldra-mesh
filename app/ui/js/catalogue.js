@@ -10,6 +10,8 @@ import { CATEGORIES, card, lazyImages, originLabel, poster, spread } from './cat
 import { listingChat } from './listing-chat.js';
 import { listingExtras } from './listing-extras.js';
 import { listingReviews } from './listing-reviews.js';
+import { listingRemoval } from './listing-removal.js';
+import { initHashLookup } from './hash-lookup.js';
 import { renderShowcase } from './catalogue-showcase.js';
 import { downloadButton } from './destination.js';
 import { locale, t } from './i18n.js';
@@ -22,6 +24,7 @@ import { followButton } from './channels.js';
 import { laterButton, laterIds, laterMark } from './later.js';
 import { listingCopies } from './listing-copies.js';
 import { moreProgress, randomId, stepNow } from './catalogue-more.js';
+import { welcomeBanner } from './catalogue-welcome.js';
 
 export { CATEGORIES, episodeBadge, poster } from './catalogue-cards.js';
 const PAGE = 50;
@@ -71,6 +74,18 @@ export function initCatalogue() {
     const search = document.querySelector('[data-search]');
     const dialog = document.getElementById('listing-dialog');
     bindDialog(dialog);
+    // First days: "Archive.org first, the rest is on its way" (before the
+    // display modes, which mark this PC as an older installation).
+    chips.before(welcomeBanner());
+
+    // A new list starts at its top, header and tabs in view. Only #content
+    // scrolls; a list replaced under a scrolled page left the catalogue's
+    // header half hidden under the top bar (#242).
+    const content = document.getElementById('content');
+    const toTop = () => content.scrollTo({ top: 0 });
+    const showListTop = () => {
+        if (chips.getBoundingClientRect().top < content.getBoundingClientRect().top) toTop();
+    };
 
     const state = {
         category: null, genre: null, query: '', offset: 0, loaded: false, request: 0, later: false,
@@ -109,9 +124,12 @@ export function initCatalogue() {
     busyBar.after(offlineBar);
     document.addEventListener('catalogue:work', (event) => {
         dialog.close();
-        const { work, title } = event.detail;
+        toTop();
+        const { work, title, query } = event.detail;
         if (!work) {
-            search.value = title;
+            // Without a work id, search its title alone: the year in brackets
+            // is rarely in the torrent names and found nothing, not even this listing (#242).
+            search.value = query ?? title;
             search.dispatchEvent(new Event('input', { bubbles: true }));
             return;
         }
@@ -259,7 +277,10 @@ export function initCatalogue() {
             if (append) {
                 progress.clearSkeletons();
                 grid.append(...cards);
-            } else grid.replaceChildren(...cards);
+            } else {
+                grid.replaceChildren(...cards);
+                showListTop();
+            }
             if (state.mode === 'vitrine') drawShowcase();
             if (suivi) progress.images(cards).then(() => { if (ticket === state.request) more.hidden = last; });
             else more.hidden = last;
@@ -471,6 +492,11 @@ export function initCatalogue() {
         }, pause);
     };
     search.addEventListener('input', onSearch);
+    // A pasted magnet link or fingerprint: its listing in a card under the bar (#235).
+    initHashLookup(search, {
+        onOpen: (id) => openListing(dialog, id),
+        onRemote: () => { if (location.hash !== '#catalogue') location.hash = 'catalogue'; },
+    });
 
     // X content: same setting as in Settings, editable in place.
     const adult = filters.elements.adult;
@@ -699,10 +725,11 @@ function listingView(f) {
     const allOfWork = ['film', 'serie'].includes(f.category) && el('button', {
         class: 'btn btn--ghost btn--block listing__work', type: 'button',
         onclick: () => document.dispatchEvent(new CustomEvent('catalogue:work', {
-            detail: { work: f.work ?? null, title: f.year ? `${f.title} (${f.year})` : f.title },
+            detail: { work: f.work ?? null, title: f.year ? `${f.title} (${f.year})` : f.title, query: f.title },
         })),
     }, icon('grid', 'icon--sm'), t(f.category === 'serie' ? 'cat.workSerie' : 'cat.workFilm'));
 
+    const removal = listingRemoval(f);
     const extras = listingExtras(f);
     const owned = extras.pop();
     const actions = el('div', { class: 'fb-actions' },
@@ -717,9 +744,11 @@ function listingView(f) {
 
     const left = el('div', { class: 'fb-col fb-col--left' },
         poster(f.category, f.title, f.image_hex), download, laterButton(f), actions, owned,
-        !f.magnet && el('p', { class: 'field__help', text: t('cat.noLink') }));
+        !f.magnet && el('p', { class: 'field__help', text: t('cat.noLink') }),
+        removal.button);
 
     const center = el('div', { class: 'fb-col fb-col--center' },
+        removal.card,
         listingCopies(f),
         safety.card,
         exeCheck.result,

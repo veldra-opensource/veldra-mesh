@@ -19,15 +19,20 @@ on:
 
 jobs:
   linux:
-    runs-on: wsl-debian
-    timeout-minutes: 90
+    runs-on: linux302
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 90 min (#248).
+    timeout-minutes: 390
+    env:
+      CARGO_TARGET_DIR: /home/ci/target-fuzz
+      CARGO_BUILD_JOBS: "3"
     steps:
       - name: Récupérer le code
         env:
           JETON: ${{ forgejo.token }}
         run: |
           set -eu
-          git config --global --add safe.directory '*'
+          git config --global --get safe.directory > /dev/null || git config --global --add safe.directory '*'
           git init -q .
           git -c http.extraHeader="Authorization: token $JETON" fetch -q --depth=1 \
             "${{ forgejo.server_url }}/${{ forgejo.repository }}.git" "${{ forgejo.ref }}"
@@ -37,6 +42,8 @@ jobs:
         env:
           LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
         run: sh outils/circuit/machine-lock.sh take "$LOCK_WHO" 100
+      - name: Wait for free memory (several jobs at once)
+        run: sh outils/circuit/attendre-memoire.sh
       - name: Fuzzing
         env:
           NUIT: ${{ forgejo.event_name == 'schedule' }}

@@ -34,8 +34,12 @@
     <link rel="stylesheet" href="css/wishes.css">
     <link rel="stylesheet" href="css/plugins.css">
     <link rel="stylesheet" href="css/mesh.css">
+    <link rel="stylesheet" href="css/mesh-health.css">
+    <link rel="stylesheet" href="css/journal.css">
+    <link rel="stylesheet" href="css/newcomer.css">
     <link rel="stylesheet" href="css/server.css">
     <link rel="stylesheet" href="css/wiki.css">
+    <link rel="stylesheet" href="css/forum.css">
     <link rel="stylesheet" href="css/seed-time.css">
     <link rel="stylesheet" href="css/channels.css">
     <link rel="stylesheet" href="css/subtitles.css">
@@ -43,9 +47,12 @@
     <link rel="stylesheet" href="css/alerts.css">
     <link rel="stylesheet" href="css/my-stats.css">
     <link rel="stylesheet" href="css/listing-copies.css">
+    <link rel="stylesheet" href="css/listing-removal.css">
     <link rel="stylesheet" href="css/library.css">
     <link rel="stylesheet" href="css/protection.css">
     <link rel="stylesheet" href="css/trust.css">
+    <link rel="stylesheet" href="css/hash-lookup.css">
+    <link rel="stylesheet" href="css/backup.css">
     <script type="module" src="js/app.js"></script>
 </head>
 <body>
@@ -176,7 +183,7 @@
                 <p class="alert alert--danger" data-form-error hidden></p>
                 <button class="btn btn--primary btn--block" type="submit" data-i18n="auth.loginButton">Se connecter</button>
                 <p class="form__hint"><span data-i18n="auth.noAccount">Pas encore de compte sur ce PC ?</span> <button type="button" class="link" data-auth-tab="register" data-i18n="auth.register">Créer un compte</button></p>
-                <p class="form__hint"><span data-i18n="backup.newPc">Vous changez de PC ?</span> <button type="button" class="link" data-backup-open data-i18n="backup.restoreLink">Restaurer une sauvegarde</button></p>
+                <p class="form__hint"><span data-i18n="backup.newPc">Vous changez de PC ?</span> <button type="button" class="link" data-backup-open data-i18n="backup.restoreLink">Restaurer une sauvegarde</button> · <button type="button" class="link" data-paper-open data-i18n="paper.restoreLink">Retrouver mon compte avec 24 mots</button></p>
             </form>
 
             <form class="form" id="form-register" role="tabpanel" aria-labelledby="tab-register" novalidate hidden>
@@ -202,7 +209,7 @@
                 </label>
                 <p class="alert alert--danger" data-form-error hidden></p>
                 <button class="btn btn--primary btn--block" type="submit" data-i18n="auth.registerButton">Créer mon compte</button>
-                <p class="form__hint"><span data-i18n="backup.newPc">Vous changez de PC ?</span> <button type="button" class="link" data-backup-open data-i18n="backup.restoreLink">Restaurer une sauvegarde</button></p>
+                <p class="form__hint"><span data-i18n="backup.newPc">Vous changez de PC ?</span> <button type="button" class="link" data-backup-open data-i18n="backup.restoreLink">Restaurer une sauvegarde</button> · <button type="button" class="link" data-paper-open data-i18n="paper.restoreLink">Retrouver mon compte avec 24 mots</button></p>
             </form>
         </div>
     </section>
@@ -244,7 +251,9 @@
             <a class="sidebar__link" href="#telechargements" data-view-link="telechargements"><svg class="icon"><use href="#i-download"/></svg><span class="sidebar__text" data-i18n="nav.downloads">Téléchargements</span><span class="badge sidebar__badge" data-dl-badge hidden></span></a>
             <p class="sidebar__section" data-i18n="nav.community">Communauté</p>
             <a class="sidebar__link" href="#wiki" data-view-link="wiki"><svg class="icon"><use href="#i-book"/></svg><span class="sidebar__text" data-i18n="nav.wiki">Wiki</span></a>
+            <a class="sidebar__link" href="#forum" data-view-link="forum"><svg class="icon"><use href="#i-layers"/></svg><span class="sidebar__text" data-i18n="nav.forum">Forum</span></a>
             <a class="sidebar__link" href="#chat" data-view-link="chat" data-chat-item><svg class="icon"><use href="#i-chat"/></svg><span class="sidebar__text" data-i18n="nav.chat">Chat</span><span class="badge sidebar__badge" data-chat-badge hidden></span></a>
+            <a class="sidebar__link" href="#journal" data-view-link="journal"><svg class="icon"><use href="#i-shield"/></svg><span class="sidebar__text" data-i18n="nav.journal">Journal de modération</span></a>
             <a class="sidebar__link" href="#messages" data-view-link="messages"><svg class="icon"><use href="#i-mail"/></svg><span class="sidebar__text" data-i18n="nav.messages">Messages</span><span class="badge sidebar__badge" data-dm-badge hidden></span></a>
         </nav>
         <div class="sidebar__foot">
@@ -276,6 +285,7 @@
         </div>
 
         <main class="content" id="content">
+            <div class="nv-banner" data-newcomer-banner hidden></div>
             <section class="view home" data-view="accueil">
                 <div class="dash" data-dash hidden></div>
                 <div class="os" data-os>
@@ -392,15 +402,20 @@
                 <div class="view-head">
                     <div>
                         <h1 class="view-head__title"><span data-i18n="nav.mesh">Maillage</span> <span class="badge badge--muted" data-mesh-count>0</span></h1>
-                        <p class="view-head__sub" data-i18n="mesh.sub">Chaque point est un Veldra connecté en ce moment, sans pseudo ni adresse. Attrapez un point avec la souris pour l'emmener ailleurs.</p>
+                        <p class="view-head__sub" data-i18n="mesh.subHealth">L'état du réseau vu depuis votre Veldra, puis la carte des Veldra connectés en ce moment, sans pseudo ni adresse.</p>
                     </div>
-                    <ul class="mesh-legend">
-                        <li><span class="mesh-legend__dot mesh-legend__dot--me"></span><span data-i18n="mesh.you">Vous</span></li>
-                        <li><span class="mesh-legend__dot"></span><span data-i18n="mesh.peer">Veldra connecté</span></li>
-                        <li><span class="mesh-legend__dot mesh-legend__dot--behind"></span><span data-i18n="mesh.behind">Joint par un relais (box fermée, CGNAT)</span></li>
-                        <li><span class="mesh-legend__dot mesh-legend__dot--relay"></span><span data-i18n="mesh.relay">Relais (serveur)</span></li>
-                    </ul>
                 </div>
+                <div class="mh" data-mesh-health hidden></div>
+                <div class="mh-head mh-head--map">
+                    <h2><svg class="icon icon--sm"><use href="#i-network"/></svg><span data-i18n="mesh.mapTitle">Carte du maillage</span></h2>
+                    <span data-i18n="mesh.sub">Chaque point est un Veldra connecté en ce moment, sans pseudo ni adresse. Attrapez un point avec la souris pour l'emmener ailleurs.</span>
+                </div>
+                <ul class="mesh-legend">
+                    <li><span class="mesh-legend__dot mesh-legend__dot--me"></span><span data-i18n="mesh.you">Vous</span></li>
+                    <li><span class="mesh-legend__dot"></span><span data-i18n="mesh.peer">Veldra connecté</span></li>
+                    <li><span class="mesh-legend__dot mesh-legend__dot--behind"></span><span data-i18n="mesh.behind">Joint par un relais (box fermée, CGNAT)</span></li>
+                    <li><span class="mesh-legend__dot mesh-legend__dot--relay"></span><span data-i18n="mesh.relay">Relais (serveur)</span></li>
+                </ul>
                 <div class="mesh-box card" data-mesh-box>
                     <canvas class="mesh-canvas" data-mesh-canvas role="img" data-i18n-title="mesh.canvas" title="Toile des Veldra connectés"></canvas>
                     <p class="mesh-alone" data-mesh-alone data-i18n="mesh.alone" hidden>Personne d'autre n'est connecté pour l'instant. Les autres apparaîtront ici dès qu'ils arrivent.</p>
@@ -505,6 +520,44 @@
                     </div>
                 </div>
                 <div class="wiki" data-wiki></div>
+            </section>
+
+            <section class="view jr-view" data-view="journal" hidden>
+                <div class="view-head">
+                    <div>
+                        <h1 class="view-head__title" data-i18n="nav.journal">Journal de modération</h1>
+                        <p class="view-head__sub" data-i18n="jr.sub">Tout ce qui a été masqué ou replié sur le réseau, combien de personnes l'ont voulu et pourquoi. Chaque Veldra refait le même calcul avec les votes signés : personne ne peut masquer en cachette.</p>
+                    </div>
+                    <button class="btn btn--ghost" type="button" data-jr-export><svg class="icon icon--sm"><use href="#i-download"/></svg><span data-i18n="jr.export">Exporter (CSV)</span></button>
+                </div>
+                <div class="jr-grid">
+                    <div class="card jr-main">
+                        <div class="jr-filters">
+                            <div class="chips" data-jr-filters></div>
+                            <select class="input jr-period" data-jr-period data-i18n-title="jr.period" title="Période"></select>
+                        </div>
+                        <ul class="jr-list" data-jr-list></ul>
+                    </div>
+                    <aside class="jr-side" data-jr-side></aside>
+                </div>
+            </section>
+            <section class="view" data-view="forum" hidden>
+                <div class="view-head">
+                    <div>
+                        <h1 class="view-head__title" data-i18n="nav.forum">Forum</h1>
+                        <p class="view-head__sub" data-i18n="forum.sub">Sans modérateur : chacun signale, la communauté replie, vous gardez la main chez vous.</p>
+                    </div>
+                    <div class="fo-head-actions">
+                        <button class="icon-btn" type="button" data-forum-refresh data-i18n-title="forum.refresh" title="Actualiser" aria-label="Actualiser"><svg class="icon"><use href="#i-refresh"/></svg></button>
+                        <button class="btn btn--primary" type="button" data-forum-new><svg class="icon icon--sm"><use href="#i-plus"/></svg><span data-i18n="forum.newTopic">Nouveau sujet</span></button>
+                    </div>
+                </div>
+                <div class="fo-tabs" role="tablist">
+                    <button type="button" role="tab" aria-selected="true" data-forum-tab="topics"><svg class="icon icon--sm"><use href="#i-chat"/></svg><span data-i18n="forum.tab.topics">Sujets</span></button>
+                    <button type="button" role="tab" aria-selected="false" data-forum-tab="review"><svg class="icon icon--sm"><use href="#i-users"/></svg><span data-i18n="forum.tab.review">Aider à modérer</span><span class="badge" data-forum-review-count hidden></span></button>
+                    <button type="button" role="tab" aria-selected="false" data-forum-tab="mod"><svg class="icon icon--sm"><use href="#i-shield"/></svg><span data-i18n="forum.tab.mod">Ma modération</span><span class="badge badge--muted" data-forum-followed hidden></span></button>
+                </div>
+                <div data-forum-body></div>
             </section>
 
             <section class="view view--talk" data-view="chat" hidden>
@@ -638,6 +691,7 @@
                         <a class="settings-nav__link" href="#reglages" data-target="s-scan"><svg class="icon icon--sm"><use href="#i-refresh"/></svg><span data-i18n="nav.scan">Scan</span></a>
                         <a class="settings-nav__link" href="#reglages" data-target="s-sources"><svg class="icon icon--sm"><use href="#i-network"/></svg><span data-i18n="set.sources">Sources du catalogue</span></a>
                         <a class="settings-nav__link" href="#reglages" data-target="s-confidentialite"><svg class="icon icon--sm"><use href="#i-shield"/></svg><span data-i18n="set.privacy">Confidentialité</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-bloques"><svg class="icon icon--sm"><use href="#i-block"/></svg><span data-i18n="set.blocked">Bloqués et sourdine</span></a>
                         <a class="settings-nav__link" href="#reglages" data-target="s-maj"><svg class="icon icon--sm"><use href="#i-refresh"/></svg><span data-i18n="set.updates">Mises à jour</span></a>
                         <a class="settings-nav__link" href="#reglages" data-target="s-apropos"><svg class="icon icon--sm"><use href="#i-info"/></svg><span data-i18n="set.about">À propos</span></a>
                     </nav>
@@ -704,6 +758,7 @@
                                 <h2 class="section__title" data-i18n="backup.title">Sauvegarde du profil</h2>
                                 <p class="section__text" data-i18n="backup.text">Pour changer de PC : un seul fichier chiffré avec votre compte et sa clé, vos réglages, vos sources, vos clés d'API et vos préférences d'affichage.</p>
                             </div>
+                            <div class="section__group" data-backup-contents hidden></div>
                             <form class="section__group form" data-form="backup-export" novalidate>
                                 <h3 class="section__group-title" data-i18n="backup.exportTitle">Exporter mon profil</h3>
                                 <div class="form form--inline">
@@ -723,11 +778,13 @@
                                 <span class="field__help" data-help="backup" data-i18n="backup.exportHelp">10 caractères minimum, il sera demandé pour restaurer : sans lui, le fichier est illisible. Votre compte garde son mot de passe actuel.</span>
                                 <button class="btn btn--primary" type="submit" data-i18n="backup.exportButton">Exporter ma sauvegarde</button>
                             </form>
+                            <div class="section__group" data-backup-auto hidden></div>
                             <div class="section__group">
                                 <h3 class="section__group-title" data-i18n="backup.restoreTitle">Restaurer une sauvegarde</h3>
                                 <p class="muted" data-i18n="backup.restoreText">Remet sur ce PC un profil exporté ailleurs. La clé de créateur et les fonds d'écran de la Boutique n'en font pas partie.</p>
                                 <button class="btn btn--ghost" type="button" data-backup-open data-i18n="backup.restoreButton">Restaurer une sauvegarde…</button>
                             </div>
+                            <div class="section__group" data-paper-key hidden></div>
                         </section>
 
                         <section class="card section" id="s-apparence">
@@ -793,6 +850,12 @@
                                     <span class="setting__help" data-i18n="set.systemNotifsHelp">Quand la fenêtre est fermée, les nouvelles notifications de l'Accueil s'affichent aussi en bas de l'écran (Windows) ou sur le bureau (Linux). Un clic ouvre Veldra Mesh dessus.</span>
                                     <input class="setting__control" type="checkbox" data-system-notifs>
                                 </label>
+                                <label class="setting switch">
+                                    <span class="setting__label" data-i18n="nv.setting">Mode nouveau venu</span>
+                                    <span class="setting__help" data-i18n="nv.settingHelp">Pendant 7 jours : fiches triées par Confiance, partageurs « Douteux » et Contenu X cachés, tout téléchargement avec un programme mis en pause une fois.</span>
+                                    <input class="setting__control" type="checkbox" data-newcomer-switch>
+                                </label>
+                                <div class="row"><button class="btn btn--ghost btn--sm" type="button" data-newcomer-tour><svg class="icon icon--sm"><use href="#i-play"/></svg><span data-i18n="nv.replay">Revoir la visite</span></button></div>
                             </div>
                         </section>
 
@@ -1220,6 +1283,13 @@
                                 </div>
                                 <button class="btn btn--ghost btn--sm" type="button" data-scan-run><svg class="icon icon--sm"><use href="#i-refresh"/></svg><span data-i18n="scan.run">Relancer TMDB</span></button>
                             </div>
+                            <section class="card section">
+                                <label class="setting switch">
+                                    <span class="setting__label" data-i18n="scan.strip.setting">Bandeau « Import des sources » dans le catalogue</span>
+                                    <span class="setting__help" data-i18n="scan.strip.settingHelp">Montre en haut du catalogue les sources au travail (import, TMDB…). Décocher le masque pour toujours ; recocher le réaffiche tout de suite.</span>
+                                    <input class="setting__control" type="checkbox" data-scan-strip-setting checked>
+                                </label>
+                            </section>
                             <div class="scan-grid" data-scan-sources></div>
                             <section class="card section">
                                 <h3 class="section__title" data-i18n="scan.byCategory">Catalogue par catégorie</h3>
@@ -1345,6 +1415,14 @@
                             </ul>
                         </section>
 
+                        <section class="card section" id="s-bloques">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="blocked.title">Personnes bloquées et en sourdine</h2>
+                                <p class="section__text" data-i18n="blocked.intro">Tout au même endroit : chat, messages privés et forum. Ces listes restent sur ce PC, sauf les blocages que vous avez choisi de rendre publics sur le forum.</p>
+                            </div>
+                            <div data-blocked-settings></div>
+                        </section>
+
                         <section class="card section" id="s-maj">
                             <div class="section__head">
                                 <h2 class="section__title" data-i18n="set.updates">Mises à jour</h2>
@@ -1452,6 +1530,7 @@
                 <label class="check"><input type="checkbox" name="settings" checked><span data-i18n="backup.partSettings">Les réglages et les sources du catalogue</span></label>
                 <label class="check"><input type="checkbox" name="secrets" checked><span data-i18n="backup.partSecrets">Les clés d'API et le mot de passe de la seedbox (dans le trousseau)</span></label>
                 <label class="check"><input type="checkbox" name="display" checked><span data-i18n="backup.partDisplay">Les préférences d'affichage (bureau, notes, fond d'écran)</span></label>
+                <label class="check"><input type="checkbox" name="lists" checked><span data-i18n="backup.partLists">Les personnes bloquées, partageurs masqués, chaînes et séries suivies, alertes et le filtre du forum</span></label>
             </fieldset>
             <p class="muted" data-i18n="backup.replaceNote">Ce qui est restauré remplace ce qui existe déjà sur ce PC. Les dossiers introuvables ici sont laissés de côté.</p>
             <p class="alert alert--danger" data-form-error hidden></p>
@@ -1569,6 +1648,7 @@
     </div>
     <div class="modal__body form">
         <p class="field__help" data-wish-have-help></p>
+        <p class="alert alert--info" data-i18n="wish.haveFirst">Pour dire « Je l'ai », le film doit d'abord être dans « Mes partages » : sans partage, personne ne peut le télécharger. Choisissez-le ci-dessous, ou ajoutez-le comme nouveau partage.</p>
         <input class="input" type="search" data-wish-have-filter data-i18n-placeholder="wish.haveFilter" placeholder="Chercher dans mes partages…" aria-label="Chercher dans mes partages">
         <ul class="wish-found" data-wish-have-list></ul>
         <p class="alert alert--danger" role="alert" data-wish-have-error hidden></p>

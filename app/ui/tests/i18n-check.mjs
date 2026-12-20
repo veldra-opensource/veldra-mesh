@@ -22,8 +22,14 @@ const { frWiki } = await import(join(ui, 'js/locales/fr-wiki.js'));
 const { enWiki } = await import(join(ui, 'js/locales/en-wiki.js'));
 const { frProtection } = await import(join(ui, 'js/locales/fr-protection.js'));
 const { enProtection } = await import(join(ui, 'js/locales/en-protection.js'));
-const fr = { ...frBase, ...frHome, ...frServer, ...frTorznab, ...frDestination, ...frWiki, ...frProtection };
-const en = { ...enBase, ...enHome, ...enServer, ...enTorznab, ...enDestination, ...enWiki, ...enProtection };
+const { frWeb } = await import(join(ui, 'js/locales/fr-web.js'));
+const { enWeb } = await import(join(ui, 'js/locales/en-web.js'));
+const { frForum } = await import(join(ui, 'js/locales/fr-forum.js'));
+const { enForum } = await import(join(ui, 'js/locales/en-forum.js'));
+const { frSafety } = await import(join(ui, 'js/locales/fr-safety.js'));
+const { enSafety } = await import(join(ui, 'js/locales/en-safety.js'));
+const fr = { ...frBase, ...frHome, ...frServer, ...frTorznab, ...frDestination, ...frWiki, ...frProtection, ...frWeb, ...frForum, ...frSafety };
+const en = { ...enBase, ...enHome, ...enServer, ...enTorznab, ...enDestination, ...enWiki, ...enProtection, ...enWeb, ...enForum, ...enSafety };
 
 const html = readFileSync(join(ui, 'index.html'), 'utf8');
 const htmlKeys = [...html.matchAll(/data-i18n(?:-placeholder|-title)?="([^"]+)"/g)].map((m) => m[1]);

@@ -196,7 +196,11 @@ jobs:
       # aws-lc (chiffrement de russh) demande NASM pour Windows 32 bits.
       - uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1
         if: matrix.platform == 'windows-x86'
+      # No build cache on Linux: its veldrad is published and must match a
+      # clean rebuild byte for byte (job "reproductible"). Cached C objects
+      # from an older compiler of the runner image broke that (#252).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: runner.os != 'Linux'
         with:
           key: ${{ matrix.triple }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -553,6 +557,16 @@ jobs:
           else
             echo "tag=v$INPUT_VERSION" >> "$GITHUB_OUTPUT"
           fi
+      - name: Ce qui change (CHANGELOG)
+        id: notes
+        env:
+          TAG: ${{ steps.nom.outputs.tag }}
+        run: |
+          {
+            echo 'texte<<FIN_NOTES'
+            node outils/github/notes-version.mjs "$TAG"
+            echo 'FIN_NOTES'
+          } >> "$GITHUB_OUTPUT"
       - name: Signer la fiche de version
         env:
           CLE_SIGNATURE_MAJ: ${{ secrets.CLE_SIGNATURE_MAJ }}
@@ -566,6 +580,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Veldra Mesh ${{ steps.nom.outputs.tag }}
           body: |
+            ${{ steps.notes.outputs.texte }}
             **🇫🇷 Français** · [🇬🇧 English below](#-install-veldra-mesh)
 
             ## Installer Veldra Mesh

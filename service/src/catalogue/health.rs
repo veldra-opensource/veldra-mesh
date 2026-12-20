@@ -2,13 +2,16 @@
 //!
 //! Each PC probes a few torrents at a time (see
 //! `crate::health`) and shares its probes with the other Veldra nodes. An
-//! "alive" probe from a peer is enough to keep a listing displayed; a
-//! "dead" probe from a peer never hides anything: it only moves
-//! that torrent to the front of our own probes. A listing is hidden (not
-//! deleted) when the last probe of this PC found no source and
-//! nobody has seen it alive since `GRACE`: either after two empty
-//! probes, or `GRACE` after a single one. It reappears as soon as it is seen
-//! alive again.
+//! "alive" probe from a peer is enough to keep displayed a listing this PC
+//! has not probed, never one our last probe found empty; a "dead" probe from a peer never
+//! hides anything: it only moves that torrent to the front of our own
+//! probes. A listing is hidden (not deleted) as soon as the last probe of
+//! this PC found no source, whenever it was last seen alive: zero sources
+//! now means nothing to download. As a DHT probe can miss the peers once,
+//! a single empty probe is checked again after `CONFIRM_AFTER`. An "alive"
+//! probe from a peer after ours makes this PC probe it again soon
+//! (`PEER_ALIVE_RECHECK`); the listing reappears as soon as one of our
+//! probes finds a source.
 //!
 //! Archive.org listings (always served by their servers) and those
 //! of the user are never hidden.
@@ -17,22 +20,22 @@ use rusqlite::{params, OptionalExtension};
 
 use super::Catalogue;
 
-/// Delay without any source seen before hiding a listing: one hour, so
-/// that the catalogue does not show empty torrents for long (it comes back
-/// as soon as a source reappears).
-pub const GRACE: u64 = 3600;
-/// Probes of this PC without any source before hiding (a DHT probe can
-/// miss the peers once).
+/// Empty probes after which the emptiness counts as confirmed (no more
+/// quick recheck, see `CONFIRM_AFTER`).
 const MISSES: u32 = 2;
 /// Seen alive less than this ago (by us or a peer): no need to probe.
 pub const FRESH: u64 = 24 * 3600;
 /// Number of sources announced by a peer above which it is capped (a
 /// malicious peer must not get "4 billion sources" displayed).
 const MAX_REPORTED: u32 = 10_000;
-/// After a first empty probe, we recheck after an hour.
+/// After a first empty probe (listing already hidden), we recheck after an
+/// hour, in case the DHT missed the peers.
 const CONFIRM_AFTER: u64 = 3600;
 /// A hidden listing is probed again twice a day.
 const RECHECK_HIDDEN: u64 = 12 * 3600;
+/// A peer saw alive a torrent our last probe found empty: we probe it
+/// again, at most this often.
+const PEER_ALIVE_RECHECK: u64 = 15 * 60;
 
 /// Probe shared with the other Veldra nodes.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -149,12 +152,12 @@ impl Catalogue {
                  misses = CASE WHEN ?3 THEN 0 ELSE misses + 1 END",
             params![hash.to_lowercase(), peers, alive, now as i64],
         )?;
-        self.refresh_hidden_of(hash, now)
+        self.refresh_hidden_of(hash)
     }
 
     /// Probe requested from the listing ("Check" button): the person
     /// looked themselves, so an empty probe counts as confirmation. The listing
-    /// is hidden immediately, unless someone saw it alive since `GRACE`.
+    /// is hidden immediately, even if it was seen alive a moment ago.
     pub fn record_manual_check(&self, hash: &str, peers: u32, now: u64) -> rusqlite::Result<()> {
         self.record_check(hash, peers, now)?;
         if peers == 0 {
@@ -162,7 +165,7 @@ impl Catalogue {
                 "UPDATE torrent_health SET misses = max(misses, ?2) WHERE hash = ?1",
                 params![hash.to_lowercase(), MISSES],
             )?;
-            self.refresh_hidden_of(hash, now)?;
+            self.refresh_hidden_of(hash)?;
         }
         Ok(())
     }
@@ -220,9 +223,14 @@ impl Catalogue {
                 "INSERT INTO torrent_health (hash, reported_dead_at) VALUES (?1, ?2)
                  ON CONFLICT(hash) DO UPDATE SET reported_dead_at = max(reported_dead_at, ?2)",
             )?;
-            let mut unhide = tx.prepare_cached(
-                "UPDATE torrent_health SET hidden = 0 WHERE hash = ?1 AND hidden = 1",
-            )?;
+            // A peer's "alive" brings back only a listing whose own
+            // probe is not more recent (see `hidden_sql`); otherwise this PC
+            // probes it again first (`health_todo`).
+            let mut unhide = tx.prepare_cached(&format!(
+                "UPDATE torrent_health SET hidden = 0
+                 WHERE hash = ?1 AND hidden = 1 AND NOT {}",
+                hidden_sql()
+            ))?;
             for o in list {
                 let hash = o.h.to_lowercase();
                 if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -244,44 +252,50 @@ impl Catalogue {
         Ok(back)
     }
 
-    fn refresh_hidden_of(&self, hash: &str, now: u64) -> rusqlite::Result<()> {
+    fn refresh_hidden_of(&self, hash: &str) -> rusqlite::Result<()> {
         self.db.execute(
-            &format!("UPDATE torrent_health SET hidden = {HIDDEN} WHERE hash = ?1"),
-            params![
-                hash.to_lowercase(),
-                now.saturating_sub(GRACE) as i64,
-                MISSES
-            ],
+            &format!(
+                "UPDATE torrent_health SET hidden = {} WHERE hash = ?1",
+                hidden_sql()
+            ),
+            [hash.to_lowercase()],
         )?;
         Ok(())
     }
 
-    /// Recomputes all hidden listings (the grace period also passes
-    /// without a new probe). Returns the number of changes.
-    pub fn refresh_hidden(&self, now: u64) -> rusqlite::Result<usize> {
+    /// Recomputes all hidden listings (databases written by an older
+    /// version follow the current rule). Returns the number of changes.
+    pub fn refresh_hidden(&self) -> rusqlite::Result<usize> {
         self.db.execute(
-            &format!("UPDATE torrent_health SET hidden = {HIDDEN} WHERE hidden != {HIDDEN}"),
-            params![
-                rusqlite::types::Null,
-                now.saturating_sub(GRACE) as i64,
-                MISSES
-            ],
+            &format!(
+                "UPDATE torrent_health SET hidden = {0} WHERE hidden != {0}",
+                hidden_sql()
+            ),
+            [],
         )
     }
 
     /// Torrents to probe by this PC, the most useful first: those a peer
-    /// says are dead, those to confirm after an empty probe, hidden listings
-    /// (to bring them back), then those nobody has news of.
+    /// says are dead, those never probed by anyone (shown with 0 sources
+    /// until then), those to confirm after an empty probe or that a peer
+    /// saw alive since our empty probe, hidden listings (to bring them back),
+    /// then those nobody has fresh news of.
+    ///
+    /// Never-probed torrents come before the hidden ones: rechecking every
+    /// hidden listing twice a day can take all of this PC's probes, and new
+    /// listings then waited for days without a first probe.
     pub fn health_todo(&self, now: u64, limit: u32) -> rusqlite::Result<Vec<String>> {
         let now = now as i64;
         let mut stmt = self.db.prepare_cached(
             "SELECT hash FROM (
                  SELECT h.hash AS hash, coalesce(t.checked_at, 0) AS checked,
                    CASE
-                     WHEN t.hash IS NULL THEN 3
+                     WHEN t.hash IS NULL THEN 1
                      WHEN t.reported_dead_at > max(t.alive_at, t.checked_at)
                           AND t.alive_at < ?1 - ?2 THEN 0
-                     WHEN t.misses > 0 AND t.hidden = 0 AND t.checked_at < ?1 - ?3 THEN 1
+                     WHEN t.misses > 0 AND t.misses < ?8 AND t.checked_at < ?1 - ?3 THEN 1
+                     WHEN t.misses > 0 AND t.reported_peers > 0 AND t.reported_at > t.checked_at
+                          AND t.checked_at < ?1 - ?7 THEN 1
                      WHEN t.hidden = 1 AND t.checked_at < ?1 - ?4 THEN 2
                      WHEN t.alive_at < ?1 - ?5 AND t.checked_at < ?1 - ?5 THEN 3
                    END AS rank
@@ -300,11 +314,13 @@ impl Catalogue {
         let rows = stmt.query_map(
             params![
                 now,
-                GRACE as i64,
+                CONFIRM_AFTER as i64,
                 CONFIRM_AFTER as i64,
                 RECHECK_HIDDEN as i64,
                 FRESH as i64,
-                limit
+                limit,
+                PEER_ALIVE_RECHECK as i64,
+                MISSES
             ],
             |r| r.get(0),
         )?;
@@ -358,11 +374,14 @@ impl Catalogue {
     }
 }
 
-/// "Hidden" condition (parameters: ?2 = now minus the grace,
-/// ?3 = empty probes required): last probe empty, nobody has seen it
-/// alive since the grace, and the emptiness is confirmed or has lasted since the grace.
-const HIDDEN: &str = "(misses > 0 AND checked_at >= alive_at AND alive_at < ?2
-     AND (misses >= ?3 OR checked_at < ?2))";
+/// "Hidden" condition: the last probe of this PC found no source. Having
+/// been seen alive before, by us or a peer, even a few minutes before, does
+/// not keep it shown: peers' "alive" only makes us probe it again first
+/// (measured on a real catalogue on 14/12: peers said "alive" after our
+/// empty probe for 4,984 of 5,009 empty listings).
+fn hidden_sql() -> &'static str {
+    "(misses > 0)"
+}
 
 #[cfg(test)]
 mod tests {
@@ -461,12 +480,15 @@ mod tests {
     }
 
     #[test]
-    fn two_empty_probes_hide_then_a_live_peer_brings_back() {
+    fn empty_probe_hides_then_a_live_probe_brings_back() {
         let (c, hash, id) = setup();
         assert!(visible(&c, &id));
         c.record_check(&hash, 0, NOW).unwrap();
-        assert!(visible(&c, &id), "un seul relevé vide ne suffit pas");
-        c.record_check(&hash, 0, NOW + 3600).unwrap();
+        assert!(!visible(&c, &id), "0 sources: hidden at once");
+        // A single empty probe is checked again after an hour.
+        assert!(c.health_todo(NOW + 60, 10).unwrap().is_empty());
+        assert_eq!(c.health_todo(NOW + 3601, 1).unwrap(), vec![hash.clone()]);
+        c.record_check(&hash, 0, NOW + 3601).unwrap();
         assert!(!visible(&c, &id));
         assert_eq!(c.hidden_count().unwrap(), 1);
         // The listing stays directly openable.
@@ -481,7 +503,11 @@ mod tests {
                 NOW + 7200,
             )
             .unwrap();
-        assert_eq!(back, 1);
+        assert_eq!(back, 0, "a peer's alive report is not enough");
+        assert!(!visible(&c, &id));
+        // It goes to the front of our probes; a source brings it back.
+        assert_eq!(c.health_todo(NOW + 7200, 1).unwrap(), vec![hash.clone()]);
+        c.record_check(&hash, 3, NOW + 7260).unwrap();
         assert!(visible(&c, &id));
     }
 
@@ -498,22 +524,80 @@ mod tests {
     }
 
     #[test]
-    fn empty_check_keeps_recently_alive_listing_during_grace() {
+    fn requested_empty_check_hides_even_if_alive_a_moment_ago() {
         let (c, hash, id) = setup();
         c.record_check(&hash, 3, NOW).unwrap();
-        c.record_manual_check(&hash, 0, NOW + 1800).unwrap();
-        assert!(visible(&c, &id));
-        assert!(!c.is_hidden(&id).unwrap());
+        c.record_manual_check(&hash, 0, NOW + 14 * 60).unwrap();
+        assert!(!visible(&c, &id));
+        assert!(c.is_hidden(&id).unwrap());
+        // The listing still says when it was last seen alive.
+        assert_eq!(c.get(&id).unwrap().unwrap().health.unwrap().alive_at, NOW);
     }
 
     #[test]
-    fn single_empty_probe_hides_after_an_hour() {
+    fn peer_seeing_it_alive_does_not_keep_an_empty_listing() {
         let (c, hash, id) = setup();
         c.record_check(&hash, 0, NOW).unwrap();
-        c.refresh_hidden(NOW + GRACE - 60).unwrap();
-        assert!(visible(&c, &id), "moins d'une heure : encore affichée");
-        c.refresh_hidden(NOW + GRACE + 60).unwrap();
-        assert!(!visible(&c, &id), "une heure sans source : retirée");
+        // A peer says it saw sources 14 minutes ago, after our probe.
+        let back = c
+            .record_reports(
+                &[Observation {
+                    h: hash.clone(),
+                    n: 5,
+                    t: NOW + 5 * 3600 - 14 * 60,
+                }],
+                NOW + 5 * 3600,
+            )
+            .unwrap();
+        assert_eq!(back, 0);
+        c.refresh_hidden().unwrap();
+        assert!(!visible(&c, &id), "still 0 sources here: hidden");
+        // ... but we probe it again first, and a source brings it back.
+        assert_eq!(
+            c.health_todo(NOW + 5 * 3600, 1).unwrap(),
+            vec![hash.clone()]
+        );
+        c.record_check(&hash, 2, NOW + 5 * 3600 + 60).unwrap();
+        assert!(visible(&c, &id));
+    }
+
+    #[test]
+    fn peer_alive_long_after_our_old_probe_only_makes_us_probe_first() {
+        let (c, hash, id) = setup();
+        c.record_check(&hash, 0, NOW).unwrap();
+        c.record_check(&hash, 0, NOW + 3600).unwrap();
+        assert!(!visible(&c, &id));
+        let later = NOW + 3600 + FRESH + 60;
+        let back = c
+            .record_reports(
+                &[Observation {
+                    h: hash.clone(),
+                    n: 4,
+                    t: later,
+                }],
+                later,
+            )
+            .unwrap();
+        assert_eq!(back, 0);
+        c.refresh_hidden().unwrap();
+        assert!(!visible(&c, &id));
+        assert_eq!(c.health_todo(later, 1).unwrap(), vec![hash.clone()]);
+        c.record_check(&hash, 4, later + 60).unwrap();
+        assert!(visible(&c, &id));
+    }
+
+    #[test]
+    fn older_database_follows_the_new_rule() {
+        let (c, hash, id) = setup();
+        // Written by a version that kept it shown (seen alive 8 h ago,
+        // checked 41 min ago with no source).
+        c.record_check(&hash, 3, NOW - 8 * 3600).unwrap();
+        c.record_check(&hash, 0, NOW - 41 * 60).unwrap();
+        c.db.execute("UPDATE torrent_health SET hidden = 0", [])
+            .unwrap();
+        assert!(visible(&c, &id));
+        assert_eq!(c.refresh_hidden().unwrap(), 1);
+        assert!(!visible(&c, &id));
         assert!(c.get(&id).unwrap().is_some(), "retirée, pas supprimée");
     }
 
@@ -529,21 +613,17 @@ mod tests {
             NOW,
         )
         .unwrap();
-        c.refresh_hidden(NOW).unwrap();
+        c.refresh_hidden().unwrap();
         assert!(visible(&c, &id));
         assert_eq!(c.health_todo(NOW, 1).unwrap(), vec![hash]);
     }
 
     #[test]
-    fn recently_seen_alive_torrent_stays_shown_during_grace() {
+    fn recently_seen_alive_torrent_hidden_by_an_empty_probe() {
         let (c, hash, id) = setup();
         c.record_check(&hash, 4, NOW).unwrap();
-        c.record_check(&hash, 0, NOW + 60).unwrap();
-        c.record_check(&hash, 0, NOW + 1800).unwrap();
-        assert!(visible(&c, &id));
-        // Grace period over, no news: hidden.
-        c.refresh_hidden(NOW + GRACE + 1).unwrap();
-        assert!(!visible(&c, &id));
+        c.record_check(&hash, 0, NOW + 14 * 60).unwrap();
+        assert!(!visible(&c, &id), "seen 14 min ago, 0 sources: hidden");
     }
 
     #[test]
@@ -611,6 +691,29 @@ mod tests {
                 t: NOW + 1
             }]
         );
+    }
+
+    #[test]
+    fn never_probed_listings_come_before_hidden_rechecks() {
+        let (c, fresh, _) = setup();
+        // Another listing from a peer, hidden after two empty probes.
+        let (_, sample) = c.since(0, 1).unwrap().remove(0);
+        let key = veldra_core::Identity::generate();
+        let dead = "2222222222222222222222222222222222222222".to_owned();
+        let mut body = sample.body.clone();
+        body.title = "Fiche morte".into();
+        body.magnet = Some(format!("magnet:?xt=urn:btih:{dead}"));
+        body.publisher = key.public_key_hex();
+        let listing = body.sign(&key).unwrap();
+        c.insert(&listing, "pair").unwrap();
+        c.record_check(&dead, 0, NOW).unwrap();
+        c.record_check(&dead, 0, NOW + CONFIRM_AFTER + 60).unwrap();
+        c.refresh_hidden().unwrap();
+        assert!(c.is_hidden(&listing.id()).unwrap());
+        // Its recheck is due, but the listing nobody has probed yet goes first.
+        let later = NOW + CONFIRM_AFTER + 60 + RECHECK_HIDDEN + 60;
+        let todo = c.health_todo(later, 2).unwrap();
+        assert_eq!(todo, vec![fresh, dead]);
     }
 
     #[test]

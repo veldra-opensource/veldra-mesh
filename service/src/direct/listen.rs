@@ -69,6 +69,12 @@ fn token() -> std::io::Result<(String, bool)> {
     Ok((t, true))
 }
 
+/// Token handed to an application linked with a code from the web page
+/// (created if needed, like at the first start of the listener).
+pub fn link_token() -> std::io::Result<String> {
+    token().map(|(t, _)| t)
+}
+
 /// `veldrad jeton`: prints the token to paste into the application. Never creates
 /// it: the service does that, under its own account.
 pub fn print_token() -> std::io::Result<()> {
@@ -125,7 +131,9 @@ pub fn start() {
     let token = match token() {
         Ok((t, created)) => {
             if created {
-                eprintln!("direct connection: new token created (to paste in Settings › Server): {t}");
+                eprintln!(
+                    "direct connection: new token created (to paste in Settings › Server): {t}"
+                );
             } else {
                 eprintln!("direct connection: token shown by `veldrad jeton`");
             }
@@ -275,7 +283,7 @@ fn respond(request: Request, guard: &Guard, nonce: Option<&str>, code: u16, valu
 
 type Routed = Result<(Value, bool), (u16, String)>;
 
-fn route(method: &Method, url: &str, body: &[u8]) -> Routed {
+pub(crate) fn route(method: &Method, url: &str, body: &[u8]) -> Routed {
     let path = url
         .strip_prefix(PREFIX)
         .ok_or((404, "Route inconnue.".to_owned()))?;
@@ -321,10 +329,32 @@ fn route(method: &Method, url: &str, body: &[u8]) -> Routed {
                 serde_json::from_slice(body).map_err(|_| (400, "Demande invalide.".to_owned()))?;
             let raw = veldra_core::server_key::open_bytes_from_transport(&value, &token)
                 .map_err(|e| (400, e.to_string()))?;
-            let account: veldra_core::web_account::WebAccount =
-                serde_json::from_slice(&raw).map_err(|_| (400, "Compte illisible.".to_owned()))?;
-            crate::web_page::set_account(&account).map_err(|e| (400, e))?;
+            crate::web_page::account_from_app(&raw).map_err(|e| (409, e))?;
             Ok((json!({ "done": true }), false))
+        }
+        (Method::Get, "/compte-serveur") => {
+            // The application takes the server's own account (chosen by
+            // the user when linking): its key, sealed with the token.
+            let token = existing_token()
+                .ok()
+                .flatten()
+                .ok_or((500, "Jeton du conteneur introuvable.".to_owned()))?;
+            let owner = crate::web_page::owner::load()
+                .ok_or((404, "Ce serveur n'a pas de compte à lui.".to_owned()))?;
+            let mut value = owner.export();
+            if let Some(account) = crate::web_page::account() {
+                value["web"] = json!({
+                    "salt": account.salt,
+                    "iterations": account.iterations,
+                    "check": hex::decode(&account.key)
+                        .map(|k| veldra_core::web_account::proof(&k, "veldra-verification"))
+                        .unwrap_or_default(),
+                });
+            }
+            let raw = serde_json::to_vec(&value).map_err(|e| (500, e.to_string()))?;
+            veldra_core::server_key::seal_bytes_for_transport(&raw, &token)
+                .map(|v| (v, false))
+                .map_err(|e| (500, e.to_string()))
         }
         (Method::Put, "/pageweb") => {
             let page: veldra_core::relay_settings::PageWeb =

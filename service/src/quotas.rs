@@ -25,6 +25,14 @@ const FREE_TOTAL: u64 = if cfg!(test) { 5 } else { 2_000 };
 const FREE_DAILY: u64 = if cfg!(test) { 3 } else { 500 };
 /// Key with a stamp of `BASE_BITS`: total, doubled for each additional bit.
 const BASE_TOTAL: u64 = if cfg!(test) { 10 } else { 10_000 };
+/// Brand-new unstamped keys accepted per day from one origin (address
+/// block of the peer): a peer cannot bring a thousand made-up keys at once.
+/// Not on a fresh install (no listing from peers yet), which receives the
+/// whole catalogue on its first day.
+const NEW_KEYS_PER_ORIGIN: u64 = if cfg!(test) { 5 } else { 100 };
+/// A fresh install takes every key from its first peers for this long
+/// (the whole catalogue arrives at once), then counts them per origin.
+const COLD_WINDOW: u64 = 3600;
 const DAY: u64 = 24 * 3600;
 
 /// True if a key has paid at least the smallest recognized stamp.
@@ -66,18 +74,61 @@ pub fn bits_for(count: u64) -> u32 {
 #[derive(Default)]
 pub struct Daily {
     seen: Mutex<HashMap<String, (u64, u64)>>,
+    /// New keys brought today by each origin: (day, count).
+    origins: Mutex<HashMap<String, (u64, u64)>>,
+    /// Until when new keys are not counted per origin: the first
+    /// `COLD_WINDOW` seconds of a fresh install (no peer listing yet when
+    /// this service started receiving), 0 otherwise.
+    cold_until: std::sync::OnceLock<u64>,
 }
 
 impl Daily {
     /// True if a new listing from `publisher` can enter the catalogue.
     /// To be called just before `insert`, then `accepted` if it went in.
-    pub fn admits(&self, cat: &Catalogue, publisher: &str, now: u64) -> bool {
+    /// `origin`: who brought the listing (see `origin_of_addr`).
+    pub fn admits(&self, cat: &Catalogue, publisher: &str, origin: &str, now: u64) -> bool {
         let bits = cat.key_work(publisher).ok().flatten().map_or(0, |(_, b)| b);
         let today = self.today(publisher, now);
-        today < daily(bits)
-            && cat
-                .count_by_publisher(publisher)
-                .is_ok_and(|n| n < total(bits))
+        let Ok(held) = cat.count_by_publisher(publisher) else {
+            return false;
+        };
+        if today >= daily(bits) || held >= total(bits) {
+            return false;
+        }
+        if stamped(bits) {
+            return true;
+        }
+        let cold_until = *self.cold_until.get_or_init(|| {
+            if cat.has_peer_listings().unwrap_or(true) {
+                0
+            } else {
+                now + COLD_WINDOW
+            }
+        });
+        if held == 0 && now >= cold_until {
+            return self.take_new_key(origin, now);
+        }
+        true
+    }
+
+    /// Counts a brand-new key brought by `origin`; false over the day's limit.
+    fn take_new_key(&self, origin: &str, now: u64) -> bool {
+        let Ok(mut origins) = self.origins.lock() else {
+            return false;
+        };
+        let day = now / DAY;
+        let entry = origins.entry(origin.to_owned()).or_insert((day, 0));
+        if entry.0 != day {
+            *entry = (day, 0);
+        }
+        if entry.1 >= NEW_KEYS_PER_ORIGIN {
+            return false;
+        }
+        entry.1 += 1;
+        if origins.len() > 10_000 {
+            origins.retain(|_, (d, _)| *d == day);
+        }
+        true
     }
 
     pub fn accepted(&self, publisher: &str, now: u64) {
@@ -103,6 +154,22 @@ impl Daily {
             .filter(|(day, _)| *day == now / DAY)
             .map_or(0, |(_, n)| n)
     }
+}
+
+/// Origin of a peer for the quotas: its /24 address block (a few
+/// addresses of the same box or provider count as one).
+/// Origin of a peer address: the Iroh node behind a local alias (all
+/// aliases are on 127.0.0.1), otherwise the /24 block of its IP.
+pub fn origin_of_addr(addr: std::net::SocketAddrV4) -> String {
+    match crate::quic::alias_id(addr) {
+        Some(id) => format!("iroh:{id}"),
+        None => origin_of(*addr.ip()),
+    }
+}
+
+pub fn origin_of(ip: std::net::Ipv4Addr) -> String {
+    let [a, b, c, _] = ip.octets();
+    format!("{a}.{b}.{c}")
 }
 
 /// Computes (outside the catalogue lock) the stamps that are missing for the keys of
@@ -137,6 +204,22 @@ pub fn refresh_own(catalogue: &Mutex<Catalogue>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fresh_install_counts_new_keys_after_the_first_hour() {
+        let cat = Catalogue::in_memory().unwrap();
+        let daily = Daily::default();
+        let t = 1_800_000_000;
+        let key = |i: u32| format!("{i:064x}");
+        // First hour of a fresh install: every new key is taken.
+        assert!((0..20).all(|i| daily.admits(&cat, &key(i), "203.0.113", t)));
+        // Afterwards, even with no peer listing yet, they are counted.
+        let later = t + COLD_WINDOW;
+        let taken = (100..120)
+            .filter(|i| daily.admits(&cat, &key(*i), "203.0.113", later))
+            .count();
+        assert_eq!(taken as u64, NEW_KEYS_PER_ORIGIN);
+    }
 
     #[test]
     fn quota_doubles_with_each_bit() {

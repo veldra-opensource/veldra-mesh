@@ -330,7 +330,7 @@ fn ask_addresses(
     let path = path.finish();
 
     // Entry into the catalog, on its own thread.
-    let (answers, inbox) = std::sync::mpsc::channel::<Answer>();
+    let (answers, inbox) = std::sync::mpsc::channel::<(Answer, String)>();
     let (finished, done) = std::sync::mpsc::channel::<()>();
     let added = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     {
@@ -338,10 +338,16 @@ fn ask_addresses(
         let spawned = std::thread::Builder::new()
             .name("recherche-admission".into())
             .spawn(move || {
-                for mut answer in inbox {
+                for (mut answer, origin) in inbox {
                     answer.listings.truncate(MAX_RESULTS as usize);
-                    let n = crate::peers::admit(&catalogue, &daily, &answer.listings, &answer.keys)
-                        .unwrap_or(0);
+                    let n = crate::peers::admit(
+                        &catalogue,
+                        &daily,
+                        &answer.listings,
+                        &answer.keys,
+                        &origin,
+                    )
+                    .unwrap_or(0);
                     added.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
                 }
                 let _ = finished.send(());
@@ -358,11 +364,17 @@ fn ask_addresses(
                 client.clone(),
                 format!("http://{address}/v1/recherche?{path}"),
             );
+            // Who brought the listings: new keys are counted per origin
+            // here too (see `quotas::Daily::admits`).
+            let origin = address
+                .parse::<std::net::SocketAddrV4>()
+                .map_or_else(|_| address.clone(), crate::quotas::origin_of_addr);
             tasks.spawn(async move {
                 tokio::time::timeout(PEER_TIMEOUT, fetch(&client, &url))
                     .await
                     .ok()
                     .and_then(Result::ok)
+                    .map(|answer| (answer, origin))
             });
         }
         let mut answered = 0;

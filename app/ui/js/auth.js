@@ -142,7 +142,10 @@ function bindRegister(form, onAuthenticated) {
         setLoading(button, true);
         showError(form, null);
         try {
-            onAuthenticated(await api.register(pseudo.value.trim(), password.value, terms.checked));
+            const session = await api.register(pseudo.value.trim(), password.value, terms.checked);
+            // A brand-new account starts in newcomer mode (#239).
+            document.dispatchEvent(new Event('account:created'));
+            onAuthenticated(session);
             form.reset();
         } catch (err) {
             showError(form, errorMessage(err));

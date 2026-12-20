@@ -1,6 +1,6 @@
 # Tests for every push to the work Forgejo (not GitHub): build + tests of
-# veldra-core and veldrad, on Linux (Debian in WSL on the test machine) and on
-# Windows ("windows" runner, the test machine). Both must be green before dev
+# veldra-core and veldrad, on Linux ("linux302" runner, on the Forgejo host,
+# no machine lock, #249) and on Windows ("windows" runner, the test machine). Both must be green before dev
 # is published to GitHub (outils/circuit/publier-dev.sh). See
 # docs/HOW-WE-WORK.md.
 #
@@ -22,11 +22,13 @@ env:
 
 jobs:
   linux:
-    runs-on: wsl-debian
-    timeout-minutes: 90
+    runs-on: linux302
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 90 min (#248).
+    timeout-minutes: 390
     env:
       CARGO_TARGET_DIR: /home/ci/target-veldra
-      CARGO_BUILD_JOBS: "2"
+      CARGO_BUILD_JOBS: "3"
       CARGO_INCREMENTAL: "0"
     steps:
       - name: Fetch the code
@@ -34,7 +36,7 @@ jobs:
           JETON: ${{ forgejo.token }}
         run: |
           set -eu
-          git config --global --add safe.directory '*'
+          git config --global --get safe.directory > /dev/null || git config --global --add safe.directory '*'
           git init -q .
           git -c http.extraHeader="Authorization: token $JETON" fetch -q --depth=1 \
             "${{ forgejo.server_url }}/${{ forgejo.repository }}.git" "${{ forgejo.ref }}"
@@ -53,6 +55,9 @@ jobs:
         env:
           LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
         run: sh outils/circuit/machine-lock.sh take "$LOCK_WHO" 100
+      - name: Wait for free memory (several jobs at once)
+        if: steps.tri.outputs.tester != 'non'
+        run: sh outils/circuit/attendre-memoire.sh
       - name: cargo test (veldra-core + veldrad)
         if: steps.tri.outputs.tester != 'non'
         run: |
@@ -66,7 +71,7 @@ jobs:
         run: sh outils/circuit/machine-lock.sh give "$LOCK_WHO" || true
 
   commits:
-    runs-on: wsl-debian
+    runs-on: linux302
     timeout-minutes: 10
     steps:
       - name: Fetch the branch and dev
@@ -74,7 +79,7 @@ jobs:
           JETON: ${{ forgejo.token }}
         run: |
           set -eu
-          git config --global --add safe.directory '*'
+          git config --global --get safe.directory > /dev/null || git config --global --add safe.directory '*'
           git init -q .
           url="${{ forgejo.server_url }}/${{ forgejo.repository }}.git"
           git -c http.extraHeader="Authorization: token $JETON" fetch -q "$url" \
@@ -88,15 +93,17 @@ jobs:
 
   # Line coverage, fails under COVERAGE_MIN.
   coverage:
-    runs-on: wsl-debian
-    timeout-minutes: 120
+    runs-on: linux302
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 120 min (#248).
+    timeout-minutes: 420
     steps:
       - name: Fetch the code
         env:
           JETON: ${{ forgejo.token }}
         run: |
           set -eu
-          git config --global --add safe.directory '*'
+          git config --global --get safe.directory > /dev/null || git config --global --add safe.directory '*'
           git init -q .
           git -c http.extraHeader="Authorization: token $JETON" fetch -q --depth=1 \
             "${{ forgejo.server_url }}/${{ forgejo.repository }}.git" "${{ forgejo.ref }}"
@@ -114,6 +121,9 @@ jobs:
         env:
           LOCK_WHO: "${{ forgejo.workflow }} #${{ forgejo.run_number }} ${{ forgejo.job }}"
         run: sh outils/circuit/machine-lock.sh take "$LOCK_WHO" 130
+      - name: Wait for free memory (several jobs at once)
+        if: steps.tri.outputs.tester != 'non'
+        run: sh outils/circuit/attendre-memoire.sh
       - name: cargo llvm-cov (veldra-core + veldrad)
         if: steps.tri.outputs.tester != 'non'
         run: |
@@ -126,7 +136,7 @@ jobs:
             curl -LsSf https://github.com/taiki-e/cargo-llvm-cov/releases/latest/download/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz \
               | tar xzf - -C "$bin"
           fi
-          export PATH="$bin:$PATH" CARGO_TARGET_DIR=$HOME/target-coverage CARGO_BUILD_JOBS=2
+          export PATH="$bin:$PATH" CARGO_TARGET_DIR=$HOME/target-coverage CARGO_BUILD_JOBS=3
           cargo llvm-cov --locked -p veldra-core -p veldrad --no-fail-fast \
             --summary-only --fail-under-lines "$COVERAGE_MIN"
       - name: Free the machine
@@ -137,7 +147,9 @@ jobs:
 
   windows:
     runs-on: windows
-    timeout-minutes: 120
+    # The job's own work plus up to 300 min waiting for the machine lock
+    # (WAIT_MAX): waiting must not eat the work's 120 min (#248).
+    timeout-minutes: 420
     env:
       RUSTC_WRAPPER: C:\ci\outils\sccache\sccache.exe
       SCCACHE_DIR: C:\ci\cache\sccache

@@ -29,6 +29,7 @@ mod destination;
 mod direct;
 mod disk_sleep;
 mod enrich;
+mod forum;
 mod health;
 mod home;
 mod import;
@@ -37,19 +38,21 @@ mod maketorrent;
 mod mediainfo;
 mod messaging;
 mod meta;
+mod network_health;
 mod nfo;
 mod node;
 mod peer_search;
 mod peers;
 mod pick;
 mod portmap;
-mod protection;
 mod proposals;
+mod protection;
 mod pseudos;
 mod quic;
 mod quotas;
 mod relay;
 mod release_name;
+mod removals;
 mod rendezvous;
 mod rescan;
 mod resources;
@@ -75,6 +78,7 @@ mod update;
 mod vpn;
 mod wants;
 mod web_page;
+mod web_tools;
 
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, RwLock};
@@ -157,6 +161,7 @@ fn run() -> std::io::Result<()> {
     if relay::active() {
         direct::listen::start();
         web_page::start();
+        web_page::start_background();
     }
     let settings = Settings::load();
     disk_sleep::configure(&settings.disk_sleep);
@@ -283,6 +288,19 @@ fn run() -> std::io::Result<()> {
     )?));
     let messaging =
         messaging::Messaging::open(&data.join("node-key"), &data.join("messages.sqlite3"))?;
+    let forum =
+        Arc::new(forum::Forum::open(&data.join("forum.sqlite3")).map_err(std::io::Error::other)?);
+    {
+        let readers = readers.clone();
+        forum.set_ranks(Box::new(move |keys: &[String]| {
+            readers
+                .get()
+                .reputations_of(keys)
+                .map(|m| m.into_iter().map(|(k, r)| (k, r.rank.to_owned())).collect())
+                .unwrap_or_default()
+        }));
+    }
+    forum::set_shared(forum.clone());
     messaging.set_publisher(load_or_create(&data.join("share-key"))?);
     let shop = shop::Shop::new(
         shop::dir(),
@@ -380,6 +398,7 @@ fn run() -> std::io::Result<()> {
         dht.clone(),
     );
     sharers::start(&rt, engine.clone(), settings.clone(), found_for_api.clone());
+    forum::sync::start(&rt, forum.clone(), settings.clone(), found_for_api.clone());
     let pseudos = pseudos::Pseudos::start(dht.clone(), data.join("pseudos.json"));
     wants::start(
         dht,
@@ -438,6 +457,9 @@ fn run() -> std::io::Result<()> {
         },
     );
 
+    let network_health = network_health::NetworkHealth::new(readers.clone(), messaging.clone());
+    network_health.start();
+
     let services = api::Services {
         status,
         catalogue,
@@ -451,6 +473,7 @@ fn run() -> std::io::Result<()> {
         pseudos,
         proposals,
         messaging,
+        forum,
         updater,
         creator_mail,
         calendar: calendar::Calendar::new(),
@@ -459,6 +482,7 @@ fn run() -> std::io::Result<()> {
         shop,
         home,
         torznab,
+        network_health,
         review_key: Arc::new(load_or_create(&data.join("share-key"))?),
         rt: rt.clone(),
     };
