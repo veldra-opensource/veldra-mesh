@@ -46,6 +46,8 @@ On release, that block becomes the version heading.
 - 🇬🇧 Listing: "Propose removal" button at the very bottom, with a reason (fake, virus or trap, spam, shocking content). A single voice changes nothing: once 3 people agree (the sharer does not count, brand-new accounts weigh little), the listing is masked for everyone: catalogue, home page, alerts and Torznab. It is not deleted: its exact torrent name or fingerprint still finds it. Each vote is signed, travels between Veldras like a review and can be withdrawn (#229).
 
 ### Corrections · Fixes
+- 🇫🇷 Publication : le service Linux des paquets est compilé sans cache, pour être identique octet pour octet à une recompilation propre (#252).
+- 🇬🇧 Release: the packages' Linux service is built without a cache, so it matches a clean rebuild byte for byte (#252).
 - 🇫🇷 Tests (CI) : les tests Linux tournent sur leur propre machine et n'attendent plus la machine de test Windows (#249).
 - 🇬🇧 Tests (CI): the Linux tests run on a machine of their own and no longer wait for the Windows test machine (#249).
 - 🇫🇷 Catalogue : les fiches reçues des autres que personne n'a encore sondées passent maintenant avant la revérification des fiches masquées. Avant, elles pouvaient rester des jours affichées avec 0 source sans jamais être vérifiées.
