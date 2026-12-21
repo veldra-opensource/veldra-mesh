@@ -13,8 +13,8 @@ On release, that block becomes the version heading.
 - 🇬🇧 Fix release: 0.3.18 was withdrawn because of the bug below. 0.3.19 holds everything new in 0.3.18 (see below) plus this fix.
 
 ### Corrections · Fixes
-- 🇫🇷 Démarrage : avec un gros catalogue, le service pouvait s'arrêter tout seul au démarrage après la mise à jour 0.3.18, parce que le nettoyage des titres « Veldra » bloquait le catalogue. Le nettoyage attend maintenant la fin du démarrage, et la raison d'un démarrage bloqué est écrite dans `startup-stuck.txt` (#253).
-- 🇬🇧 Startup: with a big catalogue, the service could stop by itself at startup after the 0.3.18 update, because the cleanup of "Veldra" titles held the catalogue. The cleanup now waits for the end of the startup, and the reason of a stuck startup is written to `startup-stuck.txt` (#253).
+- 🇫🇷 Démarrage : avec un gros catalogue, le service pouvait s'arrêter tout seul au démarrage après la mise à jour 0.3.18, parce qu'il relisait tout le catalogue (Confiance des partageurs, fiches vides, votes de masquage) et nettoyait les titres « Veldra » avant d'être prêt. Ces calculs se font maintenant après le démarrage, et la raison d'un démarrage bloqué est écrite dans `startup-stuck.txt` (#253).
+- 🇬🇧 Startup: with a big catalogue, the service could stop by itself at startup after the 0.3.18 update, because it read the whole catalogue again (sharers' Trust, bare listings, removal votes) and cleaned the "Veldra" titles before being ready. That work now runs after the startup, and the reason of a stuck startup is written to `startup-stuck.txt` (#253).
 
 ## v0.3.18 · 2026-12-19 (retirée · withdrawn)
 
