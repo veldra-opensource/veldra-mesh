@@ -113,7 +113,10 @@ interface, and before the week's PR.
 ### By hand, before accepting a release
 
 - [ ] **Install** with the Windows installer, then a clean **uninstall**.
-- [ ] Real **automatic update** from the previous release.
+- [ ] Real **automatic update** from the previous release, **before the tag**,
+  on the test machine's own node with its real catalogue, started by its
+  scheduled task: ready and still running 10 min later (#253: 0.3.18 was only
+  checked this way after publishing, and looped at startup).
 - [ ] The **window** in light and dark mode, with no display glitch: open
       the visual test's screenshots of the candidate and look at each page.
 - [ ] **Prowlarr / Radarr**: indexer test and a real search.

@@ -8,7 +8,7 @@ Workflow: [`.forgejo/workflows/chain.yml`](../../.forgejo/workflows/chain.yml).
 | # | Stage | Where | Script |
 |---|---|---|---|
 | 1 | **Code**: tests, clippy, coverage, security checks | Windows, WSL | `cargo test`, `cargo clippy`, `cargo llvm-cov`, security checks |
-| 2 | **Install and update**: latest release, then the candidate on the same data | Windows | [`outils/circuit/verifier-avant-publication.ps1`](../../outils/circuit/verifier-avant-publication.ps1) |
+| 2 | **Install and update**: latest release, then the candidate on the same data; then the candidate on a copy of a real, big catalogue, at the scheduled task's priority: ready in 90 s and still running 10 min later (#253) | Windows | [`outils/circuit/verifier-avant-publication.ps1`](../../outils/circuit/verifier-avant-publication.ps1) |
 | 3 | **Mesh end to end**: 3 nodes find each other, exchange a listing, a private message, a room message and a torrent, and one finds a listing it lacks by searching the others | WSL, Docker | [`mesh.sh`](mesh.sh) |
 | 4 | **Interface**: visual test (every main page and settings section, dark and light, wide and narrow, layout checks, screenshots compared), then sign in, search, open a listing, switch to English. Also runs alone as the required visual test ([`visual.yml`](../../.forgejo/workflows/visual.yml)) | WSL, Docker, Playwright | [`ui.sh`](ui.sh), [`ui/ui.spec.cjs`](ui/ui.spec.cjs) |
 | 5 | **Load**: 100,000 listings, search times and memory | WSL, Docker | [`load.sh`](load.sh) |

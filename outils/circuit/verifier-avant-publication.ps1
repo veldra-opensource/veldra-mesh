@@ -10,7 +10,10 @@
 #      (settings and token kept, version number changed);
 #   4. share scan: folder analysis + .torrent creation;
 #   5. Torznab (what Prowlarr/Radarr call): caps and search;
-#   6. mesh: mesh relays are reached.
+#   6. mesh: mesh relays are reached;
+#   7. update on a real, big catalogue (copy of a user's base): the candidate,
+#      started at the scheduled task's priority, is ready well before the
+#      startup watchdog and still runs 10 min later (#253).
 # Nothing is published on the mesh: no nickname, no share declared.
 #
 # A Veldra Mesh already running on the PC (port 47811 taken) is stopped during
@@ -22,6 +25,11 @@ param(
     [string]$Partage = '',
     # Starting version (empty = latest "v*" version published on GitHub).
     [string]$Precedente = '',
+    # Copy of a real, big catalogue (several GB, made by an older version).
+    # Missing = check 7 fails: a release is never checked without it (#253).
+    [string]$GrosCatalogue = 'C:\bench\catalogue.sqlite3',
+    # Ready within this many seconds (the watchdog stops it at 120 s).
+    [int]$DemarrageMax = 90,
     [switch]$SansCompilation
 )
 
@@ -205,6 +213,52 @@ try {
     if ($scan.sync.peers -gt 0) { Ok "pairs du catalogue : $($scan.sync.peers)" } else { Avertir 'aucun pair du catalogue vu pour l''instant (normal sur un profil neuf)' }
 
     Arreter $p
+
+    # --- 7. Update on a real, big catalogue (#253): 0.3.18 passed every
+    # other check, then looped at startup on a 6 GB catalogue.
+    Etape '7. Mise à jour sur un vrai gros catalogue'
+    if (-not (Test-Path $GrosCatalogue)) {
+        Echec "copie du gros catalogue introuvable : $GrosCatalogue"
+    } else {
+        $gros = Join-Path $Travail 'gros'
+        New-Item -ItemType Directory -Force "$gros\donnees" | Out-Null
+        Copy-Item "$app\portable" $gros -ErrorAction SilentlyContinue
+        Copy-Item "$candidate\veldrad.exe" $gros -Force
+        Copy-Item $GrosCatalogue "$gros\donnees\catalogue.sqlite3" -Force
+        "  catalogue : $([math]::Round((Get-Item $GrosCatalogue).Length / 1GB, 1)) Go"
+        $script:donnees = "$gros\donnees"
+        $debut = Get-Date
+        $p = Start-Process -FilePath "$gros\veldrad.exe" -ArgumentList 'run' -WorkingDirectory $gros `
+            -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $Travail "veldrad-gros.log")
+        # Same priority as the scheduled task that starts it at logon.
+        try { $p.PriorityClass = 'BelowNormal' } catch { }
+        $pret = $null
+        while (-not $pret -and -not $p.HasExited -and ((Get-Date) - $debut).TotalSeconds -lt 150) {
+            try { if (Test-Path "$gros\donnees\api-token") { $pret = Appel GET '/v1/status' -delai 5 } } catch { }
+            if (-not $pret) { Start-Sleep -Seconds 2 }
+        }
+        $duree = [int]((Get-Date) - $debut).TotalSeconds
+        if ($p.HasExited) {
+            Echec "le service s'est arrêté au démarrage (code $($p.ExitCode)) après $duree s"
+        } elseif (-not $pret) {
+            Echec "pas prêt après $duree s"
+        } elseif ($duree -gt $DemarrageMax) {
+            Echec "prêt en $duree s : trop près de la limite de 120 s du démarrage"
+        } else {
+            Ok "prêt en $duree s"
+            # Background work after the startup (index builds, cleanup) runs now.
+            Start-Sleep -Seconds 600
+            if ($p.HasExited) { Echec "arrêté dans les 10 min après le démarrage (code $($p.ExitCode))" }
+            else {
+                try { Appel GET '/v1/status' -delai 30 | Out-Null; Ok 'toujours en marche 10 min après' }
+                catch { Echec "ne répond plus 10 min après : $($_.Exception.Message)" }
+            }
+        }
+        if (Test-Path "$gros\donnees\startup-stuck.txt") { Echec "startup-stuck.txt : $(Get-Content -Raw "$gros\donnees\startup-stuck.txt")" }
+        if (-not $p.HasExited) { Arreter $p }
+        # 6 GB copy: never kept between two runs.
+        Remove-Item -Recurse -Force $gros -ErrorAction SilentlyContinue
+    }
 } catch {
     Echec "arrêt des vérifications : $($_.Exception.Message)"
     Get-Process veldrad -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Travail, 'OrdinalIgnoreCase') } | Stop-Process -Force
