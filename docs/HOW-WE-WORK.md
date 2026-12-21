@@ -67,7 +67,7 @@ approval.
 **A release ships every weekend (Saturday or Sunday)**, when something is
 ready and checked. It arrives on its own through the app's automatic update.
 
-### Next release: v0.3.19, weekend of 26–27 December 2026
+### Next release: v0.3.20, weekend of 26–27 December 2026
 
 Content: the `dev` batch ([CHANGELOG](../CHANGELOG.md), "Unreleased").
 The one after: weekend of 2–3 January 2027.
@@ -79,7 +79,8 @@ and [`important` issues](https://github.com/Veldra-opensource/veldra-mesh/issues
 
 | Version | Date | Summary |
 |---|---|---|
-| [v0.3.18](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.18) | 19 December 2026 | Moderated forum, standalone server run from its web page, removal and keep votes, network health, account backup, newcomer mode, anti-spam |
+| [v0.3.19](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.19) | 21 December 2026 | Fix release: the service no longer stops at startup with a big catalogue (#253); holds everything from 0.3.18 |
+| [v0.3.18](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.18) | 19 December 2026 | Moderated forum, standalone server run from its web page, removal and keep votes, network health, account backup, newcomer mode, anti-spam (withdrawn: startup bug #253) |
 | [v0.3.17](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.17) | 14 December 2026 | Fix release: the catalogue's first page no longer stays busy after the 0.3.16 update |
 | [v0.3.16](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.16) | 13 December 2026 | Much faster catalogue, "Others" fixed, who is present on the network, Prowlarr |
 | [v0.3.15](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.15) | 10 December 2026 | Urgent fix: the right panel (network, online contacts) is back; shares, security updates |

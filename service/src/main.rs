@@ -205,6 +205,10 @@ fn run() -> std::io::Result<()> {
         let _ = std::thread::Builder::new()
             .name("menage-catalogue".into())
             .spawn(move || {
+                // Holds the catalogue lock in long batches: never during the
+                // startup, whose steps need the lock too (a big catalogue on a
+                // slow disk went past the watchdog limit after 0.3.18).
+                crate::startup::wait_ready();
                 let plan = match catalogue.lock().map(|c| c.tidy_plan()) {
                     Ok(Ok(plan)) => plan,
                     Ok(Err(e)) => {
