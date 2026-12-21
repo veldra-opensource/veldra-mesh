@@ -7,6 +7,10 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+### Corrections · Fixes
+- 🇫🇷 Démarrage : avec un gros catalogue, le service pouvait s'arrêter tout seul au démarrage après la mise à jour 0.3.18, parce que le nettoyage des titres « Veldra » bloquait le catalogue. Le nettoyage attend maintenant la fin du démarrage, et la raison d'un démarrage bloqué est écrite dans `startup-stuck.txt` (#253).
+- 🇬🇧 Startup: with a big catalogue, the service could stop by itself at startup after the 0.3.18 update, because the cleanup of "Veldra" titles held the catalogue. The cleanup now waits for the end of the startup, and the reason of a stuck startup is written to `startup-stuck.txt` (#253).
+
 ## v0.3.18 · 2026-12-19
 
 ### Nouveautés · New
