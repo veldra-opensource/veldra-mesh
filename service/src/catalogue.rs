@@ -412,10 +412,12 @@ impl Catalogue {
         catalogue.init_rescan()?;
         catalogue.init_reputation()?;
         catalogue.init_bare()?;
-        // Reputation of sharers from the kept reviews (see `reputation`).
-        catalogue.refresh_reputation(crate::import::text::now())?;
-        // Listings masked by removal votes (see `removals`).
-        catalogue.refresh_removed(crate::import::text::now())?;
+        // Reputation, bare listings and removal votes are kept in their tables
+        // between two runs: recomputed after the startup (`refresh_derived`),
+        // never here. Reading every listing took minutes on a big catalogue,
+        // past the startup watchdog (#253).
+        #[cfg(test)]
+        catalogue.refresh_derived(crate::import::text::now())?;
         if version < 3 {
             catalogue.index_all_genres()?;
             catalogue.db.execute_batch("PRAGMA user_version = 3;")?;
@@ -1395,6 +1397,17 @@ impl Catalogue {
             }
         }
         tx.commit()
+    }
+
+    /// Recomputes what is derived from the reviews and votes: sharers'
+    /// reputation, bare listings and listings masked by removal votes. Run in
+    /// the background once the service has started, then after each pull.
+    pub fn refresh_derived(&self, now: u64) -> rusqlite::Result<()> {
+        // Reputation of sharers from the kept reviews (see `reputation`).
+        self.refresh_reputation(now)?;
+        // Listings masked by removal votes (see `removals`).
+        self.refresh_removed(now)?;
+        Ok(())
     }
 
     /// One-off tidy tasks done in the background after an

@@ -7,7 +7,16 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
-## v0.3.18 · 2026-12-19
+## v0.3.19 · 2026-12-21
+
+- 🇫🇷 Version corrective : la 0.3.18 a été retirée à cause du bug ci-dessous. La 0.3.19 contient toutes les nouveautés de la 0.3.18 (voir plus bas) plus ce correctif.
+- 🇬🇧 Fix release: 0.3.18 was withdrawn because of the bug below. 0.3.19 holds everything new in 0.3.18 (see below) plus this fix.
+
+### Corrections · Fixes
+- 🇫🇷 Démarrage : avec un gros catalogue, le service pouvait s'arrêter tout seul au démarrage après la mise à jour 0.3.18, parce qu'il relisait tout le catalogue (Confiance des partageurs, fiches vides, votes de masquage) et nettoyait les titres « Veldra » avant d'être prêt. Ces calculs se font maintenant après le démarrage, et la raison d'un démarrage bloqué est écrite dans `startup-stuck.txt` (#253).
+- 🇬🇧 Startup: with a big catalogue, the service could stop by itself at startup after the 0.3.18 update, because it read the whole catalogue again (sharers' Trust, bare listings, removal votes) and cleaned the "Veldra" titles before being ready. That work now runs after the startup, and the reason of a stuck startup is written to `startup-stuck.txt` (#253).
+
+## v0.3.18 · 2026-12-19 (retirée · withdrawn)
 
 ### Nouveautés · New
 - 🇫🇷 Page web du serveur : on peut maintenant écrire dans le forum et modérer comme dans l'application (sujets, réponses, « Utile », signalements, « Acceptable », contestation, outils de l'auteur, « Aider à modérer », blocage public, liste de modération), signés par le serveur avec votre compte (#247).
