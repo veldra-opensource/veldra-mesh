@@ -12,6 +12,8 @@ On release, that block becomes the version heading.
 - 🇬🇧 "The service is very busy" when going from one listing to the next: opening a listing no longer waits for the import, the info sources or the exchanges with other Veldra. The service now handles dozens of requests at the same time, and the interface asks again by itself instead of showing the error (#257).
 - 🇫🇷 Afficher › Les autres : la liste précédente (vos propres fiches) ne reste plus à l'écran quand le service est occupé, et la page web du serveur compte les fiches publiées depuis votre PC comme les vôtres. Il faut mettre à jour l'application et le serveur (#257).
 - 🇬🇧 Show › Others: the previous list (your own listings) no longer stays on screen when the service is busy, and the server's web page counts the listings published from your PC as yours. Both the app and the server need the update (#257).
+- 🇫🇷 Sécurité : mise à jour de la bibliothèque qui lit les messages du réseau DHT (serde_bencode 0.2.5, avis RUSTSEC-2026-0715) (#258).
+- 🇬🇧 Security: update of the library that reads the DHT network's messages (serde_bencode 0.2.5, advisory RUSTSEC-2026-0715) (#258).
 
 ## v0.3.19 · 2026-12-21
 
