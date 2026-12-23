@@ -4,7 +4,6 @@
 //! `{"error": "readable message"}` with an HTTP 4xx/5xx code.
 
 use std::io::Read;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use serde::de::DeserializeOwned;
@@ -16,6 +15,7 @@ use veldra_core::settings::Settings;
 
 use crate::catalogue::{Catalogue, SearchQuery};
 use crate::import::Importer;
+use crate::lanes::{Lane, Size};
 use crate::node::SharedStatus;
 use crate::shares::Shares;
 use crate::torrent::Engine;
@@ -107,10 +107,10 @@ fn outside_allowed(request: &Request, ready: Option<&Services>) -> bool {
             .is_some_and(|a| services.torznab.accepts(a.ip()))
 }
 
-/// Request queues, each with its own threads: a long request
-/// (catalogue list, waiting for the network or the disk) can never
-/// occupy the threads of the interface's small requests (opening a listing,
-/// the settings), which always stay free.
+/// Request queues, each with its own threads (see `lanes`): a long request
+/// (catalogue list, waiting for the network, the disk or the catalogue write
+/// lock) can never occupy the threads of the interface's small requests
+/// (opening a listing, the settings), which always stay free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     /// Small interface requests: answer in a few milliseconds.
@@ -119,6 +119,12 @@ enum Kind {
     Catalogue,
     /// Requests that wait for another PC, a server or the disk.
     Waiting,
+    /// Requests that write to the catalogue: they wait for the import, the
+    /// info sources or a peer sync to give the write lock back.
+    Writing,
+    /// "Check" on a listing, run by itself on the listings never checked: up
+    /// to half a minute on the DHT for each listing opened.
+    Check,
     /// Catalogue thumbnails: dozens at once per grid.
     Images,
     /// "Watch trailer": a question to TMDB, a few seconds.
@@ -127,16 +133,35 @@ enum Kind {
     Trailer,
 }
 
-/// Threads of each queue.
-const QUICK_WORKERS: usize = 8;
-const CATALOGUE_WORKERS: usize = 3;
-const WAITING_WORKERS: usize = 6;
-const IMAGE_WORKERS: usize = 4;
-const TRAILER_WORKERS: usize = 2;
-/// Requests waiting in a queue beyond which we answer "busy" right
-/// away: otherwise the interface, which asks again, piles up thousands
-/// of unanswered connections until the open files run out.
-const MAX_PENDING: usize = 64;
+const fn size(min: usize, max: usize, pending: usize) -> Size {
+    Size { min, max, pending }
+}
+
+impl Kind {
+    const ALL: [Kind; 7] = [
+        Kind::Quick,
+        Kind::Catalogue,
+        Kind::Waiting,
+        Kind::Writing,
+        Kind::Check,
+        Kind::Images,
+        Kind::Trailer,
+    ];
+
+    /// Threads and waiting requests of the queue.
+    const fn size(self) -> Size {
+        match self {
+            Kind::Quick => size(4, 64, 128),
+            Kind::Catalogue => size(2, 8, 64),
+            Kind::Waiting => size(2, 32, 64),
+            Kind::Writing => size(1, 16, 64),
+            Kind::Check => size(0, 16, 64),
+            Kind::Images => size(2, 16, 256),
+            Kind::Trailer => size(0, 4, 32),
+        }
+    }
+}
+
 /// Threads that receive the requests: they answer "are you
 /// there?" themselves (`/v1/status`) and pass the rest to the suitable queue.
 const FRONT: usize = 2;
@@ -152,11 +177,27 @@ fn kind(method: &Method, url: &str) -> Kind {
     if crate::torznab::Torznab::handles(url) {
         return Kind::Catalogue;
     }
+    let read = *method == Method::Get;
     match parts.as_slice() {
-        // Long reads, or waiting for the catalogue write lock
-        // (held by the import and the info sources).
-        ["v1", "catalogue", "search" | "sources" | "proposals" | "import" | "enrich"]
+        ["v1", "catalogue", "fiche", _, "sante"] => Kind::Check,
+        // "Already on this PC": asked by each listing that opens.
+        ["v1", "doublons", "fiche", _] => Kind::Quick,
+        // Behind the catalogue write lock (held by the import, the info
+        // sources and the peer syncs).
+        ["v1", "catalogue", "fiche", _, "avis" | "vide" | "suppression"]
         | ["v1", "catalogue", "masques", ..]
+        | ["v1", "settings"]
+            if !read =>
+        {
+            Kind::Writing
+        }
+        ["v1", "catalogue", "import" | "enrich"] => Kind::Writing,
+        // Long reads.
+        ["v1", "catalogue", "search" | "sources" | "proposals" | "masques"]
+        // A sharer's profile adds up all their listings and reviews.
+        | ["v1", "catalogue", "publisher", ..]
+        // Network health: figures over the whole database.
+        | ["v1", "maillage", "sante"]
         // Full rescan: progress is counted over the whole database.
         | ["v1", "catalogue", "rescan", ..]
         | ["v1", "doublons", ..] => Kind::Catalogue,
@@ -167,13 +208,20 @@ fn kind(method: &Method, url: &str) -> Kind {
         | ["v1", "torrents", "fichier" | "contenu"]
         | ["v1", "shares", "torrents" | "sous-dossiers" | "torrent-prive" | "analyse" | "associer"]
         | ["v1", "maj", "verifier" | "source" | "installer" | "precedente"]
-        | ["v1", "pseudo", "verifier"]
+        | ["v1", "maj", "contresigner"]
+        | ["v1", "pseudo", ..]
+        | ["v1", "createur", "ecrire"]
+        | ["v1", "cles-api", _, "tester"]
+        // A WireGuard tunnel waits for the administrator prompt on Windows.
+        | ["v1", "vpn", ..]
+        | ["v1", "meteo"]
         | ["v1", "demandes", "recherche"]
         | ["v1", "sous-titres", ..]
         | ["v1", "rangement", "ranger-tout" | "serveur"]
         | ["v1", "outils", "torrent"]
         | ["v1", "scan"] => Kind::Waiting,
-        ["v1", "ffmpeg" | "demandes"] if *method == Method::Post => Kind::Waiting,
+        // Adding, pausing or removing a torrent waits for the engine.
+        ["v1", "torrents", ..] | ["v1", "ffmpeg" | "demandes"] if !read => Kind::Waiting,
         ["v1", "catalogue", "image", _] => Kind::Images,
         _ => Kind::Quick,
     }
@@ -184,52 +232,31 @@ fn kind(method: &Method, url: &str) -> Kind {
 /// an unanswered request would make the service look crashed. Meanwhile,
 /// each request immediately receives a "service is starting" answer (503).
 pub fn serve_early(server: Server, token: String) -> Starting {
-    use std::sync::mpsc;
     let server = Arc::new(server);
     let ready: Arc<std::sync::OnceLock<Services>> = Default::default();
     let expected = Arc::new(format!("Bearer {token}"));
     let token = Arc::new(token);
-    let mut workers = Vec::new();
-    let mut queue = |count: usize| {
-        let (tx, rx) = mpsc::channel::<Request>();
-        let rx = Arc::new(Mutex::new(rx));
-        let pending = Arc::new(AtomicUsize::new(0));
-        for _ in 0..count {
-            let (rx, ready, expected) = (rx.clone(), ready.clone(), expected.clone());
-            let pending = pending.clone();
-            workers.push(std::thread::spawn(move || loop {
-                let next = rx.lock().map(|rx| rx.recv());
-                let Ok(Ok(request)) = next else {
-                    return;
-                };
-                pending.fetch_sub(1, Ordering::Relaxed);
-                match ready.get() {
+    let lanes: Arc<Vec<(Kind, Lane<Request>)>> = Arc::new(
+        Kind::ALL
+            .iter()
+            .map(|kind| {
+                let (ready, expected) = (ready.clone(), expected.clone());
+                let lane = Lane::new(kind.size(), move |request| match ready.get() {
                     Some(services) => answer(request, &expected, services),
                     None => starting(request),
-                }
-            }));
-        }
-        Lane { tx, pending }
-    };
-    let quick = queue(QUICK_WORKERS);
-    let catalogue = queue(CATALOGUE_WORKERS);
-    let waiting = queue(WAITING_WORKERS);
-    let images = queue(IMAGE_WORKERS);
-    let trailer = queue(TRAILER_WORKERS);
-    workers.extend((0..FRONT).map(|_| {
+                });
+                (*kind, lane)
+            })
+            .collect(),
+    );
+    let front = (0..FRONT).map(|_| {
         let (server, ready, expected, token) = (
             server.clone(),
             ready.clone(),
             expected.clone(),
             token.clone(),
         );
-        let (quick, catalogue, waiting, images, trailer) = (
-            quick.clone(),
-            catalogue.clone(),
-            waiting.clone(),
-            images.clone(),
-            trailer.clone(),
-        );
+        let lanes = lanes.clone();
         std::thread::spawn(move || {
             while let Ok(request) = server.recv() {
                 if from_elsewhere(&request) && !outside_allowed(&request, ready.get()) {
@@ -248,40 +275,26 @@ pub fn serve_early(server: Server, token: String) -> Starting {
                         answer(request, &expected, services)
                     }
                     Some(_) => {
-                        let to = match kind(request.method(), request.url()) {
-                            Kind::Quick => &quick,
-                            Kind::Catalogue => &catalogue,
-                            Kind::Waiting => &waiting,
-                            Kind::Images => &images,
-                            Kind::Trailer => &trailer,
-                        };
-                        if to.pending.load(Ordering::Relaxed) >= MAX_PENDING {
-                            busy_now(request);
-                            continue;
-                        }
-                        to.pending.fetch_add(1, Ordering::Relaxed);
-                        if to.tx.send(request).is_err() {
-                            return;
+                        let kind = kind(request.method(), request.url());
+                        // Every kind has its lane.
+                        if let Some((_, lane)) = lanes.iter().find(|(k, _)| *k == kind) {
+                            if let Err(refused) = lane.submit(request) {
+                                busy_now(refused);
+                            }
                         }
                     }
                 }
             }
         })
-    }));
+    });
+    let workers = front.collect();
     Starting { ready, workers }
-}
-
-/// Request queue: sending to its threads and number waiting.
-#[derive(Clone)]
-struct Lane {
-    tx: std::sync::mpsc::Sender<Request>,
-    pending: Arc<AtomicUsize>,
 }
 
 /// Full queue: "busy" right away, the interface will retry.
 fn busy_now(request: Request) {
     let header = Header::from_bytes("Content-Type", "application/json").expect("valid header");
-    let body = json!({ "error": "Le service est très occupé, réessaie dans un instant." });
+    let body = json!({ "error": local_api::OVERLOADED });
     let _ = request.respond(
         Response::from_string(body.to_string())
             .with_status_code(503)
@@ -574,10 +587,8 @@ fn route(request: &mut Request, s: &Services) -> Reply {
             let id = &s.readers.get().current_id(id).map_err(internal)?;
             hidden_adult(s, id)?;
             let detail = s.readers.get().get(id).map_err(internal)?;
-            // Opening date: only if writing is free.
-            if let Ok(cat) = s.catalogue.try_lock() {
-                cat.mark_opened(id);
-            }
+            // Opening date: written on its own thread, never waited for here.
+            crate::opened::mark(&s.catalogue, id);
             match detail {
                 Some(detail) => to_json(detail),
                 None => Err((404, "Fiche introuvable.".into())),
@@ -1458,6 +1469,28 @@ mod tests {
         let get = |u| kind(&Method::Get, u);
         assert_eq!(get("/v1/catalogue/fiche/abc"), Kind::Quick);
         assert_eq!(get("/v1/catalogue/image/abc"), Kind::Images);
+        // Everything a listing reads when it opens stays quick…
+        for part in ["avis", "vide", "suppression", "copies", "salon"] {
+            let url = format!("/v1/catalogue/fiche/abc/{part}");
+            assert_eq!(kind(&Method::Get, &url), Kind::Quick);
+        }
+        // …and what waits for the network or the write lock does not.
+        let post = |u: &str| kind(&Method::Post, u);
+        assert_eq!(post("/v1/catalogue/fiche/abc/sante"), Kind::Check);
+        for part in ["avis", "vide", "suppression"] {
+            assert_eq!(
+                post(&format!("/v1/catalogue/fiche/abc/{part}")),
+                Kind::Writing
+            );
+        }
+        assert_eq!(kind(&Method::Put, "/v1/settings"), Kind::Writing);
+        assert_eq!(post("/v1/catalogue/import"), Kind::Writing);
+        assert_eq!(get("/v1/catalogue/publisher/k"), Kind::Catalogue);
+        assert_eq!(get("/v1/doublons/fiche/abc"), Kind::Quick);
+        assert_eq!(get("/v1/doublons"), Kind::Catalogue);
+        assert_eq!(get("/v1/maillage/sante"), Kind::Catalogue);
+        assert_eq!(get("/v1/meteo?ville=Dijon"), Kind::Waiting);
+        assert_eq!(post("/v1/torrents/abc/pause"), Kind::Waiting);
         assert_eq!(get("/v1/messagerie/salon/fr"), Kind::Quick);
         assert_eq!(get("/v1/settings"), Kind::Quick);
         assert_eq!(get("/v1/torrents"), Kind::Quick);
@@ -1467,7 +1500,7 @@ mod tests {
         assert_eq!(get("/v1/catalogue/rescan"), Kind::Catalogue);
         assert_eq!(
             kind(&Method::Delete, "/v1/catalogue/masques/k"),
-            Kind::Catalogue
+            Kind::Writing
         );
         assert_eq!(kind(&Method::Post, "/v1/serveur/connecter"), Kind::Waiting);
         assert_eq!(

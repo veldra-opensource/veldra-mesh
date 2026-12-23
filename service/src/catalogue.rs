@@ -258,6 +258,28 @@ pub struct ListingDetail {
     pub listing: Listing,
 }
 
+/// Recomputes what is derived from the reviews and votes: once the service
+/// has started, after each peer sync and after a review written here. The
+/// long part, finding the bare listings, reads on its own connection: the
+/// write lock is only taken for the short writes. Run by several threads at
+/// once, the later ones wait for the first.
+pub fn refresh_in_background(readers: &Readers, catalogue: &std::sync::Mutex<Catalogue>) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let now = crate::import::text::now();
+    let write = |what: &str, run: &dyn Fn(&Catalogue) -> rusqlite::Result<()>| {
+        if let Ok(Err(e)) = catalogue.lock().map(|c| run(&c)) {
+            eprintln!("catalogue: {what}: {e}");
+        }
+    };
+    write("reputation", &|c| c.refresh_reputation(now).map(|_| ()));
+    write("removal votes", &|c| c.refresh_removed(now).map(|_| ()));
+    match readers.whole().and_then(|c| c.bare_plan()) {
+        Ok(plan) => write("bare listings", &|c| c.apply_bare(&plan)),
+        Err(e) => eprintln!("catalogue: bare listings: {e}"),
+    }
+}
+
 impl Catalogue {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         if let Some(dir) = path.parent() {
@@ -1068,17 +1090,23 @@ impl Catalogue {
 
     /// Keys of this PC's sharers: those of the listings published here. Re-read
     /// at most every 5 minutes (a new key is rare).
+    /// On a server, also those of the linked applications (see `owner_keys`).
     fn own_keys(&self) -> rusqlite::Result<Vec<String>> {
         if let Some((at, keys)) = &*self.own.borrow() {
             if at.elapsed() < std::time::Duration::from_secs(300) {
                 return Ok(keys.clone());
             }
         }
-        let keys = self
+        let mut keys = self
             .db
             .prepare_cached("SELECT DISTINCT publisher FROM fiches WHERE origin = 'moi'")?
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        for key in crate::owner_keys::load() {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
         *self.own.borrow_mut() = Some((std::time::Instant::now(), keys.clone()));
         Ok(keys)
     }
@@ -1400,11 +1428,14 @@ impl Catalogue {
     }
 
     /// Recomputes what is derived from the reviews and votes: sharers'
-    /// reputation, bare listings and listings masked by removal votes. Run in
-    /// the background once the service has started, then after each pull.
+    /// reputation, bare listings and listings masked by removal votes, all on
+    /// this connection. The service uses `refresh_in_background`.
+    #[cfg(test)]
     pub fn refresh_derived(&self, now: u64) -> rusqlite::Result<()> {
         // Reputation of sharers from the kept reviews (see `reputation`).
         self.refresh_reputation(now)?;
+        // Bare listings and their warnings depend on the levels just computed.
+        self.apply_bare(&self.bare_plan()?)?;
         // Listings masked by removal votes (see `removals`).
         self.refresh_removed(now)?;
         Ok(())

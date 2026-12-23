@@ -403,7 +403,11 @@ fn state(mode: String, service: String) -> State {
             .then(crate::web_page::certificate_fingerprint)
             .flatten(),
         web_page_adjustable: true,
-        web_account: crate::web_page::account().map(|a| a.public()),
+        web_account: crate::web_page::account().map(|a| {
+            let mut account = a.public();
+            account["share_keys"] = crate::owner_keys::load().into();
+            account
+        }),
         mode,
         service,
         build: release::current_build(),

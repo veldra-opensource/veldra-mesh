@@ -448,11 +448,13 @@ async fn pull_loop(
             }
             trim(&catalogue, &settings);
             // Sharers' reputation with the received reviews.
-            if let Ok(cat) = catalogue.lock() {
-                let now = crate::import::text::now();
-                let _ = cat.refresh_reputation(now);
-                // Listings masked by the received removal votes.
-                let _ = cat.refresh_removed(now);
+            // Off the network threads: it reads much of the catalogue.
+            if let Some(readers) = crate::peer_search::readers() {
+                let catalogue = catalogue.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    crate::catalogue::refresh_in_background(readers, &catalogue);
+                })
+                .await;
             }
             shop.after_pull();
         }

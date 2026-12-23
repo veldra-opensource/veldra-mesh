@@ -324,7 +324,9 @@ impl Home {
                     work: None,
                 }),
         );
-        let cat = self.readers.heavy();
+        // Lookups by fingerprint, a few rows each: not a long read, and this
+        // runs each time a listing opens ("already on this PC").
+        let cat = self.readers.get();
         for item in &mut list {
             item.work = cat
                 .by_hash(&item.id)

@@ -7,6 +7,12 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+### Corrections · Fixes
+- 🇫🇷 « Le service est très occupé » en passant d'une fiche à l'autre : ouvrir une fiche n'attend plus l'import, les sources d'infos ni les échanges avec les autres Veldra. Le service traite maintenant des dizaines de demandes en même temps, et l'interface redemande toute seule au lieu d'afficher l'erreur (#257).
+- 🇬🇧 "The service is very busy" when going from one listing to the next: opening a listing no longer waits for the import, the info sources or the exchanges with other Veldra. The service now handles dozens of requests at the same time, and the interface asks again by itself instead of showing the error (#257).
+- 🇫🇷 Afficher › Les autres : la liste précédente (vos propres fiches) ne reste plus à l'écran quand le service est occupé, et la page web du serveur compte les fiches publiées depuis votre PC comme les vôtres. Il faut mettre à jour l'application et le serveur (#257).
+- 🇬🇧 Show › Others: the previous list (your own listings) no longer stays on screen when the service is busy, and the server's web page counts the listings published from your PC as yours. Both the app and the server need the update (#257).
+
 ## v0.3.19 · 2026-12-21
 
 - 🇫🇷 Version corrective : la 0.3.18 a été retirée à cause du bug ci-dessous. La 0.3.19 contient toutes les nouveautés de la 0.3.18 (voir plus bas) plus ce correctif.

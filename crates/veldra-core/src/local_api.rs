@@ -158,6 +158,33 @@ impl std::fmt::Display for ClientError {
 /// Service reachable but too busy to answer in time.
 pub const BUSY: &str = "Le service est très occupé (import en cours)…";
 
+/// Answer of the service when a queue of requests is full. The request was
+/// not processed at all: asking again is always safe.
+pub const OVERLOADED: &str = "Le service est très occupé, réessaie dans un instant.";
+
+/// Waits before asking again a service whose queue was full.
+const OVERLOAD_WAITS: [Duration; 5] = [
+    Duration::from_millis(100),
+    Duration::from_millis(250),
+    Duration::from_millis(500),
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+];
+
+/// Runs `ask`, again a little later while the service says its queue is full.
+fn patiently<T>(
+    waits: &[Duration],
+    ask: impl Fn() -> Result<T, ClientError>,
+) -> Result<T, ClientError> {
+    for wait in waits {
+        match ask() {
+            Err(ClientError::Refused(m)) if m == OVERLOADED => std::thread::sleep(*wait),
+            other => return other,
+        }
+    }
+    ask()
+}
+
 /// Asks the service for the network state.
 pub fn fetch_status() -> Result<NetStatus, ClientError> {
     let body = request("GET", STATUS_PATH, None)?;
@@ -182,13 +209,10 @@ pub fn request_with_timeout(
 ) -> Result<(String, Vec<u8>), ClientError> {
     let token = read_token().map_err(|_| ClientError::Unreachable)?;
     check_server(&token)?;
-    let (head, payload) = send(
-        method,
-        path,
-        Some(&token),
-        body.unwrap_or_default(),
-        timeout,
-    )?;
+    let body = body.unwrap_or_default();
+    let (head, payload) = patiently(&OVERLOAD_WAITS, || {
+        send(method, path, Some(&token), body, timeout)
+    })?;
     Ok((header(&head, "content-type"), payload))
 }
 
@@ -200,7 +224,9 @@ pub fn request_range(
 ) -> Result<(String, String, Vec<u8>), ClientError> {
     let token = read_token().map_err(|_| ClientError::Unreachable)?;
     check_server(&token)?;
-    let (head, payload) = send("GET", path, Some(&token), &[], timeout)?;
+    let (head, payload) = patiently(&OVERLOAD_WAITS, || {
+        send("GET", path, Some(&token), &[], timeout)
+    })?;
     Ok((
         header(&head, "content-type"),
         header(&head, "content-range"),
@@ -313,6 +339,27 @@ pub struct ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asks_again_only_when_the_queue_was_full() {
+        let waits = [Duration::ZERO; 3];
+        let run = |errors: Vec<ClientError>| {
+            let left = std::cell::RefCell::new(errors);
+            let calls = std::cell::Cell::new(0);
+            let result = patiently(&waits, || {
+                calls.set(calls.get() + 1);
+                left.borrow_mut().pop().map_or(Ok(()), Err)
+            });
+            (result.is_ok(), calls.get())
+        };
+        let full = || ClientError::Refused(OVERLOADED.into());
+        assert_eq!(run(vec![]), (true, 1));
+        assert_eq!(run(vec![full(), full()]), (true, 3));
+        assert_eq!(run((0..9).map(|_| full()).collect()), (false, 4));
+        // Anything else may have been processed: never sent twice.
+        assert_eq!(run(vec![ClientError::Busy]), (false, 1));
+        assert_eq!(run(vec![ClientError::Refused("autre".into())]), (false, 1));
+    }
 
     #[test]
     fn challenge_response_depends_on_token_and_challenge() {

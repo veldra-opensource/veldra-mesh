@@ -310,7 +310,8 @@ at least 5 and 60 % bare gets a warning. The review carries an optional signed f
 a listing, never a person. It is left out of the signed bytes when unset, so older
 reviews keep their signature; older versions drop reviews that carry it. A "yes" without
 stars counts as a two-star voice in the sharer's trust; more "no" than "yes" removes the
-warning. Tables `fiches_bare` and `publisher_bare` are rebuilt with the reputation.
+warning. Tables `fiches_bare` and `publisher_bare` are recomputed after each peer sync: found
+on a read connection, only the differences are written.
 Local API: `GET` and `POST {value, pseudo}` on `/v1/catalogue/fiche/{id}/vide`; the
 profile lists every listing (`POST /v1/catalogue/publisher/{key}/fiches {offset, limit}`)
 and the reviews received.
@@ -693,6 +694,32 @@ veldrad uninstall   # removes automatic startup and stops the service
   This PC no longer announces itself at the public rendezvous, neither as a peer nor as a relay, and
   so no longer joins the public network. Still visible: neighbours on the local
   network, and torrent wishes announced to the DHT (one per torrent).
+
+### Many requests at the same time
+
+The local API (`service/src/api.rs`) sorts each request into a queue
+(`lanes.rs`): small interface requests, long catalogue reads, waiting for the
+network or the disk, catalogue writes, network check of a listing, images,
+trailers. Each queue starts threads when requests arrive (up to 64 for the
+small ones) and stops them when idle, so a slow request only delays its own
+kind. Rules to keep (#257):
+
+- **A read never takes `Services::catalogue`** (the write lock, held by the
+  import, the info sources and the peer syncs): it goes through `readers`,
+  whose pools open more SQLite connections on demand.
+- A route that takes the write lock, or waits for the network, must not be of
+  kind `Quick` (see `kind`).
+- A computation over the whole catalogue runs on `Readers::whole` and only
+  writes its result.
+- A full queue answers `local_api::OVERLOADED` without processing the request:
+  the client asks again by itself for a few seconds.
+
+Stage 5 of the test chain checks it: 50 people opening listings, with and
+without a writer holding the database, and not a single refusal.
+
+A server also keeps the public sharing keys of the applications linked to it
+(`owner_keys.rs`, field `share_key` sent with the web page account), so that
+"Show › My listings / Others" sorts the listings of its owner's PC correctly.
 
 ## Installing
 

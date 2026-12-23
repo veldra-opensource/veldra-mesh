@@ -348,6 +348,10 @@ pub fn push_account_with(
     owner: Option<&serde_json::Value>,
 ) -> Result<(), String> {
     let mut value = serde_json::to_value(account).map_err(|e| e.to_string())?;
+    // Older servers ignore it.
+    if let Some(key) = crate::rescan::mine() {
+        value["share_key"] = key.into();
+    }
     if let Some(owner) = owner.filter(|o| o.is_object()) {
         if container().is_none() {
             return Err("Seul un serveur relié par un code reçoit la clé du compte.".into());
