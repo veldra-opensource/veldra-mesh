@@ -634,7 +634,7 @@ fn route(request: &mut Request, s: &Services) -> Reply {
                 for hash in hashes.into_iter().take(4) {
                     let dht = dht.clone();
                     tasks.spawn(async move {
-                        let peers = crate::import::folder::peers(&dht, &hash).await;
+                        let peers = crate::import::folder::seeded_sources(&dht, &hash).await;
                         (hash, peers.ok())
                     });
                 }

@@ -125,7 +125,7 @@ async fn check_batch(catalogue: &Arc<Mutex<Catalogue>>, dht: &SharedDht) {
         let (dht, limit, catalogue) = (dht.clone(), limit.clone(), catalogue.clone());
         tasks.spawn(async move {
             let _permit = limit.acquire().await;
-            let Ok(peers) = folder::peers(&dht, &hash).await else {
+            let Ok(peers) = folder::seeded_sources(&dht, &hash).await else {
                 return;
             };
             let _ = tokio::task::spawn_blocking(move || {

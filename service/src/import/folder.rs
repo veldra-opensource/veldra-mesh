@@ -10,6 +10,7 @@
 //! On each re-read, those that nobody has anymore disappear.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -128,19 +129,43 @@ fn read(path: &Path) -> Option<Found> {
 
 /// Number of peers announced on the DHT for this torrent (0: nobody).
 // Blocking mainline API, like `node` and `wants` (in a separate thread).
-#[allow(deprecated)]
 pub async fn peers(dht: &SharedDht, hash: &str) -> anyhow::Result<usize> {
+    Ok(peer_addresses(dht, hash).await?.len())
+}
+
+/// Addresses of the peers the DHT knows for this torrent.
+#[allow(deprecated)]
+async fn peer_addresses(dht: &SharedDht, hash: &str) -> anyhow::Result<Vec<SocketAddrV4>> {
     let dht = wait_for(dht).await?;
     let id = Id::from_bytes(hex::decode(hash)?.as_slice())?;
-    let count = tokio::task::spawn_blocking(move || {
+    let seen = tokio::task::spawn_blocking(move || {
         let mut seen = std::collections::HashSet::new();
         for batch in dht.get_peers(id) {
             seen.extend(batch);
         }
-        seen.len()
+        seen
     })
     .await?;
-    Ok(count)
+    Ok(seen.into_iter().collect())
+}
+
+/// Sources of a torrent for the catalogue's health: the peers of the DHT,
+/// but 0 if those that answer are all incomplete (no seed: the torrent can't
+/// be downloaded in full, see `crate::seed_check`). If none answers, the
+/// DHT's count stands.
+pub async fn seeded_sources(dht: &SharedDht, hash: &str) -> anyhow::Result<usize> {
+    let peers = peer_addresses(dht, hash).await?;
+    if peers.is_empty() {
+        return Ok(0);
+    }
+    let count = peers.len();
+    let info_hash: [u8; 20] = hex::decode(hash)?
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("empreinte invalide"))?;
+    Ok(match crate::seed_check::check(info_hash, peers).await {
+        crate::seed_check::Seeds::None => 0,
+        crate::seed_check::Seeds::Found | crate::seed_check::Seeds::Unknown => count,
+    })
 }
 
 async fn wait_for(dht: &SharedDht) -> anyhow::Result<Dht> {

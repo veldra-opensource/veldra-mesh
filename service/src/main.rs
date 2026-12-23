@@ -62,6 +62,7 @@ mod resources;
 mod reviews;
 mod safe_http;
 mod scan;
+mod seed_check;
 mod seedbox;
 mod seen_relays;
 mod server;
