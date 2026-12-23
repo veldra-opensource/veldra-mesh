@@ -34,6 +34,7 @@ mod left_out;
 mod load;
 pub mod masked;
 pub mod network_health;
+pub mod purge;
 pub mod removals;
 pub mod reputation;
 mod reserved;
@@ -522,6 +523,7 @@ impl Catalogue {
         catalogue.init_works()?;
         catalogue.init_hashes()?;
         catalogue.init_health()?;
+        catalogue.init_purge()?;
         catalogue.init_moves()?;
         catalogue.init_quotas()?;
         catalogue.init_rescan()?;
@@ -687,6 +689,15 @@ impl Catalogue {
             return Err("Archive.org n'est plus une source.".into());
         }
         let id = listing.id();
+        // A torrent purged after a week without any source never comes back
+        // (see `purge`), unless the user publishes it themselves.
+        if let Some(hash) = b.magnet.as_deref().and_then(hashes::btih) {
+            if origin == "moi" {
+                self.forget_dead_torrent(&hash).map_err(|e| e.to_string())?;
+            } else if self.is_dead_torrent(&hash).map_err(|e| e.to_string())? {
+                return Err("Torrent sans source depuis une semaine.".into());
+            }
+        }
         // One of my listings coming back from a peer, while this PC already has its
         // own listing of the same torrent (published separately, under another
         // source): it would be a duplicate.

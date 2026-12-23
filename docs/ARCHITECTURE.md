@@ -238,7 +238,14 @@ deleting anything. Turning a source off removes its listings.
   checks (at most every 15 minutes) but never brings it back on its own. A
   peer saying "dead" hides nothing: it
   only moves that torrent to the front of our checks. The user's own
-  listings are never hidden. A hidden listing can still be
+  listings are never hidden. A listing with no source at all for
+  7 days (at least 3 empty checks from this PC, the first and the last a
+  week apart: a PC that was off purges nothing) is deleted from the
+  catalogue (`catalogue/purge.rs`), and its fingerprint is kept in
+  `dead_torrents` so that it never comes back, from a peer or an import;
+  only the user publishing it again brings it back. The user's listings and
+  the torrents of the engine (downloads, shares) are never deleted.
+  A hidden listing can still be
   opened from a download. .torrent folders benefit from the same
   checks: a torrent seen alive less than an hour ago is not checked
   again when the folder is re-read.

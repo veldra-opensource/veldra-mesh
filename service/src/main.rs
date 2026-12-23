@@ -427,6 +427,8 @@ fn run() -> std::io::Result<()> {
         settings.clone(),
         found_for_api.clone(),
         dht.clone(),
+        engine.clone(),
+        readers.clone(),
     );
     sharers::start(&rt, engine.clone(), settings.clone(), found_for_api.clone());
     forum::sync::start(&rt, forum.clone(), settings.clone(), found_for_api.clone());

@@ -1,0 +1,212 @@
+//! Purge of dead torrents: a listing whose torrent has had no source at all
+//! for `DEAD_AFTER` (7 days, chosen by the maintainer on 23/12) is deleted
+//! from the catalogue, and its fingerprint is remembered so that it never
+//! comes back, neither from a peer nor from an import. A new torrent (other
+//! fingerprint) comes in as usual.
+//!
+//! "No source" means measured: only probes of this PC count (see `health`),
+//! at least `MIN_PROBES` of them, all empty, the first and the last
+//! `DEAD_AFTER` apart. A PC that was off or offline has no probe, so it
+//! purges nothing. The user's own listings, demo and "prive" listings (never
+//! probed) and torrents present in the engine (downloads, shares) are never
+//! purged.
+
+use rusqlite::params;
+
+use super::Catalogue;
+
+/// Time without any source before the purge.
+pub const DEAD_AFTER: u64 = 7 * 24 * 3600;
+/// Empty probes required (a hidden listing is probed twice a day).
+const MIN_PROBES: u32 = 3;
+/// Listings purged at most per round, every 10 minutes (the first rounds
+/// on a big catalogue take a few hours).
+const PER_ROUND: u32 = 100;
+
+impl Catalogue {
+    pub(super) fn init_purge(&self) -> rusqlite::Result<()> {
+        self.db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS dead_torrents (
+                 hash TEXT PRIMARY KEY,
+                 at INTEGER NOT NULL
+             ) WITHOUT ROWID;",
+        )
+    }
+
+    /// Was this torrent purged as dead?
+    pub fn is_dead_torrent(&self, hash: &str) -> rusqlite::Result<bool> {
+        self.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM dead_torrents WHERE hash = ?1)",
+            [hash.to_lowercase()],
+            |r| r.get(0),
+        )
+    }
+
+    /// The user publishes this torrent themselves: it may come back.
+    pub(super) fn forget_dead_torrent(&self, hash: &str) -> rusqlite::Result<()> {
+        self.db.execute(
+            "DELETE FROM dead_torrents WHERE hash = ?1",
+            [hash.to_lowercase()],
+        )?;
+        Ok(())
+    }
+
+    /// Listings dead for `DEAD_AFTER` (identifier, fingerprint), at most
+    /// `PER_ROUND`. A read: call it on a read connection (`Readers::heavy`).
+    pub fn dead_listings(&self, now: u64) -> rusqlite::Result<Vec<(String, String)>> {
+        let mut stmt = self.db.prepare_cached(&format!(
+            "SELECT f.id, h.hash FROM torrent_health t
+             JOIN fiche_hashes h ON h.hash = t.hash
+             JOIN fiches f ON f.id = h.id
+             WHERE {DEAD} AND f.origin NOT IN ('moi', 'archive') AND f.demo = 0
+               AND NOT EXISTS (SELECT 1 FROM json_each(f.json, '$.tags')
+                               WHERE value = 'prive')
+             LIMIT ?4"
+        ))?;
+        let rows = stmt.query_map(
+            params![MIN_PROBES, DEAD_AFTER as i64, now as i64, PER_ROUND],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        rows.collect()
+    }
+
+    /// Deletes listing `id` and remembers its torrent `hash` as dead, if the
+    /// torrent is still dead (a source may have come back since the read).
+    /// Returns the number of listings deleted.
+    pub fn purge_dead(&self, id: &str, hash: &str, now: u64) -> rusqlite::Result<usize> {
+        let still: bool = self.db.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM torrent_health t WHERE t.hash = ?4 AND {DEAD})"),
+            params![MIN_PROBES, DEAD_AFTER as i64, now as i64, hash],
+            |r| r.get(0),
+        )?;
+        if !still {
+            return Ok(0);
+        }
+        self.db.execute(
+            "INSERT OR REPLACE INTO dead_torrents (hash, at) VALUES (?1, ?2)",
+            params![hash, now as i64],
+        )?;
+        let n = self.remove_id(id)?;
+        self.db
+            .execute("DELETE FROM torrent_health WHERE hash = ?1", [hash])?;
+        Ok(n)
+    }
+}
+
+/// "Dead" condition on `torrent_health` (?1 empty probes required, ?2
+/// `DEAD_AFTER`, ?3 now).
+const DEAD: &str = "t.misses >= ?1 AND t.empty_since > 0
+     AND t.checked_at - t.empty_since >= ?2 AND t.checked_at <= ?3";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: u64 = 2_000_000_000;
+    const DAY: u64 = 24 * 3600;
+
+    fn listing(c: &Catalogue, title: &str, hash: &str, origin: &str) -> veldra_core::listing::Listing {
+        let (_, sample) = c.since(0, 1).unwrap().remove(0);
+        let key = veldra_core::Identity::generate();
+        let mut body = sample.body.clone();
+        body.title = title.into();
+        body.magnet = Some(format!("magnet:?xt=urn:btih:{hash}"));
+        body.publisher = key.public_key_hex();
+        let l = body.sign(&key).unwrap();
+        c.insert(&l, origin).unwrap();
+        l
+    }
+
+    fn setup() -> (Catalogue, String, veldra_core::listing::Listing) {
+        let c = Catalogue::in_memory().unwrap();
+        crate::testdata::seed(&c).unwrap();
+        let hash = "0123456789abcdef0123456789abcdef01234567".to_owned();
+        let l = listing(&c, "Torrent mort", &hash, "pair");
+        (c, hash, l)
+    }
+
+    /// Empty probes twice a day from `from` for `days` days.
+    fn empty_for(c: &Catalogue, hash: &str, from: u64, days: u64) {
+        let mut t = from;
+        while t <= from + days * DAY {
+            c.record_check(hash, 0, t).unwrap();
+            t += DAY / 2;
+        }
+    }
+
+    /// What the service does every round (see `crate::health`).
+    fn purge(c: &Catalogue, now: u64, keep: impl Fn(&str) -> bool) -> usize {
+        let found = c.dead_listings(now).unwrap();
+        found
+            .iter()
+            .filter(|(_, h)| !keep(h))
+            .map(|(id, h)| c.purge_dead(id, h, now).unwrap())
+            .sum()
+    }
+
+    #[test]
+    fn dead_for_seven_days_is_purged_and_never_comes_back() {
+        let (c, hash, l) = setup();
+        let start = NOW - 7 * DAY;
+        empty_for(&c, &hash, start, 6);
+        assert_eq!(purge(&c, NOW, |_| false), 0, "6 jours : gardée");
+        empty_for(&c, &hash, start + 6 * DAY + DAY / 2, 1);
+        assert_eq!(purge(&c, NOW + DAY, |_| false), 1);
+        assert!(c.get(&l.id()).unwrap().is_none());
+        assert!(c.is_dead_torrent(&hash).unwrap());
+        // A peer sends it again: refused.
+        assert!(c.insert(&l, "pair").is_err());
+        assert!(c.get(&l.id()).unwrap().is_none());
+        // Another torrent comes in as usual.
+        listing(&c, "Nouveau", "89abcdef0123456789abcdef0123456789abcdef", "pair");
+    }
+
+    #[test]
+    fn a_source_seen_resets_the_count() {
+        let (c, hash, l) = setup();
+        let start = NOW - 10 * DAY;
+        empty_for(&c, &hash, start, 5);
+        c.record_check(&hash, 2, start + 5 * DAY + 3600).unwrap();
+        empty_for(&c, &hash, start + 6 * DAY, 4);
+        assert_eq!(purge(&c, NOW, |_| false), 0);
+        assert!(c.get(&l.id()).unwrap().is_some());
+    }
+
+    #[test]
+    fn pc_off_or_few_probes_purges_nothing() {
+        let (c, hash, l) = setup();
+        // Two empty probes 30 days apart (PC off in between): not enough.
+        c.record_check(&hash, 0, NOW - 30 * DAY).unwrap();
+        c.record_check(&hash, 0, NOW).unwrap();
+        assert_eq!(purge(&c, NOW, |_| false), 0);
+        // Never probed: nothing.
+        let other = "1111111111111111111111111111111111111111";
+        let l2 = listing(&c, "Jamais vérifiée", other, "pair");
+        assert_eq!(purge(&c, NOW + 30 * DAY, |_| false), 0);
+        assert!(c.get(&l.id()).unwrap().is_some());
+        assert!(c.get(&l2.id()).unwrap().is_some());
+    }
+
+    #[test]
+    fn downloads_shares_and_own_listings_are_kept() {
+        let (c, hash, l) = setup();
+        empty_for(&c, &hash, NOW - 8 * DAY, 8);
+        assert_eq!(purge(&c, NOW, |h| h == hash), 0, "téléchargé ici");
+        assert!(c.get(&l.id()).unwrap().is_some());
+        let mine = "2222222222222222222222222222222222222222";
+        let own = listing(&c, "Mon partage", mine, "moi");
+        empty_for(&c, mine, NOW - 8 * DAY, 8);
+        assert_eq!(purge(&c, NOW, |h| h == hash), 0);
+        assert!(c.get(&own.id()).unwrap().is_some());
+    }
+
+    #[test]
+    fn the_user_can_publish_a_purged_torrent_again() {
+        let (c, hash, l) = setup();
+        empty_for(&c, &hash, NOW - 8 * DAY, 8);
+        assert_eq!(purge(&c, NOW, |_| false), 1);
+        listing(&c, "Je le repartage", &hash, "moi");
+        assert!(!c.is_dead_torrent(&hash).unwrap());
+        c.insert(&l, "pair").unwrap();
+    }
+}

@@ -117,7 +117,8 @@ impl Catalogue {
                  reported_dead_at INTEGER NOT NULL DEFAULT 0,
                  hidden INTEGER NOT NULL DEFAULT 0,
                  reported_peers INTEGER NOT NULL DEFAULT 0,
-                 reported_at INTEGER NOT NULL DEFAULT 0
+                 reported_at INTEGER NOT NULL DEFAULT 0,
+                 empty_since INTEGER NOT NULL DEFAULT 0
              ) WITHOUT ROWID;
              CREATE INDEX IF NOT EXISTS torrent_health_checked ON torrent_health(checked_at);
              CREATE INDEX IF NOT EXISTS torrent_health_hidden ON torrent_health(hidden);
@@ -136,6 +137,21 @@ impl Catalogue {
             "ALTER TABLE torrent_health ADD COLUMN reported_at INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        // Databases created before the purge of dead torrents: the empty
+        // streak starts at the last probe (never earlier than measured).
+        if self
+            .db
+            .execute(
+                "ALTER TABLE torrent_health ADD COLUMN empty_since INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .is_ok()
+        {
+            self.db.execute(
+                "UPDATE torrent_health SET empty_since = checked_at WHERE misses > 0",
+                [],
+            )?;
+        }
         Ok(())
     }
 
@@ -143,13 +159,16 @@ impl Catalogue {
     pub fn record_check(&self, hash: &str, peers: u32, now: u64) -> rusqlite::Result<()> {
         let alive = peers > 0;
         self.db.execute(
-            "INSERT INTO torrent_health (hash, alive_at, checked_at, peers, misses)
-             VALUES (?1, CASE WHEN ?3 THEN ?4 ELSE 0 END, ?4, ?2, CASE WHEN ?3 THEN 0 ELSE 1 END)
+            "INSERT INTO torrent_health (hash, alive_at, checked_at, peers, misses, empty_since)
+             VALUES (?1, CASE WHEN ?3 THEN ?4 ELSE 0 END, ?4, ?2, CASE WHEN ?3 THEN 0 ELSE 1 END,
+                     CASE WHEN ?3 THEN 0 ELSE ?4 END)
              ON CONFLICT(hash) DO UPDATE SET
                  alive_at = CASE WHEN ?3 THEN max(alive_at, ?4) ELSE alive_at END,
                  checked_at = ?4,
                  peers = ?2,
-                 misses = CASE WHEN ?3 THEN 0 ELSE misses + 1 END",
+                 misses = CASE WHEN ?3 THEN 0 ELSE misses + 1 END,
+                 empty_since = CASE WHEN ?3 THEN 0 WHEN misses = 0 OR empty_since = 0 THEN ?4
+                                    ELSE empty_since END",
             params![hash.to_lowercase(), peers, alive, now as i64],
         )?;
         self.refresh_hidden_of(hash)
