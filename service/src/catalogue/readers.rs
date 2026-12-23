@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use super::counts::SharedCounts;
 use super::Catalogue;
 
 /// Connections of a pool: opened at startup, at most, page cache of each one
@@ -73,12 +74,14 @@ struct Pool {
     limits: Limits,
     free: Mutex<Free>,
     returned: Condvar,
+    counts: Arc<SharedCounts>,
 }
 
 impl Pool {
     fn open(path: &Path, limits: Limits, epoch: Instant) -> rusqlite::Result<Self> {
+        let counts = Arc::new(SharedCounts::default());
         let slots = (0..limits.ready)
-            .map(|_| connect(path, &limits, epoch))
+            .map(|_| connect(path, &limits, epoch, &counts))
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(Self {
             path: path.to_owned(),
@@ -89,6 +92,7 @@ impl Pool {
             }),
             limits,
             returned: Condvar::new(),
+            counts,
         })
     }
 
@@ -107,7 +111,7 @@ impl Pool {
             if free.opened < self.limits.max {
                 free.opened += 1;
                 drop(free);
-                match connect(&self.path, &self.limits, self.epoch) {
+                match connect(&self.path, &self.limits, self.epoch, &self.counts) {
                     Ok(slot) => return slot,
                     // Those already open will do (there is always one).
                     Err(e) => eprintln!("catalogue: read connection not opened: {e}"),
@@ -145,8 +149,14 @@ impl Pool {
     }
 }
 
-fn connect(path: &Path, limits: &Limits, epoch: Instant) -> rusqlite::Result<Slot> {
+fn connect(
+    path: &Path,
+    limits: &Limits,
+    epoch: Instant,
+    counts: &Arc<SharedCounts>,
+) -> rusqlite::Result<Slot> {
     let mut cat = Catalogue::open_reader(path)?;
+    cat.shared = Some(counts.clone());
     cat.db.execute_batch(&format!(
         "PRAGMA cache_size = -{}; PRAGMA mmap_size = {};",
         limits.cache_kib, limits.mmap

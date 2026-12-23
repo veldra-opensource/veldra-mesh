@@ -152,7 +152,9 @@ impl Kind {
     const fn size(self) -> Size {
         match self {
             Kind::Quick => size(4, 64, 128),
-            Kind::Catalogue => size(2, 8, 64),
+            // Long queue: on a big catalogue a search may wait a few seconds
+            // for its turn, which is better than being refused.
+            Kind::Catalogue => size(2, 8, 512),
             Kind::Waiting => size(2, 32, 64),
             Kind::Writing => size(1, 16, 64),
             Kind::Check => size(0, 16, 64),
@@ -1315,11 +1317,12 @@ fn update_settings(s: &Services, change: impl FnOnce(&mut Settings)) -> Reply {
     };
     s.engine.apply(&new);
     if new.cache_limit_mb < old.cache_limit_mb {
-        let _ = s
-            .catalogue
-            .lock()
-            .map_err(internal)?
-            .trim_peer_cache(u64::from(new.cache_limit_mb) * 1024 * 1024);
+        // Minutes on a big catalogue: the settings answer without waiting.
+        let (readers, catalogue) = (s.readers.clone(), s.catalogue.clone());
+        let limit = u64::from(new.cache_limit_mb) * 1024 * 1024;
+        let _ = std::thread::Builder::new()
+            .name("catalogue-trim".into())
+            .spawn(move || crate::catalogue::trim_in_background(&readers, &catalogue, limit));
     }
     s.importer
         .sync(&old.active_sources(), &new.active_sources());

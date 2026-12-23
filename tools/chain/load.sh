@@ -90,4 +90,13 @@ if [ "$mem_mb" -le "$MAX_MEM" ]; then
 else
     fail "service memory $mem_mb MB (limit $MAX_MEM MB)"
 fi
+# People who never pause, everywhere in the catalogue (#260): it may take a
+# few seconds, but nothing is refused. After the memory check: the long reads
+# map the database, which counts as memory of the service.
+flood="$(e2e 1 flood 100 15)" || flood=""
+if echo "$flood" | jq -e 'length > 0 and all(.[]; .errors == 0)' >/dev/null; then
+    ok "100 people browsing without a pause: $flood"
+else
+    fail "100 people browsing without a pause: $flood (no error allowed)"
+fi
 finish "Load"

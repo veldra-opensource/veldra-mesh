@@ -21,6 +21,11 @@ pub(super) fn hide_lesser_sql() -> String {
     veldra_core::catalogue_sql::hide_lesser()
 }
 
+/// Same condition, for a query that reads most of the catalogue.
+pub(super) fn hide_lesser_bulk_sql() -> String {
+    veldra_core::catalogue_sql::hide_lesser_bulk()
+}
+
 /// Number of copies of `f`, itself included (grid column).
 pub(super) fn count_sql() -> String {
     format!("(SELECT COUNT(*) + 1 FROM ({SAME_AS_F}))")
@@ -124,6 +129,29 @@ mod tests {
             .unwrap();
     }
 
+    /// By size first, the time grew with the square of the catalogue (#260).
+    #[test]
+    fn copies_are_looked_up_by_name() {
+        let cat = Catalogue::in_memory().unwrap();
+        for rule in [hide_lesser_sql(), hide_lesser_bulk_sql()] {
+            let plan: Vec<String> = cat
+                .db
+                .prepare(&format!(
+                    "EXPLAIN QUERY PLAN SELECT f.id FROM fiches f WHERE {rule}"
+                ))
+                .unwrap()
+                .query_map([reputation::DOUBTFUL], |r| r.get(3))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            assert!(
+                plan.iter()
+                    .any(|p| p.starts_with("SEARCH gs ") && p.contains("fiche_search_name (name=?")),
+                "{plan:?}"
+            );
+        }
+    }
+
     #[test]
     fn groups_the_same_file() {
         let cat = Catalogue::in_memory().unwrap();
@@ -153,5 +181,18 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(visible, ["a2", "c1", "d1"]);
+        // Both ways of writing the rule show the same listings.
+        let bulk: Vec<String> = cat
+            .db
+            .prepare(&format!(
+                "SELECT f.id FROM fiches f WHERE {} ORDER BY f.id",
+                hide_lesser_bulk_sql()
+            ))
+            .unwrap()
+            .query_map([reputation::DOUBTFUL], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(bulk, ["a", "c", "d"]);
     }
 }

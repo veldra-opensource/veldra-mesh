@@ -20,6 +20,7 @@ mod by_work;
 pub mod channels;
 mod complements;
 pub mod copies;
+mod counts;
 mod enrich;
 mod filters;
 #[cfg(test)]
@@ -67,6 +68,8 @@ pub struct Catalogue {
     db: Connection,
     /// Counts already computed, valid as long as the database has not changed.
     counts: std::cell::RefCell<CountCache>,
+    /// Counts shared by the read connections (see `counts`).
+    shared: Option<std::sync::Arc<counts::SharedCounts>>,
     /// My sharer keys (see `own_keys`), re-read from time to time.
     own: std::cell::RefCell<Option<(std::time::Instant, Vec<String>)>>,
 }
@@ -89,6 +92,9 @@ struct CountCache {
 /// click recomputed all the counters (4 s on 130,000 listings). They can
 /// therefore lag by at most this delay; the interface re-reads them every 30 s.
 const COUNTS_STALE_OK: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Pages before this rank are read listing by listing (see `search`).
+const NEAR_OFFSET: u32 = 5_000;
 
 /// Search request sent by the client.
 #[derive(Debug, Default, Deserialize)]
@@ -268,7 +274,7 @@ pub fn refresh_in_background(readers: &Readers, catalogue: &std::sync::Mutex<Cat
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let now = crate::import::text::now();
     let write = |what: &str, run: &dyn Fn(&Catalogue) -> rusqlite::Result<()>| {
-        if let Ok(Err(e)) = catalogue.lock().map(|c| run(&c)) {
+        if let Err(e) = patiently(catalogue, run) {
             eprintln!("catalogue: {what}: {e}");
         }
     };
@@ -277,6 +283,72 @@ pub fn refresh_in_background(readers: &Readers, catalogue: &std::sync::Mutex<Cat
     match readers.whole().and_then(|c| c.bare_plan()) {
         Ok(plan) => write("bare listings", &|c| c.apply_bare(&plan)),
         Err(e) => eprintln!("catalogue: bare listings: {e}"),
+    }
+}
+
+/// Attempts of a background write before giving up until the next round.
+const WRITE_ATTEMPTS: u32 = 12;
+
+/// Wait between two attempts, without holding the catalogue.
+const WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Runs a background write, and again when the database is busy: right after
+/// an update, the list indexes are being built on another connection and hold
+/// the write slot for minutes on a big catalogue. The work was given up until
+/// the next round, hours later.
+fn patiently<T>(
+    catalogue: &std::sync::Mutex<Catalogue>,
+    run: impl Fn(&Catalogue) -> rusqlite::Result<T>,
+) -> rusqlite::Result<T> {
+    let mut attempt = 1;
+    loop {
+        let result = {
+            let cat = catalogue.lock().unwrap_or_else(|e| e.into_inner());
+            run(&cat)
+        };
+        match result {
+            Err(e)
+                if attempt < WRITE_ATTEMPTS
+                    && e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) =>
+            {
+                attempt += 1;
+                std::thread::sleep(WRITE_WAIT);
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Listings forgotten per hold of the catalogue.
+const TRIM_BATCH: usize = 200;
+
+/// Keeps the peer listings under `limit_bytes`. The plan is read on a
+/// connection of its own and the listings go in small batches: on a big
+/// catalogue the whole takes minutes, during which the rest of the service
+/// must be able to write. To be called off the network threads.
+pub fn trim_in_background(
+    readers: &Readers,
+    catalogue: &std::sync::Mutex<Catalogue>,
+    limit_bytes: u64,
+) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let run = || -> rusqlite::Result<usize> {
+        let plan = readers.whole()?.trim_plan(limit_bytes)?;
+        let mut removed = 0;
+        for batch in plan.chunks(TRIM_BATCH) {
+            removed += patiently(catalogue, |c| c.forget_peers(batch))?;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if removed > 0 {
+            patiently(catalogue, |c| c.finish_trim())?;
+        }
+        Ok(removed)
+    };
+    match run() {
+        Ok(0) => {}
+        Ok(n) => eprintln!("catalogue: {n} peer listings forgotten (space limit)"),
+        Err(e) => eprintln!("catalogue: space limit: {e}"),
     }
 }
 
@@ -307,6 +379,7 @@ impl Catalogue {
         Ok(Self {
             db,
             counts: Default::default(),
+            shared: None,
             own: Default::default(),
         })
     }
@@ -394,6 +467,7 @@ impl Catalogue {
                  has_desc INTEGER NOT NULL,
                  licence TEXT NOT NULL
              ) WITHOUT ROWID;
+             CREATE INDEX IF NOT EXISTS fiche_search_name ON fiche_search(name, id);
              CREATE TRIGGER IF NOT EXISTS fiche_search_delete AFTER DELETE ON fiches
              BEGIN DELETE FROM fiche_search WHERE id = old.id; END;",
         )?;
@@ -421,6 +495,7 @@ impl Catalogue {
         let catalogue = Self {
             db,
             counts: Default::default(),
+            shared: None,
             own: Default::default(),
         };
         catalogue.init_complements()?;
@@ -1058,6 +1133,9 @@ impl Catalogue {
         args: &[rusqlite::types::Value],
     ) -> rusqlite::Result<Vec<(String, u32)>> {
         let key = format!("{sql}\u{0}{args:?}");
+        if let Some(shared) = &self.shared {
+            return shared.get(&key, || self.count_rows(sql, args));
+        }
         // Writes from this connection, or from another (read-only).
         let other: u64 = self
             .db
@@ -1078,14 +1156,21 @@ impl Catalogue {
                 return Ok(hit.clone());
             }
         }
-        let mut stmt = self.db.prepare_cached(sql)?;
-        let rows = stmt
-            .query_map(params_from_iter(args.iter()), |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows = self.count_rows(sql, args)?;
         self.counts.borrow_mut().entries.insert(key, rows.clone());
         Ok(rows)
+    }
+
+    fn count_rows(
+        &self,
+        sql: &str,
+        args: &[rusqlite::types::Value],
+    ) -> rusqlite::Result<Vec<(String, u32)>> {
+        let mut stmt = self.db.prepare_cached(sql)?;
+        let rows = stmt.query_map(params_from_iter(args.iter()), |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?))
+        })?;
+        rows.collect()
     }
 
     /// Keys of this PC's sharers: those of the listings published here. Re-read
@@ -1152,7 +1237,8 @@ impl Catalogue {
         let exact = veldra_core::catalogue_sql::exact_query(&q.query);
         args.extend([exact.clone().into(), exact.into()]);
         // Same file published several times: a single card (see `copies`).
-        filters.push(copies::hide_lesser_sql());
+        // Written for a whole read of the catalogue: see `near` below.
+        filters.push(copies::hide_lesser_bulk_sql());
         args.push(copies::doubtful_arg());
         // Badly rated sharers beyond the Settings threshold (see `reputation`).
         if let Some(max) = q.hide_publishers {
@@ -1189,6 +1275,7 @@ impl Catalogue {
         }
         // Counters per genre: before the genre filter, for the same reason.
         let mut genres = Vec::new();
+        let mut genre_chosen = false;
         if let Some(cat) = q.category.as_deref().and_then(Category::parse) {
             let sql = format!(
                 "SELECT g.genre, COUNT(*) FROM fiche_genres g JOIN fiches f ON f.id = g.id
@@ -1202,6 +1289,7 @@ impl Catalogue {
                 .filter_map(|(slug, _)| found.get(*slug).map(|n| ((*slug).to_owned(), *n)))
                 .collect();
             if let Some(g) = q.genre.as_deref().filter(|g| is_known(cat, g)) {
+                genre_chosen = true;
                 filters.push("f.id IN (SELECT id FROM fiche_genres WHERE genre = ?)".into());
                 args.push(g.to_owned().into());
                 // Listings of the genre found by their id in `fiches_par_id_tri`
@@ -1215,13 +1303,22 @@ impl Catalogue {
         }
         let full_where = where_clause(&filters);
 
-        let total = self
-            .cached_counts(
+        let category = q.category.as_deref().and_then(Category::parse);
+        let total = if genre_chosen {
+            self.cached_counts(
                 &format!("SELECT '', COUNT(*) FROM fiches f {full_where}"),
                 &args,
             )?
             .first()
-            .map_or(0, |(_, n)| *n);
+            .map_or(0, |(_, n)| *n)
+        } else {
+            // Already counted above, no need to read the catalogue again.
+            counts
+                .iter()
+                .filter(|(c, _)| category.is_none_or(|cat| cat.as_str() == c))
+                .map(|(_, n)| *n)
+                .sum()
+        };
         tracker.passed(steps::Step::Sharers);
 
         // Torrents of a series, default order: season then episode, as
@@ -1278,6 +1375,18 @@ impl Catalogue {
             [reputation::DOUBTFUL],
             |r| r.get(0),
         )?;
+        // The first pages only look at a few listings: comparing these alone
+        // is faster than listing the repeated names of the whole catalogue.
+        // Searched words are all sorted before the page, whatever its rank.
+        let near = q.offset < NEAR_OFFSET && fts.is_none();
+        let page_clause = |filters: &[String]| {
+            let sql = where_clause(filters);
+            if near {
+                sql.replace(&copies::hide_lesser_bulk_sql(), &copies::hide_lesser_sql())
+            } else {
+                sql
+            }
+        };
         let lower = format!("({} OR {})", reputation::BELOW_SQL, bare::IS_BARE_SQL);
         let items = if demoted {
             let mut low = filters.clone();
@@ -1300,17 +1409,17 @@ impl Catalogue {
             tracker.passed(steps::Step::Page);
             let mut items = Vec::new();
             if q.offset < high_total {
-                items = self.page(&where_clause(&high), &high_args, order, limit, q.offset)?;
+                items = self.page(&page_clause(&high), &high_args, order, limit, q.offset)?;
             }
             let room = limit.saturating_sub(items.len() as u32);
             if room > 0 && low_total > 0 {
                 let skip = q.offset.saturating_sub(high_total);
-                items.extend(self.page(&low_where, &low_args, order, room, skip)?);
+                items.extend(self.page(&page_clause(&low), &low_args, order, room, skip)?);
             }
             items
         } else {
             tracker.passed(steps::Step::Page);
-            self.page(&full_where, &args, order, limit, q.offset)?
+            self.page(&page_clause(&filters), &args, order, limit, q.offset)?
         };
 
         let suggestion = if total == 0 && fts.is_some() {
@@ -1644,57 +1753,89 @@ impl Catalogue {
 }
 
 impl Catalogue {
-    /// If the listings exceed `limit + 200 MB`, removes those that came from
-    /// peers, from least recently opened to most recent, until back
-    /// under the limit. Sources and shares are never concerned.
-    pub fn trim_peer_cache(&self, limit_bytes: u64) -> rusqlite::Result<usize> {
+    /// Peer listings to forget when the listings exceed `limit + 200 MB`:
+    /// from least recently opened to most recent, just enough to get back
+    /// under the limit. Sources and shares are never concerned. Only reads:
+    /// see `trim_in_background`.
+    fn trim_plan(&self, limit_bytes: u64) -> rusqlite::Result<Vec<String>> {
         const GRACE: u64 = 200 * 1024 * 1024;
-        self.trim_peers_to(limit_bytes, GRACE)
+        self.trim_plan_to(limit_bytes, GRACE)
     }
 
-    fn trim_peers_to(&self, limit: u64, grace: u64) -> rusqlite::Result<usize> {
+    fn trim_plan_to(&self, limit: u64, grace: u64) -> rusqlite::Result<Vec<String>> {
         // Busy pages overestimate the weight of the listings and are read right
         // away: the exact computation (all listings re-read) is reserved
         // for the case where the limit might be exceeded.
         if self.used_pages_bytes()? <= limit.saturating_add(grace) {
-            return Ok(0);
+            return Ok(Vec::new());
         }
         let used = self.data_bytes()?;
         if used <= limit.saturating_add(grace) {
-            return Ok(0);
+            return Ok(Vec::new());
         }
         let excess = used - limit;
-        // The listings to forget, just enough to get back under the limit.
-        let ids: Vec<String> = {
-            let mut stmt = self.db.prepare(
-                "SELECT id, length(json) + COALESCE((SELECT SUM(length(c.json))
-                        FROM complements c WHERE c.fiche_id = fiches.id), 0)
-                 FROM fiches WHERE origin = 'pair'
-                 ORDER BY last_opened ASC, published_at ASC",
-            )?;
-            let mut rows = stmt.query([])?;
-            let (mut ids, mut freed) = (Vec::new(), 0u64);
-            while freed < excess {
-                let Some(row) = rows.next()? else { break };
-                ids.push(row.get::<_, String>(0)?);
-                freed += row.get::<_, i64>(1)?.unsigned_abs();
-            }
-            ids
-        };
+        let mut stmt = self.db.prepare(
+            "SELECT id, octet_length(json) + COALESCE((SELECT SUM(octet_length(c.json))
+                    FROM complements c WHERE c.fiche_id = fiches.id), 0)
+             FROM fiches WHERE origin = 'pair'
+             ORDER BY last_opened ASC, published_at ASC",
+        )?;
+        let mut rows = stmt.query([])?;
+        let (mut ids, mut freed) = (Vec::new(), 0u64);
+        while freed < excess {
+            let Some(row) = rows.next()? else { break };
+            ids.push(row.get::<_, String>(0)?);
+            freed += row.get::<_, i64>(1)?.unsigned_abs();
+        }
+        Ok(ids)
+    }
+
+    /// Forgets a batch of `trim_plan`.
+    fn forget_peers(&self, ids: &[String]) -> rusqlite::Result<usize> {
         let tx = self.db.unchecked_transaction()?;
         let mut removed = 0;
-        for id in &ids {
+        for id in ids {
+            let peer: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM fiches WHERE id = ?1 AND origin = 'pair')",
+                [id],
+                |r| r.get(0),
+            )?;
+            // Became a listing of this PC since the plan was made.
+            if !peer {
+                continue;
+            }
             tx.execute("DELETE FROM fiches_fts WHERE rowid = fts_row(?1)", [id])?;
             tx.execute("DELETE FROM fiche_genres WHERE id = ?1", [id])?;
             removed += tx.execute("DELETE FROM fiches WHERE id = ?1", [id])?;
         }
         tx.commit()?;
-        if removed > 0 {
-            self.drop_orphan_complements()?;
-            self.drop_orphan_reviews()?;
-            self.drop_orphan_removals()?;
+        Ok(removed)
+    }
+
+    /// After `forget_peers`: what was attached to the listings, then the disk
+    /// space. `VACUUM` rewrites everything that is kept, so it only runs when
+    /// a quarter of the file is empty: giving back 200 MB must not rewrite
+    /// 6 GB. The empty pages are reused by the next listings anyway.
+    fn finish_trim(&self) -> rusqlite::Result<()> {
+        self.drop_orphan_complements()?;
+        self.drop_orphan_reviews()?;
+        self.drop_orphan_removals()?;
+        let worth_it: bool = self.db.query_row(
+            "SELECT f.freelist_count * 4 > p.page_count
+             FROM pragma_page_count() p, pragma_freelist_count() f",
+            [],
+            |r| r.get(0),
+        )?;
+        if worth_it {
             self.db.execute_batch("VACUUM;")?;
         }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn trim_peers_to(&self, limit: u64, grace: u64) -> rusqlite::Result<usize> {
+        let removed = self.forget_peers(&self.trim_plan_to(limit, grace)?)?;
+        self.finish_trim()?;
         Ok(removed)
     }
 
@@ -1707,10 +1848,12 @@ impl Catalogue {
         )
     }
 
+    /// `octet_length` reads the size in the header of each row; `length`
+    /// re-read every listing, image included.
     fn data_bytes(&self) -> rusqlite::Result<u64> {
         self.db.query_row(
-            "SELECT (SELECT COALESCE(SUM(length(json)), 0) FROM fiches)
-                  + (SELECT COALESCE(SUM(length(json)), 0) FROM complements)",
+            "SELECT (SELECT COALESCE(SUM(octet_length(json)), 0) FROM fiches)
+                  + (SELECT COALESCE(SUM(octet_length(json)), 0) FROM complements)",
             [],
             |r| r.get::<_, i64>(0).map(|n| n.max(0).unsigned_abs()),
         )
@@ -2328,7 +2471,7 @@ mod tests {
         c.mark_opened(&ids[0]);
         let keep: u64 =
             c.db.query_row(
-                "SELECT length(json) FROM fiches WHERE id = ?1",
+                "SELECT octet_length(json) FROM fiches WHERE id = ?1",
                 [&ids[0]],
                 |r| r.get::<_, i64>(0),
             )

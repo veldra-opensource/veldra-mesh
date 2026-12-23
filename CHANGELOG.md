@@ -14,6 +14,8 @@ On release, that block becomes the version heading.
 - 🇬🇧 Show › Others: the previous list (your own listings) no longer stays on screen when the service is busy, and the server's web page counts the listings published from your PC as yours. Both the app and the server need the update (#257).
 - 🇫🇷 Sécurité : mise à jour de la bibliothèque qui lit les messages du réseau DHT (serde_bencode 0.2.5, avis RUSTSEC-2026-0715) (#258).
 - 🇬🇧 Security: update of the library that reads the DHT network's messages (serde_bencode 0.2.5, advisory RUSTSEC-2026-0715) (#258).
+- 🇫🇷 Très grosses bibliothèques : la liste, les catégories et les filtres s'affichent aussitôt au lieu de répondre « très occupé » (essai sur 300 000 fiches : plus de 20 s avant, quelques millisecondes après). Le ménage des fiches reçues, quand la place réservée est dépassée, ne bloque plus le service, et un démarrage long sur un disque lent ne redémarre plus en boucle (#260).
+- 🇬🇧 Very big libraries: the list, categories and filters show at once instead of answering "very busy" (test on 300,000 listings: more than 20 s before, a few milliseconds now). Cleaning up the received listings when the reserved space is exceeded no longer blocks the service, and a long startup on a slow disk no longer restarts in a loop (#260).
 
 ## v0.3.19 · 2026-12-21
 

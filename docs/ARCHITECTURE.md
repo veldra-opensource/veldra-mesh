@@ -714,8 +714,22 @@ kind. Rules to keep (#257):
 - A full queue answers `local_api::OVERLOADED` without processing the request:
   the client asks again by itself for a few seconds.
 
+- A long write (forgetting peer listings, `trim_in_background`) goes in small
+  batches and lets go of the catalogue between two of them.
+
+On a very big catalogue (300,000 listings, #260), the cost of a query must not
+grow with the square of the catalogue:
+
+- "Same file published several times" is looked up by name
+  (`fiche_search_name`), never by size. `hide_lesser` is for the first pages,
+  `hide_lesser_bulk` for the queries that read most of the catalogue.
+- The counts are shared by the read connections (`catalogue/counts.rs`): the
+  same count is made once, and an old one is served while it is made again.
+- The startup limit (`startup.rs`, 120 s) is per step, not for the whole.
+
 Stage 5 of the test chain checks it: 50 people opening listings, with and
-without a writer holding the database, and not a single refusal.
+without a writer holding the database, then 100 people browsing without a
+pause (`veldra-e2e flood`), and not a single refusal.
 
 A server also keeps the public sharing keys of the applications linked to it
 (`owner_keys.rs`, field `share_key` sent with the web page account), so that
