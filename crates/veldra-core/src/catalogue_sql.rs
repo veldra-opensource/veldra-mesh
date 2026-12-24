@@ -6,6 +6,22 @@
 /// Dead torrents, hidden until they are seen again (view `hidden_fiches`).
 pub const HIDE_DEAD: &str = "f.id NOT IN (SELECT id FROM hidden_fiches)";
 
+/// The conditions of this file with the dead torrents looked up listing by
+/// listing. For a query that only tests a few listings: the view gathers every
+/// hidden listing first, and reads each of them (`origin` is stored after the
+/// image) as long as the list indexes are missing.
+pub fn hide_dead_by_row(sql: &str) -> String {
+    ["f", "g"].iter().fold(sql.to_owned(), |sql, x| {
+        sql.replace(
+            &format!("{x}.id NOT IN (SELECT id FROM hidden_fiches)"),
+            &format!(
+                "NOT EXISTS (SELECT 1 FROM fiche_hashes dh JOIN torrent_health dt ON dt.hash = dh.hash
+                 WHERE dh.id = {x}.id AND dt.hidden = 1 AND {x}.origin NOT IN ('archive', 'moi'))"
+            ),
+        )
+    })
+}
+
 /// Sources seen for listing `x` (0 if never recorded).
 macro_rules! peers_of {
     ($x:literal) => {

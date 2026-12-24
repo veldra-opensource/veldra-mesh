@@ -1397,7 +1397,9 @@ impl Catalogue {
         let page_clause = |filters: &[String]| {
             let sql = where_clause(filters);
             if near {
-                sql.replace(&copies::hide_lesser_bulk_sql(), &copies::hide_lesser_sql())
+                veldra_core::catalogue_sql::hide_dead_by_row(
+                    &sql.replace(&copies::hide_lesser_bulk_sql(), &copies::hide_lesser_sql()),
+                )
             } else {
                 sql
             }
@@ -1492,7 +1494,7 @@ impl Catalogue {
                     EXISTS (SELECT 1 FROM fiches_removed x WHERE x.id = f.id)
              FROM fiches f WHERE f.rowid IN ({rows})",
             rating = reviews::RATING_SQL,
-            copies = copies::count_sql(),
+            copies = veldra_core::catalogue_sql::hide_dead_by_row(&copies::count_sql()),
             rows = rows.join(","),
         );
         let ranks: HashMap<i64, (usize, String)> = chosen

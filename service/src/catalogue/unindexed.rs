@@ -137,10 +137,10 @@ impl Catalogue {
                 where_clause(&cheap)
             ),
             &cheap_args,
-            &where_clause(&filters).replace(
+            &veldra_core::catalogue_sql::hide_dead_by_row(&where_clause(&filters).replace(
                 &copies::hide_lesser_bulk_sql(),
                 &copies::hide_lesser_sql(),
-            ),
+            )),
             &args,
             skip + limit,
             end,
@@ -382,6 +382,37 @@ mod tests {
         q.offset = 10_000;
         let beyond = search(&c, &q).0;
         assert!(beyond.items.is_empty() && beyond.total > 0 && beyond.total < 10_000);
+    }
+
+    /// Dead torrents stay hidden, and the view that gathers them all is not used.
+    #[test]
+    fn dead_torrents_are_looked_up_by_row() {
+        let c = Catalogue::in_memory().unwrap();
+        testdata::seed(&c).unwrap();
+        c.db.execute_batch(
+            "UPDATE fiches SET origin = 'pair';
+             INSERT OR REPLACE INTO torrent_health (hash, alive_at, checked_at, peers, misses, hidden)
+             SELECT id, 0, 1, 0, 9, 1 FROM fiches ORDER BY id LIMIT 2;
+             INSERT INTO fiche_hashes (hash, id) SELECT hash, hash FROM torrent_health;",
+        )
+        .unwrap();
+        let hidden: i64 =
+            c.db.query_row("SELECT COUNT(*) FROM hidden_fiches", [], |r| r.get(0))
+                .unwrap();
+        assert!(hidden > 0);
+        let q = SearchQuery {
+            limit: 96,
+            hide_adult: true,
+            ..Default::default()
+        };
+        let (quick, usual) = search(&c, &q);
+        assert_eq!(quick.items.len(), usual.items.len());
+        let sql = veldra_core::catalogue_sql::hide_dead_by_row(&format!(
+            "{} AND {}",
+            veldra_core::catalogue_sql::HIDE_DEAD,
+            copies::hide_lesser_sql()
+        ));
+        assert!(!sql.contains("hidden_fiches"));
     }
 
     #[test]

@@ -728,6 +728,9 @@ grow with the square of the catalogue:
 - While the list indexes are being built (minutes after an update from an old
   version), `catalogue/unindexed.rs` answers from the listings themselves:
   exact page, approximate counts.
+- A query that tests a few listings looks up dead torrents by row
+  (`hide_dead_by_row`): the view `hidden_fiches` gathers them all first, and
+  reads each listing up to its image while the indexes are missing.
 - A page of the list never reads `fiches.json`, nor a column stored after it:
   the image is in there. The torrent name comes from `fiche_search`.
 - The startup limit (`startup.rs`, 120 s) is per step, not for the whole.

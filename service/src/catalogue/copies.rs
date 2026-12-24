@@ -68,6 +68,8 @@ impl Catalogue {
              LIMIT 20",
             hide = hide_lesser_sql(),
         );
+        // Only a few listings are tested, each time a listing is opened.
+        let sql = veldra_core::catalogue_sql::hide_dead_by_row(&sql);
         let mut stmt = self.db.prepare(&sql)?;
         let rows = stmt
             .query_map(params![reputation::DOUBTFUL, id], |r| {
