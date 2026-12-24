@@ -765,7 +765,6 @@ fn route(request: &mut Request, s: &Services) -> Reply {
                 if sources.custom.is_empty() {
                     return Err((404, "Source inconnue ou coupée.".into()));
                 }
-                sources.archive_org = false;
             }
             s.importer.start(&sources);
             Ok(json!({ "import": s.importer.status() }))
@@ -851,13 +850,7 @@ fn route(request: &mut Request, s: &Services) -> Reply {
         }
         (Method::Get, ["v1", "catalogue", "proposals"]) => {
             let settings = s.settings.read().map_err(internal)?;
-            let per_category = s.readers.heavy().category_counts().map_err(busy)?;
-            let mut list = s.proposals.suggestions(&settings);
-            list.extend(crate::import::suggest::collections(
-                &settings,
-                &per_category,
-            ));
-            to_json(list)
+            to_json(s.proposals.suggestions(&settings))
         }
         (Method::Post, ["v1", "catalogue", "enrich"]) => {
             #[derive(Default, Deserialize)]

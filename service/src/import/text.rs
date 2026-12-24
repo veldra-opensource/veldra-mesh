@@ -1,27 +1,5 @@
 //! Small text tools shared by the imports.
 
-use serde_json::Value;
-
-/// Text of a JSON field that can be a string, a number or a list.
-pub fn text(v: &Value) -> Option<String> {
-    let s = match v {
-        Value::String(s) => s.trim().to_owned(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().filter_map(text).collect::<Vec<_>>().join(", "),
-        _ => return None,
-    };
-    (!s.is_empty()).then_some(s)
-}
-
-pub fn list(v: &Value) -> Vec<String> {
-    let items: Vec<String> = match v {
-        Value::Array(a) => a.iter().filter_map(text).collect(),
-        Value::String(s) => s.split(';').map(|p| p.trim().to_owned()).collect(),
-        _ => Vec::new(),
-    };
-    items.into_iter().filter(|s| !s.is_empty()).collect()
-}
-
 /// Removes HTML tags and decodes common entities.
 pub fn clean_html(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
@@ -97,12 +75,6 @@ pub fn decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
-}
-
-/// A JPEG or PNG image light enough for a listing.
-pub fn small_image(bytes: &[u8]) -> Option<String> {
-    let is_image = bytes.starts_with(&[0xff, 0xd8, 0xff]) || bytes.starts_with(b"\x89PNG");
-    (is_image && bytes.len() <= veldra_core::listing::MAX_IMAGE_BYTES).then(|| hex::encode(bytes))
 }
 
 pub fn now() -> u64 {

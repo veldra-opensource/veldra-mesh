@@ -162,7 +162,7 @@ mod tests {
         let mut s = Settings::default();
         s.sources.custom.push(CustomSource {
             id: "src1".into(),
-            kind: "archive".into(),
+            kind: "rss".into(),
             name: "Films muets".into(),
             value: value.into(),
             category: "film".into(),
@@ -184,8 +184,8 @@ mod tests {
             key: Identity::generate(),
             received: Mutex::default(),
         };
-        assert!(alice.mine(&with_source(false, "silent_films")).is_empty());
-        let offered = alice.mine(&with_source(true, "silent_films"));
+        assert!(alice.mine(&with_source(false, "https://exemple.org/flux.xml")).is_empty());
+        let offered = alice.mine(&with_source(true, "https://exemple.org/flux.xml"));
         assert_eq!(offered.len(), 1);
         bob.received.lock().unwrap().clear();
         // Without writing the file: we test sorting and filtering.
@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(s[0].by, ["alice"]);
         // Already in my sources: no longer proposed.
         assert!(bob
-            .suggestions(&with_source(false, "silent_films"))
+            .suggestions(&with_source(false, "https://exemple.org/flux.xml"))
             .is_empty());
     }
 }

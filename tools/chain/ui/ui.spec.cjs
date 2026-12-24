@@ -309,13 +309,13 @@ test('sign in, search, listing, language', async ({ page }) => {
         await expectLayoutInPlace(page, 'new search');
     });
 
-    await test.step('catalogue: welcome banner, every origin ticked (#227)', async () => {
+    await test.step('catalogue: every origin ticked (#227), no Archive.org (#256)', async () => {
         const view = page.locator('[data-view="catalogue"]');
-        await expect(view.locator('[data-cat-welcome]')).toBeVisible();
+        await expect(view.locator('[data-cat-welcome]')).toHaveCount(0);
         await view.locator('[data-filter-toggle]').click();
         const panel = view.locator('[data-cat-filters]');
         await expect(panel).toBeVisible();
-        await expect(panel.locator('input[name=origins]:checked')).toHaveCount(3);
+        await expect(panel.locator('input[name=origins]:checked')).toHaveCount(2);
         // Inside the page column, not cut on its left (#242).
         const sides = await page.evaluate(() => {
             const p = document.querySelector('[data-cat-filters]').getBoundingClientRect();

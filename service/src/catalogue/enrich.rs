@@ -112,15 +112,6 @@ impl Catalogue {
         )
     }
 
-    /// Number of listings per category (source suggestions).
-    pub fn category_counts(&self) -> rusqlite::Result<std::collections::HashMap<String, u32>> {
-        let mut stmt = self
-            .db
-            .prepare("SELECT category, COUNT(*) FROM fiches GROUP BY category")?;
-        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        rows.collect()
-    }
-
     /// Records that a listing was searched (found or not) by this version
     /// of the algorithm.
     pub fn mark_tried(&self, source: &str, at: u64, version: u32) -> rusqlite::Result<()> {
@@ -152,7 +143,7 @@ mod tests {
             description: description.into(),
             tags: Vec::new(),
             details: BTreeMap::new(),
-            external_ids: BTreeMap::from([("archive_org".into(), title.into())]),
+            external_ids: BTreeMap::from([("rss".into(), title.into())]),
             size_bytes: 1,
             magnet: None,
             image_hex: None,

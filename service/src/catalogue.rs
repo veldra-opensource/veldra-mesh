@@ -681,6 +681,11 @@ impl Catalogue {
         if origin == ORIGIN_PEER && reserved::is_name_only(&b.title) {
             return Err("Titre réduit au nom du logiciel.".into());
         }
+        // Archive.org is no longer a source of Veldra Mesh (#256): its
+        // listings are no longer kept, from this PC's import or from peers.
+        if archive_suffix(listing).is_some() {
+            return Err("Archive.org n'est plus une source.".into());
+        }
         let id = listing.id();
         // One of my listings coming back from a peer, while this PC already has its
         // own listing of the same torrent (published separately, under another
@@ -1601,6 +1606,31 @@ impl Catalogue {
         tx.commit()
     }
 
+    /// Rows of the Archive.org listings to remove (#256): all of them, from
+    /// this PC's import or from peers, except my shares and the listings of
+    /// a torrent in `keep` (lowercase info hashes being downloaded or seeded).
+    pub fn archive_org_plan(&self, keep: &[String]) -> rusqlite::Result<Vec<i64>> {
+        let keep = serde_json::to_string(keep).unwrap_or_else(|_| "[]".into());
+        self.db
+            .prepare(&format!(
+                "SELECT rowid FROM fiches f INDEXED BY fiches_origin WHERE {ARCHIVE_SOURCE_BARE}
+                   AND origin != ?1
+                   AND NOT EXISTS (SELECT 1 FROM fiche_hashes h WHERE h.id = f.id
+                       AND lower(h.hash) IN (SELECT value FROM json_each(?2)))"
+            ))?
+            .query_map(params![crate::shares::ORIGIN, keep], |r| r.get(0))?
+            .collect()
+    }
+
+    /// Removes the listings of `rows` (see `archive_org_plan`).
+    pub fn remove_rows(&self, rows: &[i64]) -> rusqlite::Result<usize> {
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let rows = serde_json::to_string(rows).unwrap_or_default();
+        self.remove_where("rowid IN (SELECT value FROM json_each(?1))", &rows)
+    }
+
     /// Recomputes what is derived from the reviews and votes: sharers'
     /// reputation, bare listings and listings masked by removal votes, all on
     /// this connection. The service uses `refresh_in_background`.
@@ -2170,7 +2200,7 @@ mod tests {
             body.publisher = id.public_key_hex();
             body.title = title.into();
             body.external_ids =
-                std::collections::BTreeMap::from([("archive_org".to_owned(), title.to_owned())]);
+                std::collections::BTreeMap::from([("rss".to_owned(), title.to_owned())]);
             // Distinct torrents: otherwise the returned listing would be a duplicate.
             body.magnet = Some(format!("magnet:?xt=urn:btih:{:0>40}", title.len()));
             c.insert(&body.sign(id).unwrap(), origin).unwrap();
@@ -2247,15 +2277,14 @@ mod tests {
         );
     }
 
-    /// The same Archive.org item imported under several keys: the copies
-    /// received go away when this PC imported it itself, with the same torrent.
-    /// A peer listing that claims to be this item causes no removal or
-    /// block.
+    /// Archive.org is no longer a source (#256): its listings are refused,
+    /// and the ones already here go, except my shares and the torrents being
+    /// downloaded or seeded.
     #[test]
-    fn archive_org_only_once() {
+    fn archive_org_listings_refused_then_removed() {
         let c = Catalogue::in_memory().unwrap();
         let (_, sample) = filled().since(0, 1).unwrap().remove(0);
-        let listing = |item: &str, hash: char| {
+        let listing = |item: &str, hash: char, kind: &str| {
             let id = veldra_core::Identity::generate();
             let mut body = sample.body.clone();
             body.publisher = id.public_key_hex();
@@ -2265,45 +2294,40 @@ mod tests {
                 hash.to_string().repeat(40)
             ));
             body.external_ids =
-                std::collections::BTreeMap::from([("archive_org".to_owned(), item.to_owned())]);
+                std::collections::BTreeMap::from([(kind.to_owned(), item.to_owned())]);
             body.sign(&id).unwrap()
         };
-        let count = |sql: &str| -> i64 { c.db.query_row(sql, [], |r| r.get(0)).unwrap() };
-        let copies = |item: &str| {
-            count(&format!(
-                "SELECT COUNT(*) FROM fiches WHERE source LIKE '%:archive_org:{item}'"
-            ))
-        };
-        // Not imported here: the peers' copies enter.
-        c.insert(&listing("art_of_war", 'a'), "pair").unwrap();
-        c.insert(&listing("art_of_war", 'a'), "pair").unwrap();
-        // A malicious peer: same item, other torrent.
-        c.insert(&listing("art_of_war", 'z'), "pair").unwrap();
-        // Imported here: the copies of the same torrent go away, not the other.
-        c.insert(&listing("art_of_war", 'a'), "archive").unwrap();
-        assert_eq!(copies("art_of_war"), 2);
-        assert!(c.insert(&listing("art_of_war", 'a'), "pair").is_err());
-        assert!(c.insert(&listing("art_of_war", 'y'), "pair").is_ok());
-        // Tidy of earlier copies: three received for the same torrent, one
-        // imported here, one that claims to be the item.
-        for _ in 0..4 {
-            c.insert(&listing("odyssee", 'c'), "moi").unwrap();
+        assert!(c.insert(&listing("art_of_war", 'a', "archive_org"), "pair").is_err());
+        assert!(c.insert(&listing("art_of_war", 'a', "archive_org"), "archive").is_err());
+        // Listings kept from before: stored as Archive.org ones by hand.
+        for (item, hash, origin) in [
+            ("odyssee", 'b', "pair"),
+            ("iliade", 'c', "archive"),
+            ("eneide", 'd', "archive"),
+            ("mine", 'e', crate::shares::ORIGIN),
+        ] {
+            c.insert(&listing(item, hash, "rss"), origin).unwrap();
         }
-        c.insert(&listing("odyssee", 'x'), "moi").unwrap();
+        c.insert(&listing("autre", 'f', "rss"), "pair").unwrap();
         c.db.execute_batch(
-            "UPDATE fiches SET origin = 'pair' WHERE source LIKE '%:archive_org:odyssee';
-             UPDATE fiches SET origin = 'archive' WHERE rowid =
-                 (SELECT MIN(rowid) + 3 FROM fiches WHERE source LIKE '%:archive_org:odyssee');",
+            "UPDATE fiches SET source = replace(source, ':rss:', ':archive_org:')
+             WHERE title != 'autre'",
         )
         .unwrap();
-        assert_eq!(copies("odyssee"), 5);
-        let plan = c.tidy_plan().unwrap();
-        assert_eq!(c.tidy_batch(&plan).unwrap(), 3);
-        assert_eq!(copies("odyssee"), 2);
-        assert_eq!(
-            count("SELECT COUNT(*) FROM fiches WHERE source LIKE '%:archive_org:odyssee' AND origin = 'archive'"),
-            1
-        );
+        let downloading = vec!["d".repeat(40)];
+        let plan = c.archive_org_plan(&downloading).unwrap();
+        assert_eq!(plan.len(), 2);
+        assert_eq!(c.remove_rows(&plan).unwrap(), 2);
+        let mut left: Vec<String> = c
+            .db
+            .prepare("SELECT title FROM fiches")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        left.sort();
+        assert_eq!(left, ["autre", "eneide", "mine"]);
     }
 
     /// "spiderman" finds "Spider-Man", also for a listing from before
@@ -2374,7 +2398,7 @@ mod tests {
             body.title = title.into();
             body.description = description.into();
             body.external_ids =
-                std::collections::BTreeMap::from([("archive_org".to_owned(), title.to_owned())]);
+                std::collections::BTreeMap::from([("rss".to_owned(), title.to_owned())]);
             let listing = body.sign(&id).unwrap();
             c.insert(&listing, "pair").unwrap();
             c.db.execute(

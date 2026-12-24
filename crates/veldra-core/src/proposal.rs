@@ -1,5 +1,5 @@
 //! Proposed sources: a user can propose one of their sources
-//! (Archive.org collection or RSS feed) to other Veldra users.
+//! (RSS feed) to other Veldra users.
 //! The proposal is signed; on the others' side, it appears in
 //! Settings > Sources and is added only by a click, never on its own.
 //!
@@ -10,11 +10,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::identity::{verify_hex, Identity};
 use crate::listing::Category;
-use crate::sources::{is_collection, is_feed_url};
+use crate::sources::is_feed_url;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProposalBody {
-    /// "archive" or "rss".
+    /// "rss" ("archive" was refused from #256).
     pub kind: String,
     pub name: String,
     pub value: String,
@@ -71,7 +71,6 @@ impl Proposal {
 /// on a public domain name, and contain no personal key.
 pub fn check_shareable(kind: &str, value: &str) -> Result<(), &'static str> {
     match kind {
-        "archive" if is_collection(value) => Ok(()),
         "rss" if is_feed_url(value) => {
             let rest = value
                 .strip_prefix("https://")
@@ -150,7 +149,8 @@ mod tests {
     fn proposable_addresses() {
         assert!(check_shareable("rss", "https://exemple.org/flux.xml").is_ok());
         assert!(check_shareable("rss", "https://exemple.org/rss?cat=films").is_ok());
-        assert!(check_shareable("archive", "silent_films").is_ok());
+        // Archive.org is no longer a source (#256).
+        assert!(check_shareable("archive", "silent_films").is_err());
         assert!(check_shareable("rss", "http://exemple.org/flux.xml").is_err());
         assert!(check_shareable("rss", "https://192.168.1.1/flux").is_err());
         assert!(check_shareable("rss", "https://nas.local/flux").is_err());
@@ -168,9 +168,9 @@ mod tests {
     fn signature_verified() {
         let id = Identity::generate();
         let p = ProposalBody {
-            kind: "archive".into(),
+            kind: "rss".into(),
             name: "Films muets".into(),
-            value: "silent_films".into(),
+            value: "https://exemple.org/flux.xml".into(),
             category: "film".into(),
             publisher: id.public_key_hex(),
             publisher_name: "alice".into(),

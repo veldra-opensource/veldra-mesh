@@ -206,6 +206,7 @@ fn run() -> std::io::Result<()> {
     {
         let catalogue = catalogue.clone();
         let readers = readers.clone();
+        let engine_for_tidy = engine.clone();
         let _ = std::thread::Builder::new()
             .name("menage-catalogue".into())
             .spawn(move || {
@@ -237,6 +238,27 @@ fn run() -> std::io::Result<()> {
                         Err(_) => break,
                     }
                     std::thread::sleep(std::time::Duration::from_millis(500));
+                }
+                // Archive.org is no longer a source (#256): its listings go,
+                // except those of a torrent being downloaded or shared.
+                let keep: Vec<String> =
+                    engine_for_tidy.list().into_iter().map(|t| t.id.to_lowercase()).collect();
+                if let Ok(Ok(rows)) = catalogue.lock().map(|c| c.archive_org_plan(&keep)) {
+                    let mut removed = 0;
+                    for batch in rows.chunks(crate::catalogue::TIDY_BATCH) {
+                        match catalogue.lock().map(|c| c.remove_rows(batch)) {
+                            Ok(Ok(n)) => removed += n,
+                            Ok(Err(e)) => {
+                                eprintln!("catalogue cleanup: {e}");
+                                break;
+                            }
+                            Err(_) => break,
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                    }
+                    if removed > 0 {
+                        eprintln!("catalogue cleanup: {removed} Archive.org listings removed");
+                    }
                 }
                 crate::catalogue::steps::menage_fin();
                 if total > 0 {

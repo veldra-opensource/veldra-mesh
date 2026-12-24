@@ -49,7 +49,7 @@ code and docs for each French one you may meet there.
 | suivi, suiveur | tracker / progress tracker | Records query steps |
 | sauvegarde | backup | Encrypted export of the account |
 | trousseau | keychain | OS secret store |
-| source | source | Where listings come from (RSS, folders, archive.org…) |
+| source | source | Where listings come from (RSS, folders, peers…) |
 | œuvre | work | A film/series/album identified by TMDB etc. |
 | série | series | TV series |
 | logiciel | software | Category |
@@ -193,9 +193,11 @@ every week (default) or every month (`service/src/import`). Between two
 reads, the stored catalogue is kept as is, restarts included. A read adds new items without
 deleting anything. Turning a source off removes its listings.
 
-- **Archive.org** (on by default): public domain or freely licensed movies, series, concerts and books,
-  with the official Archive.org torrent (magnet link +
-  .torrent address in `xs`, to get the metadata right away).
+- **Archive.org** is no longer a source (#256). Its listings, imported here
+  or received from peers, are refused (`Catalogue::insert`) and the ones
+  already stored are removed after the startup (`Catalogue::archive_org_plan`),
+  except the user's shares and the torrents being downloaded or seeded. The
+  `archive_org` setting stays readable in saved settings but is always off.
 - **Other Veldra Mesh users**: each service opens a read-only public server
   (route `/v1/fiches?apres=N`) and announces its port at the day's rendezvous point.
   It fetches the others' listings every 10 minutes, checks their signature and
@@ -235,20 +237,18 @@ deleting anything. Turning a source off removes its listings.
   "alive" after our empty check moves that torrent to the front of our
   checks (at most every 15 minutes) but never brings it back on its own. A
   peer saying "dead" hides nothing: it
-  only moves that torrent to the front of our checks. Archive.org listings
-  and the user's own are never hidden. A hidden listing can still be
+  only moves that torrent to the front of our checks. The user's own
+  listings are never hidden. A hidden listing can still be
   opened from a download. .torrent folders benefit from the same
   checks: a torrent seen alive less than an hour ago is not checked
   again when the folder is re-read.
-- **My sources**: Archive.org collection or RSS/Atom torrent feed added by
+- **My sources**: RSS/Atom torrent feed or folder of .torrent files added by
   the user. These listings stay on the PC and are never passed on.
 - **Suggested sources**: a source ticked "Suggest to others" is served, signed,
   on the public route `/v1/sources` and fetched by peers along with the listings
   (`service/src/proposals.rs`). Only https addresses of a public site, with no
   personal key (passkey...), can leave the PC (`crates/veldra-core/src/proposal.rs`).
-  On the other side, it shows in Sources and is only added with a click. The list
-  also offers free Archive.org collections picked by hand, for the
-  least populated categories (`service/src/import/suggest.rs`).
+  On the other side, it shows in Sources and is only added with a click.
 
 Subcategories: movie and series genres, music styles, types of books, documents,
 games and software, deduced from the listings' tags

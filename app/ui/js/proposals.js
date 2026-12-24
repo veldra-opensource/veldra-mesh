@@ -1,7 +1,6 @@
 /**
- * Proposed sources (Settings > Sources): those of the other users of
- * Veldra Mesh, then free Archive.org collections chosen from what
- * the catalogue lacks. The service receives and checks them; here, we display them and
+ * Proposed sources (Settings > Sources): the RSS feeds that the other
+ * users of Veldra Mesh offer (Archive.org is no longer a source, #256). The service receives and checks them; here, we display them and
  * add them in one click, never on their own.
  */
 import { api } from './api.js';
@@ -24,9 +23,9 @@ export function initProposals(section, add) {
     }
 
     function row(p) {
-        const kind = t(p.kind === 'rss' ? 'set.kindRss' : 'set.kindArchive');
+        const kind = t('set.kindRss');
         const by = p.by.length > 3 ? `${p.by.slice(0, 3).join(', ')}…` : p.by.join(', ');
-        const who = p.by.length ? t('set.proposedBy', { names: by, n: p.by.length }) : t('set.suggested');
+        const who = p.by.length ? t('set.proposedBy', { names: by, n: p.by.length }) : '';
         const meta = [kind, t(`category.${p.category}`), who, p.adult && t('set.adultTag')].filter(Boolean).join(' · ');
         const button = el('button', { class: 'btn btn--ghost btn--sm', type: 'button' },
             icon('plus', 'icon--sm'), el('span', { text: t('set.addSource') }));

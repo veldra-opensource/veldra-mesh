@@ -7,6 +7,10 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+### Changements · Changes
+- 🇫🇷 Archive.org n'est plus une source du catalogue : l'import des œuvres libres d'Archive.org, ses collections dans « Mes sources » et « Sources proposées », le bandeau « Archive.org d'abord » et la case Provenance › Archive.org sont retirés. Les fiches Archive.org déjà présentes sont enlevées du catalogue après le démarrage, sauf celles que vous téléchargez ou partagez, et celles des autres Veldra sont refusées (#256).
+- 🇬🇧 Archive.org is no longer a catalogue source: the import of Archive.org's free works, its collections in "My sources" and "Suggested sources", the "Archive.org first" banner and the Origin › Archive.org box are removed. Archive.org listings already here are removed from the catalogue after the startup, except the ones you download or share, and those from other Veldras are refused (#256).
+
 ### Corrections · Fixes
 - 🇫🇷 « Le service est très occupé » en passant d'une fiche à l'autre : ouvrir une fiche n'attend plus l'import, les sources d'infos ni les échanges avec les autres Veldra. Le service traite maintenant des dizaines de demandes en même temps, et l'interface redemande toute seule au lieu d'afficher l'erreur (#257).
 - 🇬🇧 "The service is very busy" when going from one listing to the next: opening a listing no longer waits for the import, the info sources or the exchanges with other Veldra. The service now handles dozens of requests at the same time, and the interface asks again by itself instead of showing the error (#257).
