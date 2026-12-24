@@ -725,6 +725,9 @@ grow with the square of the catalogue:
   `hide_lesser_bulk` for the queries that read most of the catalogue.
 - The counts are shared by the read connections (`catalogue/counts.rs`): the
   same count is made once, and an old one is served while it is made again.
+- While the list indexes are being built (minutes after an update from an old
+  version), `catalogue/unindexed.rs` answers from the listings themselves:
+  exact page, approximate counts.
 - The startup limit (`startup.rs`, 120 s) is per step, not for the whole.
 
 Stage 5 of the test chain checks it: 50 people opening listings, with and

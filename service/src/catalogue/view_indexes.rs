@@ -147,6 +147,17 @@ fn build_with(
     Ok(())
 }
 
+/// Whether every list index is there, with its statistics: before them, SQLite
+/// may still choose a narrow index and re-read every listing.
+pub(super) fn ready(db: &Connection) -> rusqlite::Result<bool> {
+    for (name, _) in INDEXES {
+        if !exists(db, name)? {
+            return Ok(false);
+        }
+    }
+    Ok(analysed(db))
+}
+
 fn exists(db: &Connection, name: &str) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",

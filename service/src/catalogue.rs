@@ -38,6 +38,7 @@ pub mod reputation;
 mod reserved;
 pub mod reviews;
 pub mod steps;
+mod unindexed;
 mod view_indexes;
 pub use by_work::WorkListing;
 mod meta;
@@ -68,6 +69,8 @@ pub struct Catalogue {
     db: Connection,
     /// Counts already computed, valid as long as the database has not changed.
     counts: std::cell::RefCell<CountCache>,
+    /// The list indexes are known to be there (see `unindexed`).
+    indexed: std::cell::Cell<bool>,
     /// Counts shared by the read connections (see `counts`).
     shared: Option<std::sync::Arc<counts::SharedCounts>>,
     /// My sharer keys (see `own_keys`), re-read from time to time.
@@ -380,6 +383,7 @@ impl Catalogue {
             db,
             counts: Default::default(),
             shared: None,
+            indexed: Default::default(),
             own: Default::default(),
         })
     }
@@ -496,6 +500,7 @@ impl Catalogue {
             db,
             counts: Default::default(),
             shared: None,
+            indexed: Default::default(),
             own: Default::default(),
         };
         catalogue.init_complements()?;
@@ -1255,9 +1260,14 @@ impl Catalogue {
             &mut filters,
             &mut args,
         );
+        let mut own = Vec::new();
         if q.advanced.owner.is_some() {
-            let own = self.own_keys()?;
+            own = self.own_keys()?;
             filters::push_owner(&q.advanced, &own, &mut filters, &mut args);
+        }
+        // Words, a fingerprint or a work already narrow the listings to read.
+        if hash.is_none() && fts.is_none() && q.work.is_none() && self.is_unindexed()? {
+            return self.search_unindexed(q, filters, args, &own);
         }
         let base_where = where_clause(&filters);
 
