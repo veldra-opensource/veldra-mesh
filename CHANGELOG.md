@@ -18,8 +18,8 @@ On release, that block becomes the version heading.
 - 🇬🇧 Very big libraries: the list, categories and filters show at once instead of answering "very busy" (test on 300,000 listings: more than 20 s before, a few milliseconds now). Cleaning up the received listings when the reserved space is exceeded no longer blocks the service, and a long startup on a slow disk no longer restarts in a loop (#260).
 - 🇫🇷 Mise à jour depuis une vieille version avec un gros catalogue : la liste s'affiche tout de suite pendant la préparation des index, au lieu d'être refusée pendant plusieurs minutes. « Les autres » y est juste aussi. Les compteurs sont approximatifs jusqu'à la fin (#260).
 - 🇬🇧 Update from an old version with a big catalogue: the list shows at once while the indexes are being prepared, instead of being refused for several minutes. "Others" is right too. The counters are approximate until then (#260).
-- 🇫🇷 Serveur chargé : afficher une page de la liste ne relit plus les images de ses fiches, le service répond à deux fois plus de personnes à la fois (#260).
-- 🇬🇧 Busy server: showing a page of the list no longer re-reads the images of its listings, the service answers twice as many people at once (#260).
+- 🇫🇷 Serveur chargé : afficher une page de la liste ne relit plus les images de ses fiches, et le tri des torrents sans source et des doublons n'est plus refait à chaque recherche. Le service répond à bien plus de personnes à la fois (essai à 50 personnes sans pause : cinq fois plus) (#260).
+- 🇬🇧 Busy server: showing a page of the list no longer re-reads the images of its listings, and dead torrents and duplicates are no longer sorted out again for each search. The service answers many more people at once (test with 50 people without a pause: five times more) (#260).
 
 ## v0.3.19 · 2026-12-21
 

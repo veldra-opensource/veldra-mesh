@@ -29,6 +29,7 @@ mod fts;
 pub mod hashes;
 pub mod health;
 pub mod key_trust;
+mod left_out;
 #[cfg(test)]
 mod load;
 pub mod masked;
@@ -73,6 +74,8 @@ pub struct Catalogue {
     indexed: std::cell::Cell<bool>,
     /// Counts shared by the read connections (see `counts`).
     shared: Option<std::sync::Arc<counts::SharedCounts>>,
+    /// Listings left out of every search (see `left_out`), on a read connection.
+    left_out: Option<left_out::LeftOut>,
     /// My sharer keys (see `own_keys`), re-read from time to time.
     own: std::cell::RefCell<Option<(std::time::Instant, Vec<String>)>>,
 }
@@ -297,7 +300,8 @@ pub fn refresh_in_background(readers: &Readers, catalogue: &std::sync::Mutex<Cat
 }
 
 /// Attempts of a background write before giving up until the next round.
-const WRITE_ATTEMPTS: u32 = 12;
+/// Building the indexes of a 6 GB catalogue takes up to 25 minutes.
+const WRITE_ATTEMPTS: u32 = 240;
 
 /// Wait between two attempts, without holding the catalogue.
 const WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -390,6 +394,7 @@ impl Catalogue {
             db,
             counts: Default::default(),
             shared: None,
+            left_out: None,
             indexed: Default::default(),
             own: Default::default(),
         })
@@ -507,6 +512,7 @@ impl Catalogue {
             db,
             counts: Default::default(),
             shared: None,
+            left_out: None,
             indexed: Default::default(),
             own: Default::default(),
         };
@@ -1247,16 +1253,34 @@ impl Catalogue {
         if q.hide_adult {
             filters.push("f.adult = 0".into());
         }
-        // Dead torrents (see `health`): hidden until seen again.
-        filters.push(veldra_core::catalogue_sql::HIDE_DEAD.into());
+        let unindexed = self.is_unindexed()?;
+        // Dead torrents (see `health`), hidden until seen again, and worse
+        // copies: the same for every search, worked out once (see `left_out`).
+        let left_out = !unindexed && self.refresh_left_out()?;
+        if left_out {
+            filters.push(left_out::NOT_LEFT_OUT.into());
+        } else if unindexed {
+            filters.push(veldra_core::catalogue_sql::hide_dead_by_row(
+                veldra_core::catalogue_sql::HIDE_DEAD,
+            ));
+        } else {
+            filters.push(veldra_core::catalogue_sql::HIDE_DEAD.into());
+        }
         // Masked by removal votes, unless searched by exact name (see `removals`).
         filters.push(veldra_core::catalogue_sql::HIDE_REMOVED.into());
         let exact = veldra_core::catalogue_sql::exact_query(&q.query);
         args.extend([exact.clone().into(), exact.into()]);
         // Same file published several times: a single card (see `copies`).
         // Written for a whole read of the catalogue: see `near` below.
-        filters.push(copies::hide_lesser_bulk_sql());
-        args.push(copies::doubtful_arg());
+        if unindexed {
+            filters.push(veldra_core::catalogue_sql::hide_dead_by_row(
+                &copies::hide_lesser_sql(),
+            ));
+            args.push(copies::doubtful_arg());
+        } else if !left_out {
+            filters.push(copies::hide_lesser_bulk_sql());
+            args.push(copies::doubtful_arg());
+        }
         // Badly rated sharers beyond the Settings threshold (see `reputation`).
         if let Some(max) = q.hide_publishers {
             filters.push(format!("NOT {}", reputation::BELOW_SQL));
@@ -1278,7 +1302,7 @@ impl Catalogue {
             Vec::new()
         };
         // A fingerprint or a work already narrow the listings to read.
-        if hash.is_none() && q.work.is_none() && self.is_unindexed()? {
+        if unindexed && hash.is_none() && q.work.is_none() {
             return self.search_unindexed(q, fts.as_deref(), filters, args, &own);
         }
         filters::push_owner(&q.advanced, &own, &mut filters, &mut args);

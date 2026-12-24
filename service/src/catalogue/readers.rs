@@ -157,6 +157,7 @@ fn connect(
 ) -> rusqlite::Result<Slot> {
     let mut cat = Catalogue::open_reader(path)?;
     cat.shared = Some(counts.clone());
+    cat.left_out = Some(super::left_out::register(&cat.db)?);
     cat.db.execute_batch(&format!(
         "PRAGMA cache_size = -{}; PRAGMA mmap_size = {};",
         limits.cache_kib, limits.mmap

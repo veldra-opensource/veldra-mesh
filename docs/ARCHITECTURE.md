@@ -729,6 +729,9 @@ grow with the square of the catalogue:
   version), `catalogue/unindexed.rs` answers from the listings themselves:
   exact page, approximate counts. It rules listings out on the old narrow
   indexes, and never says "nothing" of a list it has not read to its end.
+- Dead torrents and worse copies are left out of every search: the read
+  connections share the set of their rows (`catalogue/left_out.rs`, function
+  `left_out(rowid)`), made again every 30 s at most.
 - A query that tests a few listings looks up dead torrents by row
   (`hide_dead_by_row`): the view `hidden_fiches` gathers them all first, and
   reads each listing up to its image while the indexes are missing.
