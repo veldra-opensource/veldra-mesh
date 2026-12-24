@@ -727,7 +727,8 @@ grow with the square of the catalogue:
   same count is made once, and an old one is served while it is made again.
 - While the list indexes are being built (minutes after an update from an old
   version), `catalogue/unindexed.rs` answers from the listings themselves:
-  exact page, approximate counts.
+  exact page, approximate counts. It rules listings out on the old narrow
+  indexes, and never says "nothing" of a list it has not read to its end.
 - A query that tests a few listings looks up dead torrents by row
   (`hide_dead_by_row`): the view `hidden_fiches` gathers them all first, and
   reads each listing up to its image while the indexes are missing.

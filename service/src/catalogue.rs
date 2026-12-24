@@ -1146,7 +1146,7 @@ impl Catalogue {
     ) -> rusqlite::Result<Vec<(String, u32)>> {
         let key = format!("{sql}\u{0}{args:?}");
         if let Some(shared) = &self.shared {
-            return shared.get(&key, || self.count_rows(sql, args));
+            return shared.counts.get(&key, || self.count_rows(sql, args));
         }
         // Writes from this connection, or from another (read-only).
         let other: u64 = self
@@ -1196,7 +1196,12 @@ impl Catalogue {
         }
         let mut keys = self
             .db
-            .prepare_cached("SELECT DISTINCT publisher FROM fiches WHERE origin = 'moi'")?
+            // On two narrow indexes: without `fiches_propres`, SQLite re-read
+            // every listing of this PC.
+            .prepare_cached(
+                "SELECT DISTINCT publisher FROM fiches INDEXED BY fiches_publisher
+                 WHERE +rowid IN (SELECT rowid FROM fiches INDEXED BY fiches_origin WHERE origin = 'moi')",
+            )?
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for key in crate::owner_keys::load() {
@@ -1267,15 +1272,16 @@ impl Catalogue {
             &mut filters,
             &mut args,
         );
-        let mut own = Vec::new();
-        if q.advanced.owner.is_some() {
-            own = self.own_keys()?;
-            filters::push_owner(&q.advanced, &own, &mut filters, &mut args);
-        }
+        let own = if q.advanced.owner.is_some() {
+            self.own_keys()?
+        } else {
+            Vec::new()
+        };
         // A fingerprint or a work already narrow the listings to read.
         if hash.is_none() && q.work.is_none() && self.is_unindexed()? {
             return self.search_unindexed(q, fts.as_deref(), filters, args, &own);
         }
+        filters::push_owner(&q.advanced, &own, &mut filters, &mut args);
         let base_where = where_clause(&filters);
 
         // Counters per category: computed before the category filter,
