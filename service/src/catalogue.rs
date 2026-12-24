@@ -96,6 +96,13 @@ struct CountCache {
 /// therefore lag by at most this delay; the interface re-reads them every 30 s.
 const COUNTS_STALE_OK: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// Name of the torrent of `f` (its title without one), in lowercase: enough for
+/// the episode and the version. A name in one block ("MySeriesS01E02") is split
+/// at its capitals, so it is read in the listing itself.
+const NAME_SQL: &str = "coalesce(
+    (SELECT s.name FROM fiche_search s WHERE s.id = f.id AND s.name GLOB '*[ ._()-]*'),
+    json_extract(f.json, '$.details.torrent'), f.title)";
+
 /// Pages before this rank are read listing by listing (see `search`).
 const NEAR_OFFSET: u32 = 5_000;
 
@@ -1265,9 +1272,9 @@ impl Catalogue {
             own = self.own_keys()?;
             filters::push_owner(&q.advanced, &own, &mut filters, &mut args);
         }
-        // Words, a fingerprint or a work already narrow the listings to read.
-        if hash.is_none() && fts.is_none() && q.work.is_none() && self.is_unindexed()? {
-            return self.search_unindexed(q, filters, args, &own);
+        // A fingerprint or a work already narrow the listings to read.
+        if hash.is_none() && q.work.is_none() && self.is_unindexed()? {
+            return self.search_unindexed(q, fts.as_deref(), filters, args, &own);
         }
         let base_where = where_clause(&filters);
 
@@ -1335,11 +1342,9 @@ impl Catalogue {
         // numbers (S02E3 before S02E12), the complete season at the head of its season.
         let by_episode = q.work.as_deref().is_some_and(|w| w.starts_with("tv:"))
             && matches!(q.sort.as_str(), "" | "recent");
+        let episodes = format!("episode_key({NAME_SQL}), f.title COLLATE NOCASE");
         let order = match q.sort.as_str() {
-            _ if by_episode => {
-                "episode_key(coalesce(json_extract(f.json, '$.details.torrent'), f.title)), \
-                 f.title COLLATE NOCASE"
-            }
+            _ if by_episode => episodes.as_str(),
             "titre" => "f.title COLLATE NOCASE ASC",
             "titre_desc" => "f.title COLLATE NOCASE DESC",
             "annee" => "f.year IS NULL, f.year DESC, f.title COLLATE NOCASE",
@@ -1449,7 +1454,10 @@ impl Catalogue {
     /// A page of the grid: listings of `full_where`, in the order `order`.
     /// The page is first chosen on the indexes alone, then only its
     /// listings are read: sorting while reading everything (`json` contains the image)
-    /// re-read thousands of listings to show 48.
+    /// re-read thousands of listings to show 48. What is stored after the image
+    /// (`origin`) comes from the index too, and the torrent name from
+    /// `fiche_search`: reading 60 images for each page was most of the work
+    /// of a busy service.
     fn page(
         &self,
         full_where: &str,
@@ -1458,12 +1466,23 @@ impl Catalogue {
         limit: u32,
         offset: u32,
     ) -> rusqlite::Result<Vec<ListingSummary>> {
+        let chosen: Vec<(i64, String)> = self
+            .db
+            .prepare(&format!(
+                "SELECT f.rowid, f.origin FROM fiches f {full_where}
+                 ORDER BY {order} LIMIT {limit} OFFSET {offset}"
+            ))?
+            .query_map(params_from_iter(args.iter()), |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let rows: Vec<String> = chosen.iter().map(|(row, _)| row.to_string()).collect();
         let sql = format!(
             "SELECT f.id, f.category, f.title, f.year, f.subtitle, f.size_bytes, f.publisher,
                     f.publisher_name,
                     f.has_image OR EXISTS (SELECT 1 FROM complements c WHERE c.fiche_id = f.id
                         AND json_extract(c.json, '$.image_hex') IS NOT NULL),
-                    f.origin, json_extract(f.json, '$.details.torrent'),
+                    f.rowid, {NAME_SQL},
                     (SELECT group_concat(genre) FROM fiche_genres g WHERE g.id = f.id),
                     {rating},
                     (SELECT printf('%.4f|%.4f', score, weight) FROM publisher_reputation p
@@ -1471,33 +1490,35 @@ impl Catalogue {
                     {copies},
                     coalesce((SELECT warn FROM publisher_bare b WHERE b.publisher = f.publisher), 0),
                     EXISTS (SELECT 1 FROM fiches_removed x WHERE x.id = f.id)
-             FROM fiches f
-             WHERE f.rowid IN (SELECT f.rowid FROM fiches f {full_where}
-                               ORDER BY {order} LIMIT {limit} OFFSET {offset})
-             ORDER BY {order}",
+             FROM fiches f WHERE f.rowid IN ({rows})",
             rating = reviews::RATING_SQL,
             copies = copies::count_sql(),
+            rows = rows.join(","),
         );
+        let ranks: HashMap<i64, (usize, String)> = chosen
+            .into_iter()
+            .enumerate()
+            .map(|(rank, (row, origin))| (row, (rank, origin)))
+            .collect();
         let mut stmt = self.db.prepare(&sql)?;
-        let items = stmt
-            .query_map(params_from_iter(args.iter()), |r| {
+        let mut items = stmt
+            .query_map([], |r| {
                 let publisher: String = r.get(6)?;
                 let category: String = r.get(1)?;
                 let title: String = r.get(2)?;
-                let torrent: Option<String> = r.get(10)?;
-                let name = torrent.as_deref().unwrap_or(&title);
+                let name: String = r.get(10)?;
                 let episode = (category == "serie")
-                    .then(|| Episode::from_name(name))
+                    .then(|| Episode::from_name(&name))
                     .flatten();
-                let variant = variant::of(name);
+                let variant = variant::of(&name);
                 let genres: Option<String> = r.get(11)?;
                 let rating = reviews::parse_rating(r.get(12)?);
                 let reputation: Option<String> = r.get(13)?;
                 let copies: u32 = r.get(14)?;
                 let publisher_bare_warn: bool = r.get(15)?;
                 let removed: bool = r.get(16)?;
-                let origin: String = r.get(9)?;
-                Ok(ListingSummary {
+                let (rank, origin) = ranks.get(&r.get(9)?).cloned().unwrap_or_default();
+                let summary = ListingSummary {
                     id: r.get(0)?,
                     category,
                     title,
@@ -1519,10 +1540,12 @@ impl Catalogue {
                     copies,
                     publisher_bare_warn,
                     removed,
-                })
+                };
+                Ok((rank, summary))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(items)
+        items.sort_by_key(|(rank, _)| *rank);
+        Ok(items.into_iter().map(|(_, summary)| summary).collect())
     }
 
     /// Adds to existing listings the plain form of their title in
@@ -2494,6 +2517,25 @@ mod tests {
 
 #[cfg(test)]
 mod episode_tests {
+    /// The list reads the names in lowercase (see `NAME_SQL`).
+    #[test]
+    fn episodes_are_read_the_same_in_lowercase() {
+        for name in [
+            "One.Piece.E1175.VOSTFR.1080p.WEB.x264-TEAM",
+            "Lupin S02E03 FRENCH",
+            "[Site] Dark - Saison 2 [1080p]",
+            "The_Wire_S01_COMPLETE_MULTi",
+            "Show 3x07 byPhilou",
+            "Breaking-Bad-S05E14-VF",
+        ] {
+            assert_eq!(
+                format!("{:?}", Episode::from_name(name)),
+                format!("{:?}", Episode::from_name(&name.to_lowercase())),
+                "{name}"
+            );
+        }
+    }
+
     use super::Episode;
 
     #[test]

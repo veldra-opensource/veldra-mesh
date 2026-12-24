@@ -728,6 +728,8 @@ grow with the square of the catalogue:
 - While the list indexes are being built (minutes after an update from an old
   version), `catalogue/unindexed.rs` answers from the listings themselves:
   exact page, approximate counts.
+- A page of the list never reads `fiches.json`, nor a column stored after it:
+  the image is in there. The torrent name comes from `fiche_search`.
 - The startup limit (`startup.rs`, 120 s) is per step, not for the whole.
 
 Stage 5 of the test chain checks it: 50 people opening listings, with and

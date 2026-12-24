@@ -56,6 +56,7 @@ impl Catalogue {
     pub(super) fn search_unindexed(
         &self,
         q: &SearchQuery,
+        words: Option<&str>,
         mut filters: Vec<String>,
         mut args: Vec<Value>,
         own: &[String],
@@ -70,6 +71,10 @@ impl Catalogue {
             cheap.push("f.category = ?".into());
             cheap_args.push(cat.as_str().to_owned().into());
         }
+        if let Some(words) = words {
+            cheap.push("f.id IN (SELECT id FROM fiches_fts WHERE fiches_fts MATCH ?)".into());
+            cheap_args.push(words.to_owned().into());
+        }
         let keys = vec!["?"; own.len()].join(", ");
         let mine = match q.advanced.owner.as_deref() {
             Some("moi") if !own.is_empty() => Some(true),
@@ -80,6 +85,18 @@ impl Catalogue {
             let not = if mine { "" } else { "NOT " };
             cheap.push(format!("f.publisher {not}IN ({keys})"));
             cheap_args.extend(own.iter().map(|k| Value::from(k.clone())));
+        }
+        // Words found in the title first, as in the usual search.
+        let in_title = words
+            .and_then(super::title_query)
+            .filter(|_| matches!(q.sort.as_str(), "" | "recent"))
+            .map(|title| {
+                format!("f.id IN (SELECT id FROM fiches_fts WHERE fiches_fts MATCH '{title}') DESC, ")
+            })
+            .unwrap_or_default();
+        if own.is_empty() && q.advanced.owner.as_deref() == Some("moi") {
+            // No key of this PC: none of its listings either (see `own_keys`).
+            cheap.push("0".into());
         }
         let order = match (q.sort.as_str(), category) {
             ("titre", _) => "f.title COLLATE NOCASE ASC, f.rowid",
@@ -98,6 +115,7 @@ impl Catalogue {
             (_, None) => "f.rowid DESC",
             (_, Some(_)) => "f.published_at DESC, f.rowid DESC",
         };
+        let order = &format!("{in_title}{order}");
 
         if let Some(genre) = q
             .genre
@@ -139,12 +157,20 @@ impl Catalogue {
             )?;
         }
 
-        let counts = self.cached_counts(
-            "SELECT category, COUNT(*) FROM fiches INDEXED BY fiches_category GROUP BY category",
-            &[],
-        )?;
+        let counts = match words {
+            Some(words) => self.cached_counts(
+                "SELECT f.category, COUNT(*) FROM fiches f
+                 WHERE f.id IN (SELECT id FROM fiches_fts WHERE fiches_fts MATCH ?)
+                 GROUP BY f.category",
+                &[words.to_owned().into()],
+            )?,
+            None => self.cached_counts(
+                "SELECT category, COUNT(*) FROM fiches INDEXED BY fiches_category GROUP BY category",
+                &[],
+            )?,
+        };
         let shown = q.offset.saturating_add(items.len() as u32);
-        let total = if items.len() < limit {
+        let total = if items.len() < limit && (!items.is_empty() || q.offset == 0) {
             // Last page: the exact total.
             shown
         } else {
@@ -169,15 +195,25 @@ impl Catalogue {
                     all.saturating_sub(own_total)
                 });
             }
-            // There is at least one more page to ask for.
-            total.max(shown + 1)
+            if items.is_empty() {
+                // Asked beyond the end.
+                total.min(q.offset)
+            } else {
+                // There is at least one more page to ask for.
+                total.max(shown + 1)
+            }
+        };
+        let suggestion = if total == 0 && words.is_some() {
+            self.suggest(&q.query, q.hide_adult)?
+        } else {
+            None
         };
         Ok(SearchResult {
             total,
             counts,
             genres: Vec::new(),
             items,
-            suggestion: None,
+            suggestion,
         })
     }
 
@@ -244,7 +280,7 @@ mod tests {
             veldra_core::catalogue_sql::HIDE_DEAD.into(),
         ];
         let quick = c
-            .search_unindexed(q, filters, vec![copies::doubtful_arg()], &own)
+            .search_unindexed(q, None, filters, vec![copies::doubtful_arg()], &own)
             .unwrap();
         (quick, c.search(q).unwrap())
     }
@@ -301,6 +337,51 @@ mod tests {
             }
         }
         assert_eq!(seen, all);
+    }
+
+    #[test]
+    fn words_find_the_same_listings() {
+        let c = Catalogue::in_memory().unwrap();
+        testdata::seed(&c).unwrap();
+        let title = c
+            .search(&SearchQuery {
+                limit: 1,
+                ..Default::default()
+            })
+            .unwrap()
+            .items[0]
+            .title
+            .clone();
+        let q = SearchQuery {
+            query: title,
+            limit: 96,
+            ..Default::default()
+        };
+        let words = crate::catalogue::fts_query(&q.query).unwrap();
+        let quick = c
+            .search_unindexed(&q, Some(&words), vec!["1".into()], Vec::new(), &[])
+            .unwrap();
+        let usual = c.search(&q).unwrap();
+        assert!(!quick.items.is_empty());
+        assert_eq!(quick.items[0].id, usual.items[0].id);
+        assert_eq!(quick.items.len(), usual.items.len());
+    }
+
+    #[test]
+    fn no_share_and_beyond_the_end() {
+        let c = Catalogue::in_memory().unwrap();
+        testdata::seed(&c).unwrap();
+        let mut q = SearchQuery {
+            limit: 10,
+            ..Default::default()
+        };
+        q.advanced.owner = Some("moi".into());
+        let mine = search(&c, &q).0;
+        assert_eq!((mine.items.len(), mine.total), (0, 0));
+        q.advanced.owner = None;
+        q.offset = 10_000;
+        let beyond = search(&c, &q).0;
+        assert!(beyond.items.is_empty() && beyond.total > 0 && beyond.total < 10_000);
     }
 
     #[test]
