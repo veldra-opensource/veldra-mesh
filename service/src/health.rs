@@ -72,39 +72,14 @@ async fn run(
         let c = catalogue.clone();
         let _ = tokio::task::spawn_blocking(move || c.lock().map(|c| c.refresh_hidden()).ok())
             .await;
-        purge_dead(&catalogue, &readers, &engine).await;
-        crate::disk_sleep::pause(EVERY).await;
-    }
-}
-
-/// Listings deleted per write lock, and the pause between two batches: the
-/// catalogue stays free for the interface in between.
-const PURGE_BATCH: usize = 10;
-const PURGE_PAUSE: Duration = Duration::from_millis(200);
-
-/// Deletes for good the listings without any source for a week (see
-/// `catalogue::purge`), except what this PC downloads or shares. They are
-/// looked for on a read connection; only the deletions take the catalogue,
-/// by small batches.
-async fn purge_dead(catalogue: &Arc<Mutex<Catalogue>>, readers: &Readers, engine: &Engine) {
-    let r = readers.clone();
-    let found = tokio::task::spawn_blocking(move || r.heavy().dead_listings(now()).ok())
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let found: Vec<_> = found.into_iter().filter(|(_, hash)| !engine.has(hash)).collect();
-    for batch in found.chunks(PURGE_BATCH) {
-        let (c, batch) = (catalogue.clone(), batch.to_vec());
+        // A week without any source: deleted for good (see
+        // `catalogue::purge`), except what this PC downloads or shares.
+        let (r, c, e) = (readers.clone(), catalogue.clone(), engine.clone());
         let _ = tokio::task::spawn_blocking(move || {
-            let Ok(c) = c.lock() else { return };
-            let now = now();
-            for (id, hash) in &batch {
-                let _ = c.purge_dead(id, hash, now);
-            }
+            crate::catalogue::purge_in_background(&r, &c, now(), |hash| e.has(hash))
         })
         .await;
-        tokio::time::sleep(PURGE_PAUSE).await;
+        crate::disk_sleep::pause(EVERY).await;
     }
 }
 

@@ -367,6 +367,50 @@ pub fn trim_in_background(
     }
 }
 
+/// Listings purged per hold of the catalogue (see `purge`).
+const PURGE_BATCH: usize = 10;
+
+/// Deletes for good the listings without any source for a week (see
+/// `purge`), except those whose torrent `keep` says is in use here. Same
+/// principle as `trim_in_background`: the list is read on a connection of
+/// its own, the deletions go by small batches. To be called off the network
+/// threads.
+pub fn purge_in_background(
+    readers: &Readers,
+    catalogue: &std::sync::Mutex<Catalogue>,
+    now: u64,
+    keep: impl Fn(&str) -> bool,
+) {
+    let run = || -> rusqlite::Result<usize> {
+        let found: Vec<_> = readers
+            .whole()?
+            .dead_listings(now)?
+            .into_iter()
+            .filter(|(_, hash)| !keep(hash))
+            .collect();
+        let mut removed = 0;
+        for batch in found.chunks(PURGE_BATCH) {
+            removed += patiently(catalogue, |c| {
+                let mut n = 0;
+                for (id, hash) in batch {
+                    n += c.purge_dead(id, hash, now)?;
+                }
+                Ok(n)
+            })?;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if removed > 0 {
+            patiently(catalogue, |c| c.finish_trim())?;
+        }
+        Ok(removed)
+    };
+    match run() {
+        Ok(0) => {}
+        Ok(n) => eprintln!("catalogue: {n} listings without any source for a week deleted"),
+        Err(e) => eprintln!("catalogue: purge of dead torrents: {e}"),
+    }
+}
+
 impl Catalogue {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         if let Some(dir) = path.parent() {
