@@ -87,8 +87,14 @@ impl Catalogue {
             params![hash, now as i64],
         )?;
         let n = self.remove_id(id)?;
-        self.db
-            .execute("DELETE FROM torrent_health WHERE hash = ?1", [hash])?;
+        // Several listings may carry this torrent: its health stays until the
+        // last one is gone, otherwise the others would no longer count as dead
+        // and would show again.
+        self.db.execute(
+            "DELETE FROM torrent_health WHERE hash = ?1
+               AND NOT EXISTS (SELECT 1 FROM fiche_hashes WHERE hash = ?1)",
+            [hash],
+        )?;
         Ok(n)
     }
 }
@@ -159,6 +165,19 @@ mod tests {
         assert!(c.get(&l.id()).unwrap().is_none());
         // Another torrent comes in as usual.
         listing(&c, "Nouveau", "89abcdef0123456789abcdef0123456789abcdef", "pair");
+    }
+
+    #[test]
+    fn every_listing_of_a_dead_torrent_is_purged() {
+        let (c, hash, l) = setup();
+        let copy = listing(&c, "Même torrent, autre Veldra", &hash, "pair");
+        let own = listing(&c, "Mon partage du même torrent", &hash, "moi");
+        empty_for(&c, &hash, NOW - 8 * DAY, 8);
+        assert_eq!(purge(&c, NOW, |_| false), 2);
+        assert!(c.get(&l.id()).unwrap().is_none());
+        assert!(c.get(&copy.id()).unwrap().is_none());
+        assert!(c.get(&own.id()).unwrap().is_some(), "ma fiche reste");
+        assert!(c.is_dead_torrent(&hash).unwrap());
     }
 
     #[test]
