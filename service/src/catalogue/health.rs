@@ -198,9 +198,11 @@ impl Catalogue {
         } else {
             self.record_check(hash, 0, now)?;
         }
+        // The peers did answer: nothing to confirm within the hour, the
+        // torrent is checked again like any hidden one (`RECHECK_HIDDEN`).
         self.db.execute(
-            "UPDATE torrent_health SET empty_since = 0 WHERE hash = ?1",
-            [hash.to_lowercase()],
+            "UPDATE torrent_health SET empty_since = 0, misses = ?2 WHERE hash = ?1",
+            params![hash.to_lowercase(), MISSES],
         )?;
         Ok(())
     }

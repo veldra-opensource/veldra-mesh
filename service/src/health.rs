@@ -313,6 +313,22 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_torrents_are_checked_twice_a_day_not_every_hour() {
+        let (c, mut hashes) = catalogue(1);
+        let hash = hashes.remove(0);
+        for i in 0..3 {
+            record(&c, &hash, Sources::Incomplete(4), NOW + i * DAY / 2, false).unwrap();
+        }
+        let last = NOW + DAY;
+        let todo = |t| c.health_todo(t, 1000).unwrap();
+        assert!(!todo(last + 2 * 3600).contains(&hash));
+        assert!(todo(last + DAY / 2 + 1).contains(&hash));
+        // No peer at all: confirmed after an hour, as for any torrent.
+        record(&c, &hash, Sources::NoPeer, last + DAY, false).unwrap();
+        assert!(todo(last + DAY + 3601).contains(&hash));
+    }
+
+    #[test]
     fn incomplete_peers_hide_but_never_delete() {
         let (c, mut hashes) = catalogue(1);
         let hash = hashes.remove(0);
