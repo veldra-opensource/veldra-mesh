@@ -100,9 +100,21 @@ if [ -n "$REAL" ]; then
     e2e 3 wait-ready 180
     real_build="$(build_of 3)"
     e2e 3 api PUT /v1/maj/source '{"source":"pair","auto":true}' >/dev/null
-    sleep 120
-    e2e 3 api POST /v1/maj/verifier '{}' >/dev/null || true
-    sleep 30
+    seen3() { e2e 3 api GET /v1/status | jq -e '.peers >= 1'; }
+    if wait_for 240 seen3; then
+        ok "node3 sees $(e2e 3 api GET /v1/status | jq -r '.peers') peer(s)"
+    else
+        fail "node3 never saw a peer: step 4 proves nothing"
+    fi
+    refused() {
+        e2e 3 api POST /v1/maj/verifier '{}' >/dev/null 2>&1 || true
+        docker exec node3 grep -q 'update: listing of .* refused' /donnees/journal.log
+    }
+    if wait_for 300 refused; then
+        ok "node3 was offered the trial Release and refused it: $(docker exec node3 grep -m1 'update: listing of' /donnees/journal.log)"
+    else
+        fail "node3 never refused the trial Release (was it offered?)"
+    fi
     if running 3 "$real_build" && [ "$(e2e 3 api GET /v1/maj | jq -r '.pending')" = null ]; then
         ok "a published build ignores the trial Release (stays on $real_build)"
     else

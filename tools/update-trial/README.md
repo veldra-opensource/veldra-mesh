@@ -23,9 +23,24 @@ the Release; only the key and the place it is served from are fake.
   for each run and keeps the private half in memory only. A trial build trusts
   that key and nothing else, so it never takes a real release, and a published
   build never takes a trial one (it only trusts `signature-maj.pub`).
+- **Kept off the real network.** On Linux, every node runs in the cut-off
+  Docker network of the test chain. On Windows, two firewall rules block
+  everything but loopback for the trial's `veldrad.exe` and `veldra.exe`
+  while the trial runs (removed at the end), so the trial builds never join
+  the real Veldra network; the script needs an administrator session for
+  that, and stops before starting anything without one.
 - **Nothing published.** The fake GitHub ([`fake-github.mjs`](fake-github.mjs))
-  listens on 127.0.0.1 (Windows) or inside the cut-off Docker network (Linux).
-  The Windows script deletes the trial `.exe` from `target\release` at the end.
+  listens on 127.0.0.1 (Windows) or inside the cut-off Docker network
+  (Linux). Even if a trial build did meet a real Veldra, the real ones refuse
+  its key (step 4 of `p2p.sh` checks that a published build is offered the
+  trial Release and refuses it). The Windows script deletes the trial `.exe`
+  from `target\release` at the end.
+
+## Needs
+
+- Windows: Rust (MSVC), Git, **Node.js 20+** (`node`; `npx` too with
+  `-Installateur`), an administrator PowerShell, and the machine lock.
+- Linux: Docker, `jq`, Node.js 20+, sudo for iptables (like the test chain).
 
 ## What still needs a real release
 

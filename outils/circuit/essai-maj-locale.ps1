@@ -17,6 +17,11 @@
 #      within -DemarrageMax seconds. That install stays (it takes the
 #      weekend's release by itself, its build number being higher).
 #
+# Needs Node.js (node; npx too with -Installateur) on the PATH. The trial
+# builds are kept off the real Veldra network by two Windows firewall rules
+# (outbound and inbound, loopback stays open), which need an administrator
+# session; without one, the script stops before starting anything.
+#
 # Run from the repository:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File outils\circuit\essai-maj-locale.ps1 [-Installateur]
 # Takes the machine lock like any heavy job (two release builds).
@@ -95,6 +100,20 @@ function Relancer([string]$exe, [string]$arguments) {
     $dossier.DeleteTask('VeldraEssaiMajRelance', 0)
 }
 
+# --- Before anything: tools, and the right to isolate the trial builds.
+foreach ($outil in @('node') + $(if ($Installateur) { @('npx') } else { @() })) {
+    if (-not (Get-Command $outil -ErrorAction SilentlyContinue)) {
+        "  ÉCHEC  $outil introuvable : installez Node.js (20 ou plus) et mettez-le dans le PATH, puis relancez."
+        exit 1
+    }
+}
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) {
+    "  ÉCHEC  session administrateur requise : les versions d'essai sont isolées du vrai réseau Veldra par le pare-feu Windows."
+    exit 1
+}
+$pareFeu = 'Veldra essai de mise a jour'
+
 $aRelancer = @()
 $script:github = $null
 try {
@@ -144,6 +163,16 @@ try {
     # --- 3. A starts and refuses the damaged Release.
     Etape '3. A refuse un fichier qui ne correspond pas à son empreinte'
     $app = Join-Path $Travail 'app'
+    # Trial builds never reach the real Veldra network: everything but
+    # loopback (the fake GitHub, the local API) is blocked for the trial's
+    # veldrad.exe and veldra.exe, whichever build they hold.
+    Remove-NetFirewallRule -DisplayName $pareFeu -ErrorAction SilentlyContinue
+    foreach ($exe in 'veldrad.exe', 'veldra.exe') {
+        foreach ($sens in 'Outbound', 'Inbound') {
+            New-NetFirewallRule -DisplayName $pareFeu -Direction $sens -Program (Join-Path $app $exe) -Action Block | Out-Null
+        }
+    }
+    Ok 'versions d''essai coupées du réseau (pare-feu, boucle locale seulement)'
     New-Item -ItemType Directory -Force $app | Out-Null
     Copy-Item "$Travail\A\*.exe" $app
     Copy-Item "$Depot\outils\portable\portable" $app
@@ -198,6 +227,7 @@ try {
     Get-Process veldrad, veldra -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Travail, 'OrdinalIgnoreCase') } | Stop-Process -Force
     if ($script:github -and -not $script:github.HasExited) { $script:github.Kill() }
     Remove-Item Env:VELDRA_TRIAL_GITHUB, Env:VELDRA_TRIAL_RELEASE_KEYS -ErrorAction SilentlyContinue
+    Remove-NetFirewallRule -DisplayName $pareFeu -ErrorAction SilentlyContinue
     # Trial builds never stay where a real one is expected.
     Remove-Item "$Depot\target\release\veldrad.exe", "$Depot\target\release\veldra.exe" -Force -ErrorAction SilentlyContinue
     Get-ChildItem $Travail -Exclude '*.log', '*.err' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
