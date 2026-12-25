@@ -147,6 +147,14 @@ impl Catalogue {
                  ON CONFLICT(hash) DO UPDATE SET times = times + 1",
                 [&hash],
             )?;
+            // The purge deleted its health: without this row the listing
+            // would show at once, and would never be probed as long as peers
+            // say "alive". Hidden as after a first empty probe, it is among
+            // the next ones probed (`health_todo`).
+            self.db.execute(
+                "INSERT OR IGNORE INTO torrent_health (hash, misses, hidden) VALUES (?1, 1, 1)",
+                [&hash],
+            )?;
         }
         Ok(n > 0)
     }
@@ -283,6 +291,10 @@ mod tests {
         assert!(!c.is_dead_torrent(&hash).unwrap());
         c.insert(&l, "pair").unwrap();
         assert!(c.get(&l.id()).unwrap().is_some());
+        // Hidden until this PC has probed it, even if peers keep saying "alive".
+        c.record_reports(&[obs(4, NOW + 120)], NOW + 120).unwrap();
+        assert!(c.is_hidden(&l.id()).unwrap());
+        assert!(c.health_todo(NOW + 120, 100).unwrap().contains(&hash));
         // A liar right after each purge: the second time it waits 7 days.
         empty_for(&c, &hash, NOW + DAY, 8);
         let again = NOW + 10 * DAY;
@@ -294,7 +306,9 @@ mod tests {
         assert!(!c.is_dead_torrent(&hash).unwrap());
         // Sources seen by this PC: the count starts again.
         c.insert(&l, "pair").unwrap();
+        assert!(c.is_hidden(&l.id()).unwrap());
         c.record_check(&hash, 3, later + 60).unwrap();
+        assert!(!c.is_hidden(&l.id()).unwrap());
         empty_for(&c, &hash, later + DAY, 8);
         let third = later + 10 * DAY;
         assert_eq!(purge(&c, third, |_| false), 1);
