@@ -229,11 +229,16 @@ deleting anything. Turning a source off removes its listings.
   finally those nobody has news of for 24 h) and fetches the checks made by
   others (public route `/v1/sante?apres=N`, only checks made by this
   service, 5,000 at most). A torrent seen alive by a peer is not checked here.
-  A check counts the peers the DHT gives, then connects to up to 8 of them
-  (BitTorrent handshake only, through the VPN when there is one, never to a
-  private or reserved address: `seed_check.rs`) to read what they have: if
-  those that answer are all incomplete, the torrent has no seed and counts as
-  0 sources; if none answers, the DHT's count stands.
+  A check counts the peers the DHT gives, then, only behind an active VPN
+  (connecting to unknown peers for a listing nobody opened would show them
+  this PC's address otherwise), connects to up to 8 of them (BitTorrent
+  handshake only, never to a private or reserved address: `seed_check.rs`)
+  to read what they have: if at least 3 answer (or all of them, when the DHT
+  knows fewer) and all are incomplete, the torrent has no seed and counts as
+  0 sources; otherwise the DHT's count stands. Nothing is checked while the
+  VPN is cut, and a round where no torrent at all has peers counts only if
+  a witness (a torrent last seen with peers) still has some: a silent
+  network (DHT unreachable, UDP blocked) records nothing.
   A listing is hidden from the catalogue as soon as the last check from this
   PC finds no source at all, even if it was seen alive a few minutes before:
   zero sources means nothing to download. A single empty check is checked
@@ -245,10 +250,14 @@ deleting anything. Turning a source off removes its listings.
   only moves that torrent to the front of our checks. The user's own
   listings are never hidden. A listing with no source at all for
   7 days (at least 3 empty checks from this PC, the first and the last a
-  week apart: a PC that was off purges nothing) is deleted from the
-  catalogue (`catalogue/purge.rs`), and its fingerprint is kept in
-  `dead_torrents` so that it never comes back, from a peer or an import;
-  only the user publishing it again brings it back. The user's listings and
+  week apart: a PC that was off purges nothing; peers that are all
+  incomplete hide a listing but never count toward the week) is deleted
+  from the catalogue (`catalogue/purge.rs`), and its fingerprint is kept in
+  `dead_torrents` so that it never comes back, from a peer or an import.
+  The purge stops if this PC saw no torrent with peers for a week, or if
+  more than 60 % of the checked torrents look dead at once. The user
+  publishing it again brings it back, and so does a peer's own check that
+  sees sources after the purge (then this PC's check decides again). The user's listings and
   the torrents of the engine (downloads, shares) are never deleted.
   A hidden listing can still be
   opened from a download. .torrent folders benefit from the same

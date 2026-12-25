@@ -629,18 +629,30 @@ fn route(request: &mut Request, s: &Services) -> Reply {
                     "Le réseau DHT n'est pas encore prêt, réessaie dans un instant.".into(),
                 ));
             }
+            if crate::vpn::is_cut() {
+                return Err((503, "Le VPN est coupé : vérification impossible.".into()));
+            }
             let found = s.rt.block_on(async {
                 let mut tasks = tokio::task::JoinSet::new();
                 for hash in hashes.into_iter().take(4) {
                     let dht = dht.clone();
                     tasks.spawn(async move {
-                        let peers = crate::import::folder::seeded_sources(&dht, &hash).await;
-                        (hash, peers.ok())
+                        let found = crate::import::folder::probe_sources(&dht, &hash).await;
+                        (hash, found.ok())
                     });
                 }
                 let mut found = Vec::new();
-                while let Some(Ok((hash, Some(peers)))) = tasks.join_next().await {
-                    found.push((hash, peers.min(u32::MAX as usize) as u32));
+                while let Some(res) = tasks.join_next().await {
+                    if let Ok((hash, Some(sources))) = res {
+                        found.push((hash, sources));
+                    }
+                }
+                // No peer at all: only a network that answers elsewhere says
+                // the torrent is empty (see `health::check_batch`).
+                if !found.iter().any(|(_, f)| f.has_peers())
+                    && !crate::health::network_answers(&s.catalogue, &dht).await
+                {
+                    found.clear();
                 }
                 found
             });
@@ -650,13 +662,8 @@ fn route(request: &mut Request, s: &Services) -> Reply {
             {
                 let cat = s.catalogue.lock().map_err(|_| internal("catalogue"))?;
                 let now = crate::import::text::now();
-                for (hash, peers) in &found {
-                    if auto {
-                        cat.record_check(hash, *peers, now).map_err(internal)?;
-                    } else {
-                        cat.record_manual_check(hash, *peers, now)
-                            .map_err(internal)?;
-                    }
+                for (hash, sources) in &found {
+                    crate::health::record(&cat, hash, *sources, now, !auto).map_err(internal)?;
                 }
             }
             let reader = s.readers.get();

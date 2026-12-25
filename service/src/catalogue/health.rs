@@ -189,6 +189,34 @@ impl Catalogue {
         Ok(())
     }
 
+    /// Probe that found peers, all incomplete (see `crate::seed_check`): the
+    /// listing is hidden like an empty one, but the torrent is not dead, so
+    /// the week before the purge (`empty_since`) does not run.
+    pub fn record_incomplete(&self, hash: &str, now: u64, manual: bool) -> rusqlite::Result<()> {
+        if manual {
+            self.record_manual_check(hash, 0, now)?;
+        } else {
+            self.record_check(hash, 0, now)?;
+        }
+        self.db.execute(
+            "UPDATE torrent_health SET empty_since = 0 WHERE hash = ?1",
+            [hash.to_lowercase()],
+        )?;
+        Ok(())
+    }
+
+    /// Witnesses of the network: torrents this PC last saw with peers. If
+    /// none of them has peers either, an empty probe says nothing about the
+    /// torrent (DHT unreachable, UDP blocked…).
+    pub fn health_witnesses(&self, limit: u32) -> rusqlite::Result<Vec<String>> {
+        let mut stmt = self.db.prepare_cached(
+            "SELECT hash FROM torrent_health WHERE peers > 0
+             ORDER BY checked_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit], |r| r.get(0))?;
+        rows.collect()
+    }
+
     /// Torrents of a listing (lowercase fingerprints).
     pub fn listing_torrents(&self, id: &str) -> rusqlite::Result<Vec<String>> {
         let mut stmt = self
@@ -255,10 +283,14 @@ impl Catalogue {
                 if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
                     continue;
                 }
+                let at = o.t.min(now) as i64;
+                if o.n > 0 {
+                    // Purged by mistake (see `purge`): it may come back.
+                    self.revive_dead_torrent(&hash, at as u64)?;
+                }
                 if !known.exists([&hash])? {
                     continue;
                 }
-                let at = o.t.min(now) as i64;
                 if o.n > 0 {
                     alive.execute(params![hash, at, o.n.min(MAX_REPORTED)])?;
                     back += unhide.execute([&hash])?;

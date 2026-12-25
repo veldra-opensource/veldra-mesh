@@ -17,7 +17,7 @@ use veldra_core::settings::Settings;
 
 use crate::catalogue::health::Observation;
 use crate::catalogue::{Catalogue, Readers};
-use crate::import::folder::{self, SharedDht};
+use crate::import::folder::{self, SharedDht, Sources};
 use crate::peers::PeerList;
 use crate::torrent::Engine;
 
@@ -83,8 +83,21 @@ async fn run(
     }
 }
 
+/// Witnesses probed when a whole round found no peer.
+const WITNESSES: u32 = 3;
+
 /// Probes a slice of the catalogue's torrents on the DHT.
+///
+/// A round where nothing at all answers is thrown away: with the DHT
+/// unreachable, UDP blocked or the VPN cut, every torrent would look dead,
+/// and after a week the purge would delete live listings. So nothing is
+/// probed while the VPN is cut, and a round whose probes found no peer at
+/// all counts only if a witness (a torrent last seen with peers) still has
+/// some (`trusted`).
 async fn check_batch(catalogue: &Arc<Mutex<Catalogue>>, dht: &SharedDht) {
+    if crate::vpn::is_cut() {
+        return;
+    }
     let c = catalogue.clone();
     let todo = tokio::task::spawn_blocking(move || {
         c.lock()
@@ -97,21 +110,87 @@ async fn check_batch(catalogue: &Arc<Mutex<Catalogue>>, dht: &SharedDht) {
     let limit = Arc::new(tokio::sync::Semaphore::new(PARALLEL));
     let mut tasks = tokio::task::JoinSet::new();
     for hash in todo {
-        let (dht, limit, catalogue) = (dht.clone(), limit.clone(), catalogue.clone());
+        let (dht, limit) = (dht.clone(), limit.clone());
         tasks.spawn(async move {
             let _permit = limit.acquire().await;
-            let Ok(peers) = folder::seeded_sources(&dht, &hash).await else {
-                return;
-            };
-            let _ = tokio::task::spawn_blocking(move || {
-                if let Ok(c) = catalogue.lock() {
-                    let _ = c.record_check(&hash, peers.min(u32::MAX as usize) as u32, now());
-                }
-            })
-            .await;
+            let found = folder::probe_sources(&dht, &hash).await.ok();
+            (hash, found)
         });
     }
-    while tasks.join_next().await.is_some() {}
+    let mut results = Vec::new();
+    while let Some(res) = tasks.join_next().await {
+        if let Ok((hash, Some(found))) = res {
+            results.push((hash, found));
+        }
+    }
+    let answers = results.iter().any(|(_, f)| f.has_peers())
+        || (!results.is_empty() && network_answers(catalogue, dht).await);
+    let results = trusted(results, answers);
+    let c = catalogue.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        if let Ok(c) = c.lock() {
+            let now = now();
+            for (hash, found) in results {
+                let _ = record(&c, &hash, found, now, false);
+            }
+        }
+    })
+    .await;
+}
+
+/// The probes of a round worth recording: all of them if the network
+/// answered, otherwise none ("no peer" from a silent network means nothing).
+fn trusted(results: Vec<(String, Sources)>, answers: bool) -> Vec<(String, Sources)> {
+    if answers {
+        results
+    } else {
+        Vec::new()
+    }
+}
+
+/// Does the DHT still find peers for the torrents this PC last saw alive?
+pub async fn network_answers(catalogue: &Arc<Mutex<Catalogue>>, dht: &SharedDht) -> bool {
+    let c = catalogue.clone();
+    let witnesses = tokio::task::spawn_blocking(move || {
+        c.lock()
+            .ok()
+            .and_then(|c| c.health_witnesses(WITNESSES).ok())
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    let mut tasks = tokio::task::JoinSet::new();
+    for hash in witnesses {
+        let dht = dht.clone();
+        tasks.spawn(async move { folder::peers(&dht, &hash).await.unwrap_or(0) });
+    }
+    while let Some(res) = tasks.join_next().await {
+        if res.unwrap_or(0) > 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Records a probe of this PC (`manual`: asked from the listing).
+pub fn record(
+    c: &Catalogue,
+    hash: &str,
+    found: Sources,
+    now: u64,
+    manual: bool,
+) -> rusqlite::Result<()> {
+    match found {
+        Sources::Incomplete(_) => c.record_incomplete(hash, now, manual),
+        _ => {
+            let shown = found.shown().min(u32::MAX as usize) as u32;
+            if manual {
+                c.record_manual_check(hash, shown, now)
+            } else {
+                c.record_check(hash, shown, now)
+            }
+        }
+    }
 }
 
 /// Fetches the probes of the other Veldra nodes.
@@ -179,4 +258,79 @@ pub fn handle(request: Request, enabled: bool) -> Option<Request> {
     };
     let _ = request.respond(response.with_header(json));
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: u64 = 2_000_000_000;
+    const DAY: u64 = 24 * 3600;
+
+    /// A catalogue with `n` listings from a peer, one torrent each.
+    fn catalogue(n: usize) -> (Catalogue, Vec<String>) {
+        let c = Catalogue::in_memory().unwrap();
+        crate::testdata::seed(&c).unwrap();
+        let (_, sample) = c.since(0, 1).unwrap().remove(0);
+        let mut hashes = Vec::new();
+        for i in 0..n {
+            let hash = format!("{i:040x}");
+            let key = veldra_core::Identity::generate();
+            let mut body = sample.body.clone();
+            body.title = format!("Torrent {i}");
+            body.magnet = Some(format!("magnet:?xt=urn:btih:{hash}"));
+            body.publisher = key.public_key_hex();
+            c.insert(&body.sign(&key).unwrap(), "pair").unwrap();
+            hashes.push(hash);
+        }
+        (c, hashes)
+    }
+
+    fn round(hashes: &[&str], found: Sources) -> Vec<(String, Sources)> {
+        hashes.iter().map(|h| (h.to_string(), found)).collect()
+    }
+
+    #[test]
+    fn a_silent_network_for_eight_days_hides_and_deletes_nothing() {
+        let (c, hashes) = catalogue(5);
+        let names: Vec<&str> = hashes.iter().map(String::as_str).collect();
+        // Every probe of every round finds no peer, and no witness answers.
+        let mut t = NOW;
+        while t <= NOW + 8 * DAY {
+            for (hash, found) in trusted(round(&names, Sources::NoPeer), false) {
+                record(&c, &hash, found, t, false).unwrap();
+            }
+            t += 600;
+        }
+        let end = NOW + 8 * DAY;
+        c.refresh_hidden().unwrap();
+        assert!(c.dead_listings(end).unwrap().is_empty());
+        for h in &hashes {
+            assert!(!c.is_dead_torrent(h).unwrap());
+        }
+        assert_eq!(c.hidden_count().unwrap(), 0);
+        assert!(c.health_witnesses(3).unwrap().is_empty());
+    }
+
+    #[test]
+    fn incomplete_peers_hide_but_never_delete() {
+        let (c, mut hashes) = catalogue(1);
+        let hash = hashes.remove(0);
+        let mut t = NOW;
+        while t <= NOW + 10 * DAY {
+            record(&c, &hash, Sources::Incomplete(4), t, false).unwrap();
+            t += DAY / 2;
+        }
+        c.refresh_hidden().unwrap();
+        assert!(c.hidden_count().unwrap() > 0, "masquée");
+        assert!(c.dead_listings(NOW + 10 * DAY).unwrap().is_empty());
+        // The peers leave: the week starts from the first probe without any.
+        let gone = NOW + 10 * DAY + DAY / 2;
+        let mut t = gone;
+        while t <= gone + 7 * DAY {
+            record(&c, &hash, Sources::NoPeer, t, false).unwrap();
+            t += DAY / 2;
+        }
+        assert!(!c.dead_listings(gone + 7 * DAY).unwrap().is_empty());
+    }
 }

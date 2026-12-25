@@ -382,8 +382,11 @@ pub fn purge_in_background(
     keep: impl Fn(&str) -> bool,
 ) {
     let run = || -> rusqlite::Result<usize> {
-        let found: Vec<_> = readers
-            .whole()?
+        let reader = readers.whole()?;
+        if !reader.purge_allowed(now)? {
+            return Ok(0);
+        }
+        let found: Vec<_> = reader
             .dead_listings(now)?
             .into_iter()
             .filter(|(_, hash)| !keep(hash))

@@ -40,11 +40,15 @@ pub enum Has {
 pub enum Seeds {
     /// At least one complete peer answered.
     Found,
-    /// Some peers answered, all incomplete.
+    /// Enough peers answered (see `MIN_ANSWERS`), all incomplete.
     None,
-    /// No peer answered (all unreachable): nothing can be said.
+    /// Too few peers answered (unreachable, silent): nothing can be said.
     Unknown,
 }
+
+/// Incomplete answers needed to say "no seed" (fewer if fewer peers could be
+/// tried): one incomplete peer with the others unreachable says nothing.
+const MIN_ANSWERS: usize = 3;
 
 /// Checks up to `MAX_TRIED` of `peers`, and stops at the first seed.
 pub async fn check(info_hash: [u8; 20], peers: Vec<SocketAddrV4>) -> Seeds {
@@ -53,21 +57,30 @@ pub async fn check(info_hash: [u8; 20], peers: Vec<SocketAddrV4>) -> Seeds {
         .filter(|p| is_public(*p.ip()) && p.port() != 0)
         .take(MAX_TRIED)
         .collect();
-    let mut answered = false;
+    let mut answers = Vec::with_capacity(peers.len());
     for batch in peers.chunks(PARALLEL) {
         let mut tasks = tokio::task::JoinSet::new();
         for &peer in batch {
             tasks.spawn(ask(peer, info_hash));
         }
         while let Some(res) = tasks.join_next().await {
-            match res.unwrap_or(Has::Unknown) {
-                Has::All => return Seeds::Found,
-                Has::Part => answered = true,
-                Has::Unknown => {}
+            let has = res.unwrap_or(Has::Unknown);
+            if has == Has::All {
+                return Seeds::Found;
             }
+            answers.push(has);
         }
     }
-    if answered {
+    verdict(&answers)
+}
+
+/// "No seed" only if enough of the peers tried answered, all incomplete.
+fn verdict(answers: &[Has]) -> Seeds {
+    if answers.contains(&Has::All) {
+        return Seeds::Found;
+    }
+    let incomplete = answers.iter().filter(|h| **h == Has::Part).count();
+    if incomplete > 0 && incomplete >= MIN_ANSWERS.min(answers.len()) {
         Seeds::None
     } else {
         Seeds::Unknown
@@ -179,6 +192,20 @@ fn handshake(info_hash: [u8; 20]) -> [u8; 68] {
 mod tests {
     use super::*;
     use tokio::net::TcpListener;
+
+    #[test]
+    fn one_incomplete_peer_among_silent_ones_says_nothing() {
+        use Has::*;
+        assert_eq!(verdict(&[Part, Unknown, Unknown, Unknown]), Seeds::Unknown);
+        assert_eq!(verdict(&[Part, Part, Unknown]), Seeds::Unknown);
+        assert_eq!(verdict(&[Part, Part, Part, Unknown, Unknown]), Seeds::None);
+        // The only peer the DHT knows, or the only two: all of them answered.
+        assert_eq!(verdict(&[Part]), Seeds::None);
+        assert_eq!(verdict(&[Part, Part]), Seeds::None);
+        assert_eq!(verdict(&[Unknown, Unknown]), Seeds::Unknown);
+        assert_eq!(verdict(&[]), Seeds::Unknown);
+        assert_eq!(verdict(&[Part, All]), Seeds::Found);
+    }
 
     #[test]
     fn bitfield_reading() {

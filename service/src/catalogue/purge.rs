@@ -22,6 +22,9 @@ const MIN_PROBES: u32 = 3;
 /// Listings purged at most per round, every 10 minutes (the first rounds
 /// on a big catalogue take a few hours).
 const PER_ROUND: u32 = 100;
+/// Most of the probed torrents (in %) that may be dead before the purge
+/// stops.
+const MAX_DEAD_SHARE: i64 = 60;
 
 impl Catalogue {
     pub(super) fn init_purge(&self) -> rusqlite::Result<()> {
@@ -68,6 +71,40 @@ impl Catalogue {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         rows.collect()
+    }
+
+    /// May the purge run? Not if this PC saw no torrent with peers for
+    /// `DEAD_AFTER` (its probes say nothing then), nor if most of the
+    /// probed torrents look dead at once (`MAX_DEAD_SHARE`): that is a
+    /// broken network or a bug, not a catalogue that died.
+    pub fn purge_allowed(&self, now: u64) -> rusqlite::Result<bool> {
+        let (probed, alive): (i64, i64) = self.db.query_row(
+            "SELECT count(*), coalesce(sum(peers > 0 AND checked_at >= ?1), 0)
+             FROM torrent_health WHERE checked_at > 0",
+            [now.saturating_sub(DEAD_AFTER) as i64],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if alive == 0 {
+            return Ok(false);
+        }
+        let dead: i64 = self.db.query_row(
+            &format!("SELECT count(*) FROM torrent_health t WHERE {DEAD}"),
+            params![MIN_PROBES, DEAD_AFTER as i64, now as i64],
+            |r| r.get(0),
+        )?;
+        Ok(dead * 100 <= probed * MAX_DEAD_SHARE)
+    }
+
+    /// A peer's own probe saw sources after this torrent was purged: the
+    /// purge may have been wrong, so its listings may come back. This PC
+    /// probes them again first, and its probe alone decides whether they are
+    /// shown (see `health`).
+    pub(super) fn revive_dead_torrent(&self, hash: &str, seen_at: u64) -> rusqlite::Result<bool> {
+        let n = self.db.execute(
+            "DELETE FROM dead_torrents WHERE hash = ?1 AND at < ?2",
+            params![hash.to_lowercase(), seen_at as i64],
+        )?;
+        Ok(n > 0)
     }
 
     /// Deletes listing `id` and remembers its torrent `hash` as dead, if the
@@ -148,6 +185,41 @@ mod tests {
             .filter(|(_, h)| !keep(h))
             .map(|(id, h)| c.purge_dead(id, h, now).unwrap())
             .sum()
+    }
+
+    #[test]
+    fn no_live_torrent_this_week_or_most_dead_at_once_purges_nothing() {
+        let (c, hash, _) = setup();
+        empty_for(&c, &hash, NOW - 8 * DAY, 8);
+        assert_eq!(c.dead_listings(NOW).unwrap().len(), 1);
+        // Nothing seen alive by this PC this week: its probes say nothing.
+        assert!(!c.purge_allowed(NOW).unwrap());
+        // One live torrent next to one dead: half of them, allowed.
+        let alive = "1111111111111111111111111111111111111111";
+        listing(&c, "Vivant", alive, "pair");
+        c.record_check(alive, 3, NOW - DAY).unwrap();
+        assert!(c.purge_allowed(NOW).unwrap());
+        // Two more dead at once: 3 out of 4, too many.
+        for h in ["2222222222222222222222222222222222222222", "3333333333333333333333333333333333333333"] {
+            listing(&c, "Mort aussi", h, "pair");
+            empty_for(&c, h, NOW - 8 * DAY, 8);
+        }
+        assert!(!c.purge_allowed(NOW).unwrap());
+    }
+
+    #[test]
+    fn a_peer_seeing_sources_after_the_purge_lets_it_back() {
+        let (c, hash, l) = setup();
+        empty_for(&c, &hash, NOW - 8 * DAY, 8);
+        assert_eq!(purge(&c, NOW, |_| false), 1);
+        let obs = |n, t| crate::catalogue::health::Observation { h: hash.clone(), n, t };
+        // Older news, or "no source": still refused.
+        c.record_reports(&[obs(4, NOW - DAY), obs(0, NOW + 60)], NOW + 120).unwrap();
+        assert!(c.is_dead_torrent(&hash).unwrap());
+        c.record_reports(&[obs(4, NOW + 60)], NOW + 120).unwrap();
+        assert!(!c.is_dead_torrent(&hash).unwrap());
+        c.insert(&l, "pair").unwrap();
+        assert!(c.get(&l.id()).unwrap().is_some());
     }
 
     #[test]
