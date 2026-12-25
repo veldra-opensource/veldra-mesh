@@ -28,3 +28,6 @@ mainline = { path = "vendor/mainline" }
 netwatch = { path = "vendor/netwatch" }
 # Ajout de pairs à un torrent en cours (voir vendor/README.md).
 librqbit = { path = "vendor/librqbit" }
+# Connections that arrive together are all served at once (see
+# vendor/README.md).
+tiny_http = { path = "vendor/tiny_http" }

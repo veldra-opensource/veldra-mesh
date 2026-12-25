@@ -1460,6 +1460,39 @@ fn check_hash(hash: &str) -> Result<(), (u16, String)> {
 mod tests {
     use super::*;
 
+    /// Connections that arrive together are all served, even while every
+    /// one of them stays open (vendor/tiny_http, #270).
+    #[test]
+    fn no_connection_waits_for_another_one_to_close() {
+        use std::io::{Read, Write};
+        use std::net::TcpStream;
+        use std::time::Duration;
+        for round in 0..150 {
+            let server = Arc::new(Server::http("127.0.0.1:0").unwrap());
+            let addr = server.server_addr().to_ip().unwrap();
+            let answering = server.clone();
+            let answers = std::thread::spawn(move || {
+                for request in answering.incoming_requests() {
+                    let _ = request.respond(Response::from_string("ok"));
+                }
+            });
+            let mut open: Vec<TcpStream> = (0..12)
+                .map(|_| {
+                    let mut c = TcpStream::connect(addr).unwrap();
+                    c.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+                    c
+                })
+                .collect();
+            for (i, c) in open.iter_mut().enumerate() {
+                c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                let read = c.read(&mut [0; 512]).unwrap_or(0);
+                assert!(read > 0, "round {round}: connection {i} never answered");
+            }
+            server.unblock();
+            answers.join().unwrap();
+        }
+    }
+
     #[test]
     fn long_requests_have_their_own_queue() {
         let get = |u| kind(&Method::Get, u);

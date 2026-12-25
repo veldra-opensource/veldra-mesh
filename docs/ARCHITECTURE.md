@@ -726,6 +726,8 @@ kind. Rules to keep (#257):
 - A full queue answers `local_api::OVERLOADED` without processing the request:
   the client asks again by itself for a few seconds.
 
+- Every connection gets its own thread at once: `vendor/tiny_http` fixes the
+  published library, which could leave one waiting for another to close (#270).
 - A long write (forgetting peer listings, `trim_in_background`) goes in small
   batches and lets go of the catalogue between two of them.
 

@@ -10,4 +10,6 @@
 
 `librqbit` 9.1.0 (Apache-2.0, https://github.com/ikatson/rqbit) : méthode publique `TorrentStateLive::add_peer` (dans `src/torrent_state/live/mod.rs`), qui ajoute un pair à un torrent en cours comme la route `add_peers` de l'API HTTP, absente sans la fonction `http-api`. Le service s'en sert pour brancher les partageurs trouvés parmi les Veldra connectés (`partageurs`). Le reste est la version publiée (sans `webui` ni `resources`, inutiles ici).
 
+`tiny_http` 0.12.0 (MIT OR Apache-2.0, https://github.com/tiny-http/tiny-http): `TaskPool::spawn` starts a thread when the idle ones are already promised to queued connections. The published version only looked for one idle thread, so with several connections arriving together, some were never answered until another one closed (#270). Only `src/util/task_pool.rs` differs.
+
 `app/ui/js/vendor/d3-force.js` : d3-force 3.0.1 (ISC, https://github.com/d3/d3-force) avec d3-quadtree, d3-dispatch et d3-timer, assemblés tels quels en un module ES par esbuild. Sert à la page « Maillage ».
