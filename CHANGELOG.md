@@ -7,6 +7,10 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+### Outils · Tooling
+- 🇫🇷 Tests du circuit : un envoi qui ne contient que des images, juste après un envoi dont les tests échouent, lance de nouveau les tests au lieu de rendre la branche verte sans rien tester (#263).
+- 🇬🇧 Circuit tests: a push with images only, right after a push whose tests fail, runs the tests again instead of making the branch green without testing anything (#263).
+
 ### Changements · Changes
 - 🇫🇷 Archive.org n'est plus une source du catalogue : l'import des œuvres libres d'Archive.org, ses collections dans « Mes sources » et « Sources proposées », le bandeau « Archive.org d'abord » et la case Provenance › Archive.org sont retirés. Les fiches Archive.org déjà présentes sont enlevées du catalogue après le démarrage, sauf celles que vous téléchargez ou partagez, et celles des autres Veldra sont refusées (#256).
 - 🇬🇧 Archive.org is no longer a catalogue source: the import of Archive.org's free works, its collections in "My sources" and "Suggested sources", the "Archive.org first" banner and the Origin › Archive.org box are removed. Archive.org listings already here are removed from the catalogue after the startup, except the ones you download or share, and those from other Veldras are refused (#256).
