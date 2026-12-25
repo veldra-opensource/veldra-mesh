@@ -10,6 +10,8 @@ On release, that block becomes the version heading.
 ### Outils · Tooling
 - 🇫🇷 Tests du circuit : un envoi qui ne contient que des images, juste après un envoi dont les tests échouent, lance de nouveau les tests au lieu de rendre la branche verte sans rien tester (#263).
 - 🇬🇧 Circuit tests: a push with images only, right after a push whose tests fail, runs the tests again instead of making the branch green without testing anything (#263).
+- 🇫🇷 Verrou du PC de test : un verrou resté sans nom (job arrêté au mauvais moment) est repris après 2 minutes au lieu de 6 heures, et un job qui attend le verrou ne s'arrête plus en erreur sans rien avoir testé (#262).
+- 🇬🇧 Test machine lock: a lock left without a name (job stopped at the wrong moment) is taken over after 2 minutes instead of 6 hours, and a job waiting for the lock no longer fails without having tested anything (#262).
 
 ### Changements · Changes
 - 🇫🇷 Archive.org n'est plus une source du catalogue : l'import des œuvres libres d'Archive.org, ses collections dans « Mes sources » et « Sources proposées », le bandeau « Archive.org d'abord » et la case Provenance › Archive.org sont retirés. Les fiches Archive.org déjà présentes sont enlevées du catalogue après le démarrage, sauf celles que vous téléchargez ou partagez, et celles des autres Veldra sont refusées (#256).

@@ -21,8 +21,16 @@ param(
     # Longest time this job may hold the lock, in minutes (its timeout + 10).
     [int]$MaxMinutes = 130,
     # Lock written without a duration (older script): taken over after this.
-    [int]$StaleHours = 6
+    [int]$StaleHours = 6,
+    # Lock folder with no owner line: its job stopped between creating the
+    # folder and writing its name. Taken over after this many seconds.
+    [int]$NamelessSeconds = 120
 )
+
+# The workflow steps set $ErrorActionPreference = 'Stop' before calling this
+# script: a harmless error (the lock given back while being read, sccache
+# writing on stderr) then stopped a job that was only waiting.
+$ErrorActionPreference = 'Continue'
 
 # LOCK_DIR overrides the lock folder (tests: tools/ci/test-machine-lock.ps1).
 $lock = if ($env:LOCK_DIR) { $env:LOCK_DIR } else { 'C:\ci\machine-lock' }
@@ -62,39 +70,61 @@ if ($Action -eq 'give') {
 $deadline = (Get-Date).AddMinutes($WaitMax)
 $said = ''
 while ($true) {
-    try {
-        New-Item -ItemType Directory -Path $lock -ErrorAction Stop | Out-Null
-        $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        [IO.File]::WriteAllText($maxFile, "$MaxMinutes")
-        [IO.File]::WriteAllText($owner, "$Who|$stamp")
-        "Machine lock taken: $Who"
-        Restart-Sccache
-        exit 0
-    } catch {
-        $current = Get-Owner
-        $since = 0
-        $limit = $StaleHours * 60
-        # "<who>|<start>|<max>" was written for a few days (#218): still read.
-        if ($current -match '\|(\d+)\|(\d+)$') { $since = [int64]$Matches[1]; $limit = [int]$Matches[2] }
-        elseif ($current -match '\|(\d+)$') {
-            $since = [int64]$Matches[1]
-            try {
-                $m = (Get-Content -Raw $maxFile -ErrorAction Stop).Trim()
-                if ($m -match '^\d+$') { $limit = [int]$m }
-            } catch {}
-        }
-        $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        $age = if ($since) { $now - $since } else { (New-TimeSpan (Get-Item $lock).CreationTimeUtc ([DateTime]::UtcNow)).TotalSeconds }
-        if ($age -gt $limit * 60) {
-            "Stale lock ($current, held $([int]($age / 60)) min, limit $limit min), taken over."
+    $made = $false
+    try { New-Item -ItemType Directory -Path $lock -ErrorAction Stop | Out-Null; $made = $true } catch { }
+    if ($made) {
+        try {
+            $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+            [IO.File]::WriteAllText($maxFile, "$MaxMinutes")
+            [IO.File]::WriteAllText($owner, "$Who|$stamp")
+        } catch {
+            # Never leave a lock without a name: give it back and try again.
+            "Lock not written ($($_.Exception.Message)), trying again."
             Remove-Item -Recurse -Force $lock -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 5
             continue
         }
+        "Machine lock taken: $Who"
+        try { Restart-Sccache } catch { "sccache server not restarted: $($_.Exception.Message)" }
+        exit 0
+    }
+    $current = Get-Owner
+    $since = 0
+    $limit = $StaleHours * 60
+    # "<who>|<start>|<max>" was written for a few days (#218): still read.
+    if ($current -match '\|(\d+)\|(\d+)$') { $since = [int64]$Matches[1]; $limit = [int]$Matches[2] }
+    elseif ($current -match '\|(\d+)$') {
+        $since = [int64]$Matches[1]
+        try {
+            $m = (Get-Content -Raw $maxFile -ErrorAction Stop).Trim()
+            if ($m -match '^\d+$') { $limit = [int]$m }
+        } catch {}
+    }
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $created = $null
+    try { $created = (Get-Item $lock -ErrorAction Stop).CreationTimeUtc } catch { }
+    # Given back while we were reading it, or the folder cannot be made at
+    # all (no C:\ci, no right to write): try again soon, within the wait limit.
+    if (-not $since -and -not $created) {
         if ((Get-Date) -gt $deadline) {
-            "Machine still busy after $WaitMax min ($current)."
+            "Machine lock unavailable after $WaitMax min: cannot create $lock."
             exit 1
         }
-        if ($said -ne $current) { "Machine busy ($($current -replace '(\|\d+)+$', '')): waiting."; $said = $current }
-        Start-Sleep -Seconds 30
+        Start-Sleep -Seconds 2
+        continue
     }
+    $age = if ($since) { $now - $since } else { (New-TimeSpan $created ([DateTime]::UtcNow)).TotalSeconds }
+    if (-not $current) { $limit = 0 }
+    if ($age -gt $limit * 60 -and ($current -or $age -gt $NamelessSeconds)) {
+        $quoi = if ($current) { $current } else { 'no owner' }
+        "Stale lock ($quoi, held $([int]($age / 60)) min, limit $(if ($current) { "$limit min" } else { "$NamelessSeconds s" })), taken over."
+        Remove-Item -Recurse -Force $lock -ErrorAction SilentlyContinue
+        continue
+    }
+    if ((Get-Date) -gt $deadline) {
+        "Machine still busy after $WaitMax min ($current)."
+        exit 1
+    }
+    if ($said -ne $current) { "Machine busy ($($current -replace '(\|\d+)+$', '')): waiting."; $said = $current }
+    Start-Sleep -Seconds 30
 }
