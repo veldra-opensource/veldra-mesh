@@ -324,8 +324,13 @@ mod tests {
         c.refresh_hidden().unwrap();
         assert!(c.hidden_count().unwrap() > 0, "masquée");
         assert!(c.dead_listings(NOW + 10 * DAY).unwrap().is_empty());
-        // The peers leave: the week starts from the first probe without any.
+        // The peers leave: the week starts from the first probe without
+        // any, and so does the count of empty probes (the incomplete ones
+        // don't count): two probes a week apart are not enough.
         let gone = NOW + 10 * DAY + DAY / 2;
+        record(&c, &hash, Sources::NoPeer, gone, false).unwrap();
+        record(&c, &hash, Sources::NoPeer, gone + 7 * DAY, false).unwrap();
+        assert!(c.dead_listings(gone + 7 * DAY).unwrap().is_empty());
         let mut t = gone;
         while t <= gone + 7 * DAY {
             record(&c, &hash, Sources::NoPeer, t, false).unwrap();

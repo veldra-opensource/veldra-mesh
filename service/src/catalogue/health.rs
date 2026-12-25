@@ -166,7 +166,7 @@ impl Catalogue {
                  alive_at = CASE WHEN ?3 THEN max(alive_at, ?4) ELSE alive_at END,
                  checked_at = ?4,
                  peers = ?2,
-                 misses = CASE WHEN ?3 THEN 0 ELSE misses + 1 END,
+                 misses = CASE WHEN ?3 THEN 0 WHEN empty_since = 0 THEN 1 ELSE misses + 1 END,
                  empty_since = CASE WHEN ?3 THEN 0 WHEN misses = 0 OR empty_since = 0 THEN ?4
                                     ELSE empty_since END",
             params![hash.to_lowercase(), peers, alive, now as i64],
