@@ -8,6 +8,8 @@ On release, that block becomes the version heading.
 ## Non publié · Unreleased
 
 ### Outils · Tooling
+- 🇫🇷 Test du forum instable (une fois sur 64, une réponse sans preuve de travail passait par hasard) rendu sûr (#264).
+- 🇬🇧 Flaky forum test (once in 64, a reply without proof of work passed by chance) made reliable (#264).
 - 🇫🇷 Tests du circuit : un envoi qui ne contient que des images, juste après un envoi dont les tests échouent, lance de nouveau les tests au lieu de rendre la branche verte sans rien tester (#263).
 - 🇬🇧 Circuit tests: a push with images only, right after a push whose tests fail, runs the tests again instead of making the branch green without testing anything (#263).
 - 🇫🇷 Verrou du PC de test : un verrou resté sans nom (job arrêté au mauvais moment) est repris après 2 minutes au lieu de 6 heures, et un job qui attend le verrou ne s'arrête plus en erreur sans rien avoir testé (#262).
