@@ -253,6 +253,7 @@ Dernières nouveautés :
 Veldra Mesh est **en développement actif** : il fonctionne au quotidien, mais attendez-vous à des bugs et à des changements entre deux versions. **Nous cherchons des testeurs**, en particulier derrière une box 4G/5G ou un CGNAT, sur Windows 32 bits ou ARM64, et sur des distributions Linux variées.
 
 - **Tester** : racontez-nous ce qui marche ou non dans une [issue](https://github.com/Veldra-opensource/veldra-mesh/issues/new/choose) (système, version, ce que vous faisiez).
+- **Demander ou discuter** : les questions, les idées et les nouvelles sont dans les [Discussions](https://github.com/Veldra-opensource/veldra-mesh/discussions).
 - **Donner votre avis** : commentez les issues de la [feuille de route](https://github.com/users/Veldra-opensource/projects/1).
 - **Traduire** : l'interface est dans `app/ui/js/locales/`. Corrections et nouvelles langues bienvenues.
 - **Comment on travaille** : tests sur nos machines Windows et Linux avant GitHub, une issue par chantier, une version chaque week-end (samedi ou dimanche) : [**notre organisation**](docs/HOW-WE-WORK.md), le [**calendrier des versions**](docs/HOW-WE-WORK.md#release-calendar) et le [**journal des modifications**](CHANGELOG.md).
