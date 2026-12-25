@@ -7,6 +7,9 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
+- 🇫🇷 Documentation : les README et le choix d'une nouvelle issue mènent aux Discussions GitHub pour les questions, les idées et les nouvelles (#202).
+- 🇬🇧 Documentation: the READMEs and the new issue page link to GitHub Discussions for questions, ideas and news (#202).
+
 ## v0.3.19 · 2026-12-21
 
 - 🇫🇷 Version corrective : la 0.3.18 a été retirée à cause du bug ci-dessous. La 0.3.19 contient toutes les nouveautés de la 0.3.18 (voir plus bas) plus ce correctif.

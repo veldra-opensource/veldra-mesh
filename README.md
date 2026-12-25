@@ -255,6 +255,7 @@ Latest additions:
 Veldra Mesh is **in active development**: it works day to day, but expect bugs and changes between versions. **We are looking for testers**, especially behind a 4G/5G router or a CGNAT, on 32-bit or ARM64 Windows, and on various Linux distributions.
 
 - **Test**: tell us what works and what doesn't in an [issue](https://github.com/Veldra-opensource/veldra-mesh/issues/new/choose) (system, version, what you were doing). **Issues in English are very welcome.**
+- **Ask or discuss**: questions, ideas and news are in the [Discussions](https://github.com/Veldra-opensource/veldra-mesh/discussions).
 - **Give feedback**: comment on the [roadmap](https://github.com/users/Veldra-opensource/projects/1) issues.
 - **Translate**: the interface lives in `app/ui/js/locales/`. Fixes and new languages are welcome.
 - **How we work**: tests on our own Windows and Linux machines before GitHub, one issue per task, a release every weekend (Saturday or Sunday): [**how we work**](docs/HOW-WE-WORK.md), the [**release calendar**](docs/HOW-WE-WORK.md#release-calendar) and the [**changelog**](CHANGELOG.md).
