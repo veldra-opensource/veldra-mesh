@@ -209,11 +209,20 @@ impl Catalogue {
 
     /// Witnesses of the network: torrents this PC last saw with peers. If
     /// none of them has peers either, an empty probe says nothing about the
-    /// torrent (DHT unreachable, UDP blocked…).
+    /// torrent (DHT unreachable, UDP blocked…). Only torrents this PC may look
+    /// up on the DHT: same rule as `health_todo`, and none that the user also
+    /// publishes or keeps private.
     pub fn health_witnesses(&self, limit: u32) -> rusqlite::Result<Vec<String>> {
         let mut stmt = self.db.prepare_cached(
-            "SELECT hash FROM torrent_health WHERE peers > 0
-             ORDER BY checked_at DESC LIMIT ?1",
+            "SELECT t.hash FROM torrent_health t WHERE t.peers > 0
+               AND EXISTS (SELECT 1 FROM fiche_hashes h JOIN fiches f ON f.id = h.id
+                           WHERE h.hash = t.hash AND f.origin != 'archive' AND f.demo = 0)
+               AND NOT EXISTS (SELECT 1 FROM fiche_hashes h JOIN fiches f ON f.id = h.id
+                               WHERE h.hash = t.hash
+                                 AND (f.origin = 'moi'
+                                      OR EXISTS (SELECT 1 FROM json_each(f.json, '$.tags')
+                                                 WHERE value = 'prive')))
+             ORDER BY t.checked_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map([limit], |r| r.get(0))?;
         rows.collect()
@@ -530,6 +539,32 @@ mod tests {
         c.insert(&private, "pair").unwrap();
         assert!(!c.health_checkable(&private.id()).unwrap());
         assert!(!c.health_checkable("inconnue").unwrap());
+    }
+
+    #[test]
+    fn own_private_or_unlisted_torrents_are_never_witnesses() {
+        let (c, hash, _) = setup();
+        c.record_check(&hash, 3, NOW).unwrap();
+        // Alive, but in no listing.
+        c.record_check(&"1".repeat(40), 3, NOW + 1).unwrap();
+        assert_eq!(c.health_witnesses(10).unwrap(), vec![hash.clone()]);
+        let (_, sample) = c.since(0, 1).unwrap().remove(0);
+        let publish = |hash: &str, tags: Vec<String>, origin: &str| {
+            let key = veldra_core::Identity::generate();
+            let mut body = sample.body.clone();
+            body.title = "Autre fiche".into();
+            body.magnet = Some(format!("magnet:?xt=urn:btih:{hash}"));
+            body.publisher = key.public_key_hex();
+            body.tags = tags;
+            c.insert(&body.sign(&key).unwrap(), origin).unwrap();
+        };
+        let private = "2".repeat(40);
+        publish(&private, vec!["prive".into()], "pair");
+        c.record_check(&private, 3, NOW + 2).unwrap();
+        assert_eq!(c.health_witnesses(10).unwrap(), vec![hash.clone()]);
+        // The user now publishes the witness: no longer looked up for that.
+        publish(&hash, Vec::new(), "moi");
+        assert!(c.health_witnesses(10).unwrap().is_empty());
     }
 
     #[test]
