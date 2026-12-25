@@ -178,10 +178,10 @@ impl Sources {
 }
 
 /// Sources of a torrent for the catalogue's health: the peers of the DHT,
-/// then, behind a VPN only, a check that one of them is complete (see
-/// `crate::seed_check`). Without a VPN, connecting to unknown peers for a
-/// listing nobody opened would show them this PC's address: the DHT's
-/// count stands. An error, or a cut VPN, is no probe at all.
+/// then a check that one of them is complete (see `crate::seed_check`),
+/// through the VPN when the user set one up (the maintainer's choice on
+/// 25/12: without a VPN set up, the user chose to connect without one). An
+/// error, or a cut VPN, is no probe at all.
 pub async fn probe_sources(dht: &SharedDht, hash: &str) -> anyhow::Result<Sources> {
     anyhow::ensure!(!crate::vpn::is_cut(), "VPN coupé");
     let peers = peer_addresses(dht, hash).await?;
@@ -189,9 +189,6 @@ pub async fn probe_sources(dht: &SharedDht, hash: &str) -> anyhow::Result<Source
         return Ok(Sources::NoPeer);
     }
     let count = peers.len();
-    if !seed_check_allowed() {
-        return Ok(Sources::Seeded(count));
-    }
     let info_hash: [u8; 20] = hex::decode(hash)?
         .try_into()
         .map_err(|_| anyhow::anyhow!("empreinte invalide"))?;
@@ -201,11 +198,6 @@ pub async fn probe_sources(dht: &SharedDht, hash: &str) -> anyhow::Result<Source
             Sources::Seeded(count)
         }
     })
-}
-
-/// The seed check connects to peers only behind an active VPN.
-fn seed_check_allowed() -> bool {
-    crate::vpn::bind_ip().is_some() && !crate::vpn::is_cut()
 }
 
 async fn wait_for(dht: &SharedDht) -> anyhow::Result<Dht> {

@@ -229,10 +229,9 @@ deleting anything. Turning a source off removes its listings.
   finally those nobody has news of for 24 h) and fetches the checks made by
   others (public route `/v1/sante?apres=N`, only checks made by this
   service, 5,000 at most). A torrent seen alive by a peer is not checked here.
-  A check counts the peers the DHT gives, then, only behind an active VPN
-  (connecting to unknown peers for a listing nobody opened would show them
-  this PC's address otherwise), connects to up to 8 of them (BitTorrent
-  handshake only, never to a private or reserved address: `seed_check.rs`)
+  A check counts the peers the DHT gives, then connects to up to 8 of them
+  (BitTorrent handshake only, through the VPN when one is set up, never to
+  a private or reserved address: `seed_check.rs`)
   to read what they have: if at least 3 answer (or all of them, when the DHT
   knows fewer) and all are incomplete, the torrent has no seed and counts as
   0 sources; otherwise the DHT's count stands. Nothing is checked while the
