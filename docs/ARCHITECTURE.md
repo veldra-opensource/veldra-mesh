@@ -254,9 +254,10 @@ deleting anything. Turning a source off removes its listings.
   from the catalogue (`catalogue/purge.rs`), and its fingerprint is kept in
   `dead_torrents` so that it never comes back, from a peer or an import.
   The purge stops if this PC saw no torrent with peers for a week, or if
-  more than 60 % of the checked torrents look dead at once. The user
-  publishing it again brings it back, and so does a peer's own check that
-  sees sources after the purge (then this PC's check decides again). The user's listings and
+  more than 60 % of the checked torrents went empty within the same two
+  days (torrents dead for longer don't count). The user publishing it
+  again brings it back, and so does, once per torrent, a peer's own check
+  that sees sources after the purge (then this PC's check decides again). The user's listings and
   the torrents of the engine (downloads, shares) are never deleted.
   A hidden listing can still be
   opened from a download. .torrent folders benefit from the same
