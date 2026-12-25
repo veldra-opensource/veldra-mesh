@@ -171,6 +171,9 @@ impl Catalogue {
                                     ELSE empty_since END",
             params![hash.to_lowercase(), peers, alive, now as i64],
         )?;
+        if alive {
+            self.torrent_alive(hash)?;
+        }
         self.refresh_hidden_of(hash)
     }
 

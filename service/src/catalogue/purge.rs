@@ -11,7 +11,7 @@
 //! probed) and torrents present in the engine (downloads, shares) are never
 //! purged.
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 
 use super::Catalogue;
 
@@ -22,11 +22,14 @@ const MIN_PROBES: u32 = 3;
 /// Listings purged at most per round, every 10 minutes (the first rounds
 /// on a big catalogue take a few hours).
 const PER_ROUND: u32 = 100;
-/// Most of the probed torrents (in %) that may die at the same time before
-/// the purge stops.
+/// Most of the probed torrents (in %) that may die in one wave before the
+/// purge stops.
 const MAX_DEAD_SHARE: i64 = 60;
-/// "At the same time": went empty within two days.
-const SAME_TIME: u64 = 2 * 24 * 3600;
+/// Wait after a purge before a peer's "alive" brings a torrent back: right
+/// away the first time, then 7, 30 and 90 days.
+const REVIVE_AFTER: [u64; 4] = [0, 7 * 24 * 3600, 30 * 24 * 3600, 90 * 24 * 3600];
+/// A wave of deaths: torrents that went empty within the last 30 days.
+const WAVE: u64 = 30 * 24 * 3600;
 
 impl Catalogue {
     pub(super) fn init_purge(&self) -> rusqlite::Result<()> {
@@ -36,7 +39,8 @@ impl Catalogue {
                  at INTEGER NOT NULL
              ) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS revived_torrents (
-                 hash TEXT PRIMARY KEY
+                 hash TEXT PRIMARY KEY,
+                 times INTEGER NOT NULL DEFAULT 0
              ) WITHOUT ROWID;",
         )
     }
@@ -56,7 +60,7 @@ impl Catalogue {
             "DELETE FROM dead_torrents WHERE hash = ?1",
             [hash.to_lowercase()],
         )?;
-        Ok(())
+        self.torrent_alive(hash)
     }
 
     /// Listings dead for `DEAD_AFTER` (identifier, fingerprint), at most
@@ -80,10 +84,11 @@ impl Catalogue {
 
     /// May the purge run? Not if this PC saw no torrent with peers for
     /// `DEAD_AFTER` (its probes say nothing then), nor if most of the
-    /// probed torrents died at the same time (`MAX_DEAD_SHARE` of them went
-    /// empty within `SAME_TIME`): that is a broken network or a bug, not a
-    /// catalogue that died. Torrents dead for longer (an old catalogue) do
-    /// not count, so they never stop the purge for good.
+    /// probed torrents died in the same wave (`MAX_DEAD_SHARE` of them went
+    /// empty within the last `WAVE`): that is a broken network or a bug, not
+    /// a catalogue that died, and the purge waits until they were checked
+    /// empty for much longer. Torrents empty for longer than `WAVE` (an old
+    /// catalogue) do not count, so they never stop the purge for good.
     pub fn purge_allowed(&self, now: u64) -> rusqlite::Result<bool> {
         let (probed, alive): (i64, i64) = self.db.query_row(
             "SELECT count(*), coalesce(sum(peers > 0 AND checked_at >= ?1), 0)
@@ -98,14 +103,14 @@ impl Catalogue {
         let together: i64 = self.db.query_row(
             &format!(
                 "SELECT count(*) FROM torrent_health t
-                 WHERE {DEAD} AND t.empty_since >= ?3 - ?2 - ?4"
+                 WHERE {DEAD} AND t.empty_since >= ?3 - ?4"
             ),
-            params![MIN_PROBES, DEAD_AFTER as i64, now as i64, SAME_TIME as i64],
+            params![MIN_PROBES, DEAD_AFTER as i64, now as i64, WAVE as i64],
             |r| r.get(0),
         )?;
         if together * 100 > probed * MAX_DEAD_SHARE {
             eprintln!(
-                "catalogue: purge skipped, {together} of {probed} torrents went empty at the same time"
+                "catalogue: purge skipped, {together} of {probed} torrents went empty in the last 30 days"
             );
             return Ok(false);
         }
@@ -115,22 +120,45 @@ impl Catalogue {
     /// A peer's own probe saw sources after this torrent was purged: the
     /// purge may have been wrong, so its listings may come back. This PC
     /// probes them again first, and its probe alone decides whether they are
-    /// shown (see `health`). Only once per torrent: a peer that keeps saying
-    /// "alive" for a dead torrent can't bring it back again and again.
+    /// shown (see `health`). The first time right away, then only after a
+    /// wait that grows (`REVIVE_AFTER`): a peer lying "alive" right after
+    /// each purge can't bring it back again and again, nor use up the
+    /// chances of the honest ones. A probe of this PC with sources clears
+    /// the count (`torrent_alive`).
     pub(super) fn revive_dead_torrent(&self, hash: &str, seen_at: u64) -> rusqlite::Result<bool> {
         let hash = hash.to_lowercase();
+        let times: u32 = self
+            .db
+            .query_row(
+                "SELECT times FROM revived_torrents WHERE hash = ?1",
+                [&hash],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        let wait = REVIVE_AFTER[(times as usize).min(REVIVE_AFTER.len() - 1)];
         let n = self.db.execute(
-            "DELETE FROM dead_torrents WHERE hash = ?1 AND at < ?2
-               AND NOT EXISTS (SELECT 1 FROM revived_torrents WHERE hash = ?1)",
-            params![hash, seen_at as i64],
+            "DELETE FROM dead_torrents WHERE hash = ?1 AND at + ?3 < ?2",
+            params![hash, seen_at as i64, wait as i64],
         )?;
         if n > 0 {
             self.db.execute(
-                "INSERT OR IGNORE INTO revived_torrents (hash) VALUES (?1)",
+                "INSERT INTO revived_torrents (hash, times) VALUES (?1, 1)
+                 ON CONFLICT(hash) DO UPDATE SET times = times + 1",
                 [&hash],
             )?;
         }
         Ok(n > 0)
+    }
+
+    /// This PC saw sources: the torrent is alive, its past returns are
+    /// forgotten.
+    pub(super) fn torrent_alive(&self, hash: &str) -> rusqlite::Result<()> {
+        self.db.execute(
+            "DELETE FROM revived_torrents WHERE hash = ?1",
+            [hash.to_lowercase()],
+        )?;
+        Ok(())
     }
 
     /// Deletes listing `id` and remembers its torrent `hash` as dead, if the
@@ -231,8 +259,15 @@ mod tests {
             empty_for(&c, h, NOW - 8 * DAY, 8);
         }
         assert!(!c.purge_allowed(NOW).unwrap());
-        // Long dead (an old catalogue): they don't stop the purge.
-        assert!(c.purge_allowed(NOW + 5 * DAY).unwrap());
+        // Still stopped days later: the wave must be checked empty much longer.
+        c.record_check(alive, 3, NOW + 4 * DAY).unwrap();
+        assert!(!c.purge_allowed(NOW + 5 * DAY).unwrap());
+        // Empty for over 30 days (an old catalogue): no longer a wave.
+        c.record_check(alive, 3, NOW + 22 * DAY).unwrap();
+        for h in [hash.as_str(), "2222222222222222222222222222222222222222", "3333333333333333333333333333333333333333"] {
+            c.record_check(h, 0, NOW + 22 * DAY).unwrap();
+        }
+        assert!(c.purge_allowed(NOW + 23 * DAY).unwrap());
     }
 
     #[test]
@@ -248,11 +283,23 @@ mod tests {
         assert!(!c.is_dead_torrent(&hash).unwrap());
         c.insert(&l, "pair").unwrap();
         assert!(c.get(&l.id()).unwrap().is_some());
-        // Purged again: a peer can't bring it back a second time.
+        // A liar right after each purge: the second time it waits 7 days.
         empty_for(&c, &hash, NOW + DAY, 8);
-        assert_eq!(purge(&c, NOW + 10 * DAY, |_| false), 1);
-        c.record_reports(&[obs(4, NOW + 10 * DAY + 60)], NOW + 10 * DAY + 120).unwrap();
+        let again = NOW + 10 * DAY;
+        assert_eq!(purge(&c, again, |_| false), 1);
+        c.record_reports(&[obs(4, again + 60)], again + 120).unwrap();
         assert!(c.is_dead_torrent(&hash).unwrap());
+        let later = again + 8 * DAY;
+        c.record_reports(&[obs(4, later)], later).unwrap();
+        assert!(!c.is_dead_torrent(&hash).unwrap());
+        // Sources seen by this PC: the count starts again.
+        c.insert(&l, "pair").unwrap();
+        c.record_check(&hash, 3, later + 60).unwrap();
+        empty_for(&c, &hash, later + DAY, 8);
+        let third = later + 10 * DAY;
+        assert_eq!(purge(&c, third, |_| false), 1);
+        c.record_reports(&[obs(4, third + 60)], third + 120).unwrap();
+        assert!(!c.is_dead_torrent(&hash).unwrap(), "de nouveau tout de suite");
     }
 
     #[test]
