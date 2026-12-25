@@ -29,6 +29,9 @@ keyring = { version = "3", optional = true, features = ["async-secret-service", 
 [features]
 # Trousseau du système (clés API) : pour l'appli et le service.
 keychain = ["dep:keyring"]
+# Local update trial only (tools/update-trial): publishing keys and build
+# number taken from the environment. Never in a published build.
+update-trial = []
 
 [dev-dependencies]
 tempfile = "3"

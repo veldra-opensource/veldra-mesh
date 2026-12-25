@@ -8,6 +8,8 @@ On release, that block becomes the version heading.
 ## Non publié · Unreleased
 
 ### Outils · Tooling
+- 🇫🇷 Essai de mise à jour avant chaque version, sans la vraie clé et sans rien publier : la version précédente trouve la nouvelle sur un faux GitHub local, vérifie sa signature (clé jetable) et ses empreintes, refuse un fichier abîmé, l'installe et redémarre seule ; l'installateur Windows est essayé par-dessus la version installée ; un serveur Docker passe la nouvelle version à un autre de pair à pair, et une version publiée refuse celle d'essai (#261).
+- 🇬🇧 Update trial before each release, without the real key and without publishing anything: the previous build finds the new one on a local fake GitHub, checks its signature (throwaway key) and fingerprints, refuses a damaged file, installs it and restarts by itself; the Windows installer is tried over the installed version; a Docker server passes the new version to another one peer to peer, and a published build refuses the trial one (#261).
 - 🇫🇷 Test du forum instable (une fois sur 64, une réponse sans preuve de travail passait par hasard) rendu sûr (#264).
 - 🇬🇧 Flaky forum test (once in 64, a reply without proof of work passed by chance) made reliable (#264).
 - 🇫🇷 Tests du circuit : un envoi qui ne contient que des images, juste après un envoi dont les tests échouent, lance de nouveau les tests au lieu de rendre la branche verte sans rien tester (#263).

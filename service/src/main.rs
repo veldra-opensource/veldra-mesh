@@ -159,6 +159,11 @@ fn run() -> std::io::Result<()> {
         Err(e) => return Err(e),
     };
     startup::watchdog();
+    if veldra_core::release::TRIAL {
+        eprintln!(
+            "veldrad: UPDATE TRIAL BUILD (tools/update-trial): trusts only the trial key, not for real use"
+        );
+    }
     let token = local_api::load_or_create_token()?;
     let api = api::serve_early(server, token);
     // Docker container: the application connects to it directly (without SSH).

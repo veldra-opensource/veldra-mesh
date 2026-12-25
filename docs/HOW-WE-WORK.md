@@ -110,9 +110,22 @@ These checks publish nothing on the mesh. Scripts:
 The visual test is also required before any merge that touches the
 interface, and before the week's PR.
 
+**Update trial** ([tools/update-trial](../tools/update-trial/README.md), #261):
+the real update path, with the real publishing scripts but a throwaway key and
+a local fake GitHub, so nothing is published. On the Windows test machine,
+[`outils/circuit/essai-maj-locale.ps1 -Installateur`](../outils/circuit/essai-maj-locale.ps1):
+download, signature, damaged file refused, install, restart by itself,
+settings kept, then the Windows installer over the installed version. On
+Linux, [`tools/update-trial/p2p.sh`](../tools/update-trial/p2p.sh): a Docker
+server updates from "GitHub" and passes the version to another one peer to
+peer; a published build refuses the trial version. Only the real signature
+and installed versions finding the release by themselves are left for after
+the tag.
+
 ### By hand, before accepting a release
 
-- [ ] **Install** with the Windows installer, then a clean **uninstall**.
+- [ ] **Install** with the Windows installer, then a clean **uninstall**
+  (the update trial already installs it over the previous version).
 - [ ] Real **automatic update** from the previous release, **before the tag**,
   on the test machine's own node with its real catalogue, started by its
   scheduled task: ready and still running 10 min later (#253: 0.3.18 was only

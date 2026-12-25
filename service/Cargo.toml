@@ -64,5 +64,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[features]
+# Local update trial only (tools/update-trial): a local fake GitHub and a
+# throwaway publishing key. Never in a published build: no workflow turns it on.
+update-trial = ["veldra-core/update-trial"]
+
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
