@@ -24,6 +24,15 @@ export function healthWithRecheck(f, note = null) {
         label.textContent = t('listing.rechecking');
         try {
             const r = await api.catalogueListingRecheck(f.id, auto);
+            // The network did not answer (VPN cut, no peer anywhere): nothing
+            // was checked, the listing keeps what it showed.
+            if (r.checked === false) {
+                if (!auto) toast(t('listing.recheckUnavailable'), 'info');
+                button.disabled = false;
+                button.classList.remove('is-busy');
+                label.textContent = t('listing.recheck');
+                return;
+            }
             const next = { ...f, health: r.health ?? f.health };
             const peers = r.health?.peers ?? 0;
             let text = t(auto ? 'listing.recheckAutoNone' : 'listing.recheckKept');

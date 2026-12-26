@@ -446,13 +446,23 @@ async fn pull_loop(
             while let Some(Ok((peer, last))) = tasks.join_next().await {
                 seen.insert(peer, last);
             }
-            trim(&catalogue, &settings);
-            // Sharers' reputation with the received reviews.
-            if let Ok(cat) = catalogue.lock() {
-                let now = crate::import::text::now();
-                let _ = cat.refresh_reputation(now);
-                // Listings masked by the received removal votes.
-                let _ = cat.refresh_removed(now);
+            // Space reserved for peer listings by the user, then the sharers'
+            // reputation with the received reviews.
+            // Off the network threads: it reads much of the catalogue.
+            if let Some(readers) = crate::peer_search::readers() {
+                let catalogue = catalogue.clone();
+                let limit_mb = settings.read().map(|s| s.cache_limit_mb).ok();
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Some(mb) = limit_mb {
+                        crate::catalogue::trim_in_background(
+                            readers,
+                            &catalogue,
+                            u64::from(mb) * 1024 * 1024,
+                        );
+                    }
+                    crate::catalogue::refresh_in_background(readers, &catalogue);
+                })
+                .await;
             }
             shop.after_pull();
         }
@@ -476,16 +486,6 @@ pub fn usable(peers: &PeerList) -> Vec<SocketAddrV4> {
                 || crate::quic::is_alias(*p)
         })
         .collect()
-}
-
-/// Keeps peer listings within the space reserved by the user.
-fn trim(catalogue: &Mutex<Catalogue>, settings: &RwLock<Settings>) {
-    let Ok(limit_mb) = settings.read().map(|s| s.cache_limit_mb) else {
-        return;
-    };
-    if let Ok(cat) = catalogue.lock() {
-        let _ = cat.trim_peer_cache(u64::from(limit_mb) * 1024 * 1024);
-    }
 }
 
 /// Retrieves a peer's TMDB complements (verified, bounded, only

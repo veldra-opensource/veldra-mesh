@@ -6,6 +6,22 @@
 /// Dead torrents, hidden until they are seen again (view `hidden_fiches`).
 pub const HIDE_DEAD: &str = "f.id NOT IN (SELECT id FROM hidden_fiches)";
 
+/// The conditions of this file with the dead torrents looked up listing by
+/// listing. For a query that only tests a few listings: the view gathers every
+/// hidden listing first, and reads each of them (`origin` is stored after the
+/// image) as long as the list indexes are missing.
+pub fn hide_dead_by_row(sql: &str) -> String {
+    ["f", "g"].iter().fold(sql.to_owned(), |sql, x| {
+        sql.replace(
+            &format!("{x}.id NOT IN (SELECT id FROM hidden_fiches)"),
+            &format!(
+                "NOT EXISTS (SELECT 1 FROM fiche_hashes dh JOIN torrent_health dt ON dt.hash = dh.hash
+                 WHERE dh.id = {x}.id AND dt.hidden = 1 AND {x}.origin NOT IN ('archive', 'moi'))"
+            ),
+        )
+    })
+}
+
 /// Sources seen for listing `x` (0 if never recorded).
 macro_rules! peers_of {
     ($x:literal) => {
@@ -19,30 +35,43 @@ macro_rules! peers_of {
 
 /// Listings `g` that are a copy of `f` (same torrent name, same size),
 /// still displayed. To be completed with a condition on `g`.
-pub const SAME_AS_F: &str = "SELECT 1 FROM fiches g JOIN fiche_search gs ON gs.id = g.id
-     WHERE f.size_bytes > 0 AND g.size_bytes = f.size_bytes AND g.id != f.id
-       AND gs.name != '' AND gs.name = (SELECT name FROM fiche_search WHERE id = f.id)
+///
+/// `CROSS JOIN` keeps this order on purpose: the listings of the same name
+/// first (index `fiche_search_name`), then their size. By size first, SQLite
+/// compared the name of every listing of the same size: the time grew with the
+/// square of the catalogue, and the first page took more than 20 s on 300,000
+/// listings.
+pub const SAME_AS_F: &str = "SELECT 1 FROM fiche_search gs CROSS JOIN fiches g
+     WHERE gs.name = (SELECT name FROM fiche_search WHERE id = f.id)
+       AND gs.name != '' AND gs.id != f.id AND g.id = gs.id
+       AND f.size_bytes > 0 AND g.size_bytes = f.size_bytes
        AND g.id NOT IN (SELECT id FROM hidden_fiches)";
 
 /// `f` is not a worse copy than another (fewer sources, then
 /// more recent). Takes one parameter: the threshold of doubtful sharers
 /// (`DOUBTFUL`), whose copies do not count.
-///
-/// The `CASE` repeats the name test of `SAME_AS_F` on purpose: it makes
-/// SQLite compare the sources only for real copies. Without it, the four
-/// source subqueries ran for every listing of the same size, before the
-/// name test: 2.3 s instead of 0.2 s for a year range sorted by title on
-/// 100,000 listings (#200).
 pub fn hide_lesser() -> String {
     format!(
         "NOT EXISTS ({SAME_AS_F}
-           AND CASE WHEN gs.name = (SELECT name FROM fiche_search WHERE id = f.id) THEN (
-             g.id NOT IN (SELECT id FROM fiches_reputation WHERE score <= ?)
-             AND ({pg} > {pf} OR ({pg} = {pf} AND (g.added_at < f.added_at
-                  OR (g.added_at = f.added_at AND g.id < f.id))))
-           ) ELSE 0 END)",
+           AND g.id NOT IN (SELECT id FROM fiches_reputation WHERE score <= ?)
+           AND ({pg} > {pf} OR ({pg} = {pf} AND (g.added_at < f.added_at
+                OR (g.added_at = f.added_at AND g.id < f.id)))))",
         pg = peers_of!("g"),
         pf = peers_of!("f"),
+    )
+}
+
+/// Same rule as `hide_lesser`, for a query that goes through most of the
+/// catalogue (counters, far pages): the names found several times are listed
+/// once, and only their listings are compared. Counting 300,000 listings takes
+/// 0.1 s instead of 1.4 s; the first page alone is faster with `hide_lesser`.
+pub fn hide_lesser_bulk() -> String {
+    format!(
+        "(f.id NOT IN (SELECT id FROM fiche_search WHERE name IN (
+             SELECT name FROM fiche_search WHERE name != ''
+             GROUP BY name HAVING COUNT(*) > 1))
+          OR {})",
+        hide_lesser()
     )
 }
 

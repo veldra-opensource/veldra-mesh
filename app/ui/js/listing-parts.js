@@ -38,7 +38,7 @@ export function magnetSources(magnet) {
 
 /**
  * Health state: "good" (10 sources or more), "weak", "none",
- * "server" for Archive.org, always served by its servers, "peer"
+ * "server" when web seeds serve it (BEP 19), "peer"
  * when only another Veldra has seen it alive, or "unknown" when this PC
  * has not measured it yet (listing recently arrived from another sharer).
  * The number of sources measured by another Veldra counts like ours
@@ -48,7 +48,7 @@ export function healthState(f) {
     const h = f.health;
     const web = magnetSources(f.magnet).web.length > 0;
     if (!h) {
-        if (f.origin === 'archive' || web) return { tone: 'ok', key: 'serveur' };
+        if (web) return { tone: 'ok', key: 'serveur' };
         return healthCheckable(f) ? { tone: 'muted', key: 'inconnue' } : null;
     }
     // Number announced by another Veldra, not yet measured by this PC:
@@ -57,7 +57,7 @@ export function healthState(f) {
     if (h.peers >= 10) return { tone: 'ok', key: 'bonne' };
     if (h.peers === 0 && !(h.checked_at > 0) && h.alive_at > 0) return { tone: 'ok', key: 'pair' };
     if (h.peers > 0) return { tone: 'warn', key: 'faible' };
-    if (f.origin === 'archive' || web) return { tone: 'ok', key: 'serveur' };
+    if (web) return { tone: 'ok', key: 'serveur' };
     return { tone: 'bad', key: 'aucune' };
 }
 

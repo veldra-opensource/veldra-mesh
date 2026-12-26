@@ -117,7 +117,8 @@ impl Catalogue {
                  reported_dead_at INTEGER NOT NULL DEFAULT 0,
                  hidden INTEGER NOT NULL DEFAULT 0,
                  reported_peers INTEGER NOT NULL DEFAULT 0,
-                 reported_at INTEGER NOT NULL DEFAULT 0
+                 reported_at INTEGER NOT NULL DEFAULT 0,
+                 empty_since INTEGER NOT NULL DEFAULT 0
              ) WITHOUT ROWID;
              CREATE INDEX IF NOT EXISTS torrent_health_checked ON torrent_health(checked_at);
              CREATE INDEX IF NOT EXISTS torrent_health_hidden ON torrent_health(hidden);
@@ -136,6 +137,15 @@ impl Catalogue {
             "ALTER TABLE torrent_health ADD COLUMN reported_at INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        // Databases created before the purge of dead torrents: `empty_since`
+        // stays 0, so the week before the purge starts at the first empty
+        // probe made by this version. Older versions also recorded an empty
+        // probe when the network was silent (VPN cut, DHT unreachable): those
+        // still hide a listing, but never count toward deleting it.
+        let _ = self.db.execute(
+            "ALTER TABLE torrent_health ADD COLUMN empty_since INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         Ok(())
     }
 
@@ -143,15 +153,21 @@ impl Catalogue {
     pub fn record_check(&self, hash: &str, peers: u32, now: u64) -> rusqlite::Result<()> {
         let alive = peers > 0;
         self.db.execute(
-            "INSERT INTO torrent_health (hash, alive_at, checked_at, peers, misses)
-             VALUES (?1, CASE WHEN ?3 THEN ?4 ELSE 0 END, ?4, ?2, CASE WHEN ?3 THEN 0 ELSE 1 END)
+            "INSERT INTO torrent_health (hash, alive_at, checked_at, peers, misses, empty_since)
+             VALUES (?1, CASE WHEN ?3 THEN ?4 ELSE 0 END, ?4, ?2, CASE WHEN ?3 THEN 0 ELSE 1 END,
+                     CASE WHEN ?3 THEN 0 ELSE ?4 END)
              ON CONFLICT(hash) DO UPDATE SET
                  alive_at = CASE WHEN ?3 THEN max(alive_at, ?4) ELSE alive_at END,
                  checked_at = ?4,
                  peers = ?2,
-                 misses = CASE WHEN ?3 THEN 0 ELSE misses + 1 END",
+                 misses = CASE WHEN ?3 THEN 0 WHEN empty_since = 0 THEN 1 ELSE misses + 1 END,
+                 empty_since = CASE WHEN ?3 THEN 0 WHEN misses = 0 OR empty_since = 0 THEN ?4
+                                    ELSE empty_since END",
             params![hash.to_lowercase(), peers, alive, now as i64],
         )?;
+        if alive {
+            self.torrent_alive(hash)?;
+        }
         self.refresh_hidden_of(hash)
     }
 
@@ -168,6 +184,45 @@ impl Catalogue {
             self.refresh_hidden_of(hash)?;
         }
         Ok(())
+    }
+
+    /// Probe that found peers, all incomplete (see `crate::seed_check`): the
+    /// listing is hidden like an empty one, but the torrent is not dead, so
+    /// the week before the purge (`empty_since`) does not run.
+    pub fn record_incomplete(&self, hash: &str, now: u64, manual: bool) -> rusqlite::Result<()> {
+        if manual {
+            self.record_manual_check(hash, 0, now)?;
+        } else {
+            self.record_check(hash, 0, now)?;
+        }
+        // The peers did answer: nothing to confirm within the hour, the
+        // torrent is checked again like any hidden one (`RECHECK_HIDDEN`).
+        self.db.execute(
+            "UPDATE torrent_health SET empty_since = 0, misses = ?2 WHERE hash = ?1",
+            params![hash.to_lowercase(), MISSES],
+        )?;
+        Ok(())
+    }
+
+    /// Witnesses of the network: torrents this PC last saw with peers. If
+    /// none of them has peers either, an empty probe says nothing about the
+    /// torrent (DHT unreachable, UDP blocked…). Only torrents this PC may look
+    /// up on the DHT: same rule as `health_todo`, and none that the user also
+    /// publishes or keeps private.
+    pub fn health_witnesses(&self, limit: u32) -> rusqlite::Result<Vec<String>> {
+        let mut stmt = self.db.prepare_cached(
+            "SELECT t.hash FROM torrent_health t WHERE t.peers > 0
+               AND EXISTS (SELECT 1 FROM fiche_hashes h JOIN fiches f ON f.id = h.id
+                           WHERE h.hash = t.hash AND f.origin != 'archive' AND f.demo = 0)
+               AND NOT EXISTS (SELECT 1 FROM fiche_hashes h JOIN fiches f ON f.id = h.id
+                               WHERE h.hash = t.hash
+                                 AND (f.origin = 'moi'
+                                      OR EXISTS (SELECT 1 FROM json_each(f.json, '$.tags')
+                                                 WHERE value = 'prive')))
+             ORDER BY t.checked_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit], |r| r.get(0))?;
+        rows.collect()
     }
 
     /// Torrents of a listing (lowercase fingerprints).
@@ -236,10 +291,14 @@ impl Catalogue {
                 if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
                     continue;
                 }
+                let at = o.t.min(now) as i64;
+                if o.n > 0 {
+                    // Purged by mistake (see `purge`): it may come back.
+                    self.revive_dead_torrent(&hash, at as u64)?;
+                }
                 if !known.exists([&hash])? {
                     continue;
                 }
-                let at = o.t.min(now) as i64;
                 if o.n > 0 {
                     alive.execute(params![hash, at, o.n.min(MAX_REPORTED)])?;
                     back += unhide.execute([&hash])?;
@@ -477,6 +536,32 @@ mod tests {
         c.insert(&private, "pair").unwrap();
         assert!(!c.health_checkable(&private.id()).unwrap());
         assert!(!c.health_checkable("inconnue").unwrap());
+    }
+
+    #[test]
+    fn own_private_or_unlisted_torrents_are_never_witnesses() {
+        let (c, hash, _) = setup();
+        c.record_check(&hash, 3, NOW).unwrap();
+        // Alive, but in no listing.
+        c.record_check(&"1".repeat(40), 3, NOW + 1).unwrap();
+        assert_eq!(c.health_witnesses(10).unwrap(), vec![hash.clone()]);
+        let (_, sample) = c.since(0, 1).unwrap().remove(0);
+        let publish = |hash: &str, tags: Vec<String>, origin: &str| {
+            let key = veldra_core::Identity::generate();
+            let mut body = sample.body.clone();
+            body.title = "Autre fiche".into();
+            body.magnet = Some(format!("magnet:?xt=urn:btih:{hash}"));
+            body.publisher = key.public_key_hex();
+            body.tags = tags;
+            c.insert(&body.sign(&key).unwrap(), origin).unwrap();
+        };
+        let private = "2".repeat(40);
+        publish(&private, vec!["prive".into()], "pair");
+        c.record_check(&private, 3, NOW + 2).unwrap();
+        assert_eq!(c.health_witnesses(10).unwrap(), vec![hash.clone()]);
+        // The user now publishes the witness: no longer looked up for that.
+        publish(&hash, Vec::new(), "moi");
+        assert!(c.health_witnesses(10).unwrap().is_empty());
     }
 
     #[test]

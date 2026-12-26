@@ -164,7 +164,7 @@ export function episodeBadge(ep) {
 
 /** Where the listing comes from on this PC (never sent to peers). */
 export function originLabel(origin) {
-    if (['archive', 'pair', 'moi'].includes(origin)) return t(`origin.${origin}`);
+    if (['pair', 'moi'].includes(origin)) return t(`origin.${origin}`);
     return origin ? t('origin.custom') : null;
 }
 

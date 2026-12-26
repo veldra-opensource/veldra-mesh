@@ -714,7 +714,10 @@ impl Updater {
             let Ok(r) = fetch_release(&client, &format!("http://{peer}/v1/maj")).await else {
                 continue;
             };
-            if r.verify().is_err() {
+            if let Err(e) = r.verify() {
+                // Never expected on the real network: says why a listing
+                // was refused (tools/update-trial/p2p.sh checks it).
+                eprintln!("update: listing of {peer} refused ({e})");
                 continue;
             }
             answered = true;

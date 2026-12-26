@@ -10,9 +10,11 @@
 //! "yes" counts in the sharer's trust like a low rating (see `reputation`),
 //! and more "no" than "yes" removes the warning.
 //!
-//! Both tables are rebuilt with the reputation, after each peer sync.
+//! Both tables are recomputed after each peer sync. Finding the bare listings
+//! reads much of the catalogue (minutes on a big one): it is done on a read
+//! connection, and only what changed is written (see `refresh_bare`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
@@ -62,6 +64,14 @@ fn warns(listings: i64, bare: i64, rank: &str, yes: u32, no: u32) -> bool {
         && no <= yes
 }
 
+/// What `bare_plan` found and `apply_bare` writes.
+pub struct BarePlan {
+    added: Vec<String>,
+    removed: Vec<String>,
+    /// People who answered "bare" / "not bare", per sharer.
+    votes: HashMap<String, (u32, u32)>,
+}
+
 impl Catalogue {
     pub(super) fn init_bare(&self) -> rusqlite::Result<()> {
         self.db.execute_batch(
@@ -79,19 +89,44 @@ impl Catalogue {
         )
     }
 
-    /// Rebuilds the bare listings and the warnings. My own shares are left
-    /// out: they are never put at the bottom nor warned about.
-    pub(super) fn refresh_bare(&self) -> rusqlite::Result<()> {
-        let votes = self.bare_votes_by_publisher()?;
-        let tx = self.db.unchecked_transaction()?;
-        tx.execute("DELETE FROM fiches_bare", [])?;
-        tx.execute(
-            &format!(
-                "INSERT INTO fiches_bare (id) SELECT f.id FROM fiches f
-                 WHERE f.origin != ?1 AND {BARE_SQL}"
-            ),
-            [crate::shares::ORIGIN],
+    /// Long read: the bare listings that `fiches_bare` misses or no longer
+    /// has a reason to hold. To run on a read connection. My own shares are
+    /// left out: they are never put at the bottom nor warned about.
+    pub fn bare_plan(&self) -> rusqlite::Result<BarePlan> {
+        let ids = |sql: &str, args: &[&dyn rusqlite::ToSql]| {
+            let mut stmt = self.db.prepare(sql)?;
+            let rows = stmt.query_map(args, |r| r.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<HashSet<String>>>()
+        };
+        let known = ids("SELECT id FROM fiches_bare", &[])?;
+        let bare = ids(
+            &format!("SELECT f.id FROM fiches f WHERE f.origin != ?1 AND {BARE_SQL}"),
+            &[&crate::shares::ORIGIN],
         )?;
+        Ok(BarePlan {
+            added: bare.difference(&known).cloned().collect(),
+            removed: known.difference(&bare).cloned().collect(),
+            votes: self.bare_votes_by_publisher()?,
+        })
+    }
+
+    /// Writes the differences found by `bare_plan`, then the warnings.
+    pub fn apply_bare(&self, plan: &BarePlan) -> rusqlite::Result<()> {
+        let votes = &plan.votes;
+        let tx = self.db.unchecked_transaction()?;
+        {
+            let mut out = tx.prepare("DELETE FROM fiches_bare WHERE id = ?1")?;
+            for id in &plan.removed {
+                out.execute([id])?;
+            }
+            // A listing may have left the catalogue since the read.
+            let mut put = tx.prepare(
+                "INSERT OR IGNORE INTO fiches_bare (id) SELECT id FROM fiches WHERE id = ?1",
+            )?;
+            for id in &plan.added {
+                put.execute([id])?;
+            }
+        }
         tx.execute("DELETE FROM publisher_bare", [])?;
         let counts: Vec<(String, i64, i64, Option<String>)> = {
             let mut stmt = tx.prepare(
@@ -260,7 +295,7 @@ mod tests {
         }
         c.insert(&listing(&honest, "Blender", true), "pair")
             .unwrap();
-        c.refresh_reputation(NOW).unwrap();
+        c.refresh_derived(NOW).unwrap();
         (c, spam, theirs)
     }
 
@@ -303,7 +338,7 @@ mod tests {
             params![id, r#"{"description":"Un jeu de cartes."}"#],
         )
         .unwrap();
-        c.refresh_reputation(NOW).unwrap();
+        c.refresh_derived(NOW).unwrap();
         assert!(!c.is_bare(&id).unwrap());
     }
 
@@ -315,7 +350,7 @@ mod tests {
         // My "yes, bare" counts like a two-star rating.
         c.insert_review(&vote(&theirs[0].id(), &me, 0, Some(true)), NOW, true)
             .unwrap();
-        c.refresh_reputation(NOW).unwrap();
+        c.refresh_derived(NOW).unwrap();
         let rep = c.reputation_of(&key).unwrap();
         assert!(rep.score < 0.0, "{rep:?}");
         let votes = c.bare_votes(&theirs[0].id(), &me.public_key_hex()).unwrap();
@@ -326,7 +361,7 @@ mod tests {
             c.insert_review(&vote(&theirs[1].id(), &other, 0, Some(false)), NOW, false)
                 .unwrap();
         }
-        c.refresh_reputation(NOW).unwrap();
+        c.refresh_derived(NOW).unwrap();
         let p = c.publisher_bare(&key).unwrap().unwrap();
         assert_eq!((p.yes, p.no, p.warn), (1, 2, false));
         // A vote alone never shows as a review on the listing.

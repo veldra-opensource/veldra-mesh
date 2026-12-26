@@ -94,7 +94,7 @@ mod tests {
     use crate::catalogue::SearchQuery;
 
     fn series(id: &Identity, title: &str, tmdb: Option<&str>) -> Listing {
-        let mut external_ids = BTreeMap::from([("archive_org".to_owned(), title.to_owned())]);
+        let mut external_ids = BTreeMap::from([("rss".to_owned(), title.to_owned())]);
         if let Some(t) = tmdb {
             external_ids.insert("tmdb".into(), t.into());
         }

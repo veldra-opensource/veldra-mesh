@@ -10,6 +10,7 @@
 //! On each re-read, those that nobody has anymore disappear.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -128,19 +129,75 @@ fn read(path: &Path) -> Option<Found> {
 
 /// Number of peers announced on the DHT for this torrent (0: nobody).
 // Blocking mainline API, like `node` and `wants` (in a separate thread).
-#[allow(deprecated)]
 pub async fn peers(dht: &SharedDht, hash: &str) -> anyhow::Result<usize> {
+    Ok(peer_addresses(dht, hash).await?.len())
+}
+
+/// Addresses of the peers the DHT knows for this torrent.
+#[allow(deprecated)]
+async fn peer_addresses(dht: &SharedDht, hash: &str) -> anyhow::Result<Vec<SocketAddrV4>> {
     let dht = wait_for(dht).await?;
     let id = Id::from_bytes(hex::decode(hash)?.as_slice())?;
-    let count = tokio::task::spawn_blocking(move || {
+    let seen = tokio::task::spawn_blocking(move || {
         let mut seen = std::collections::HashSet::new();
         for batch in dht.get_peers(id) {
             seen.extend(batch);
         }
-        seen.len()
+        seen
     })
     .await?;
-    Ok(count)
+    Ok(seen.into_iter().collect())
+}
+
+/// What a probe of the catalogue's health found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sources {
+    /// Peers, at least one complete or not known to be incomplete.
+    Seeded(usize),
+    /// Peers, all incomplete (see `crate::seed_check`): nothing can be
+    /// downloaded in full, but the torrent is not dead.
+    Incomplete(usize),
+    /// The DHT gave no peer at all. Means something only if the DHT
+    /// answers other searches (see `crate::health`).
+    NoPeer,
+}
+
+impl Sources {
+    /// Sources shown on the listing: an incomplete torrent has none.
+    pub fn shown(self) -> usize {
+        match self {
+            Sources::Seeded(n) => n,
+            Sources::Incomplete(_) | Sources::NoPeer => 0,
+        }
+    }
+
+    /// Did the DHT answer with peers (the network works)?
+    pub fn has_peers(self) -> bool {
+        !matches!(self, Sources::NoPeer)
+    }
+}
+
+/// Sources of a torrent for the catalogue's health: the peers of the DHT,
+/// then a check that one of them is complete (see `crate::seed_check`),
+/// through the VPN when the user set one up (the maintainer's choice on
+/// 25/12: without a VPN set up, the user chose to connect without one). An
+/// error, or a cut VPN, is no probe at all.
+pub async fn probe_sources(dht: &SharedDht, hash: &str) -> anyhow::Result<Sources> {
+    anyhow::ensure!(!crate::vpn::is_cut(), "VPN coupé");
+    let peers = peer_addresses(dht, hash).await?;
+    if peers.is_empty() {
+        return Ok(Sources::NoPeer);
+    }
+    let count = peers.len();
+    let info_hash: [u8; 20] = hex::decode(hash)?
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("empreinte invalide"))?;
+    Ok(match crate::seed_check::check(info_hash, peers).await {
+        crate::seed_check::Seeds::None => Sources::Incomplete(count),
+        crate::seed_check::Seeds::Found | crate::seed_check::Seeds::Unknown => {
+            Sources::Seeded(count)
+        }
+    })
 }
 
 async fn wait_for(dht: &SharedDht) -> anyhow::Result<Dht> {

@@ -76,7 +76,14 @@ fn main() {
             .map(|v| v.trim().to_owned())
             .filter(|v| !v.is_empty() && v.len() <= 40 && v.as_bytes().iter().all(ok))
     };
-    let build = git(&["log", "-1", "--format=%ct"])
+    // Local update trial (feature `update-trial`, tools/update-trial): a
+    // second build of the same commit gets a higher number, so that the
+    // first one sees it as an update. Ignored in every other build.
+    let trial = std::env::var_os("CARGO_FEATURE_UPDATE_TRIAL").is_some();
+    let build = trial
+        .then(|| given("VELDRA_TRIAL_BUILD", u8::is_ascii_digit))
+        .flatten()
+        .or_else(|| git(&["log", "-1", "--format=%ct"]))
         .or_else(|| given("VELDRA_SOURCE_BUILD", u8::is_ascii_digit))
         .unwrap_or_else(|| "0".into());
     let commit = git(&["rev-parse", "--short=12", "HEAD"])
@@ -95,6 +102,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=VELDRA_SERVEUR_VERSION");
     println!("cargo:rerun-if-env-changed=VELDRA_SOURCE_BUILD");
     println!("cargo:rerun-if-env-changed=VELDRA_SOURCE_COMMIT");
+    println!("cargo:rerun-if-env-changed=VELDRA_TRIAL_BUILD");
     println!("cargo:rustc-env=VELDRA_BUILD={build}");
     println!("cargo:rustc-env=VELDRA_COMMIT={commit}");
     println!("cargo:rustc-env=VELDRA_NOTES={notes}");

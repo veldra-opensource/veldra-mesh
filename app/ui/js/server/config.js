@@ -21,7 +21,6 @@ export function relayConfigForm({ onApplied, onDirty }) {
     const upload = el('input', { class: 'input', type: 'number', min: '0', step: '1', inputmode: 'numeric' });
     const toggle = () => el('input', { type: 'checkbox' });
     const adult = toggle();
-    const archive = toggle();
     const peers = toggle();
     const upnp = toggle();
     const refresh = el('select', { class: 'input select' },
@@ -34,7 +33,7 @@ export function relayConfigForm({ onApplied, onDirty }) {
     const customList = el('ul', { class: 'source-list' });
     const customEmpty = el('p', { class: 'field__help', text: t('srv.customEmpty') });
     const newKind = el('select', { class: 'input select' },
-        new Option(t('srv.kind.archive'), 'archive'), new Option(t('srv.kind.rss'), 'rss'));
+        new Option(t('srv.kind.rss'), 'rss'));
     const newName = el('input', { class: 'input', placeholder: t('srv.customName') });
     const newValue = el('input', { class: 'input', placeholder: t('srv.customValue'), spellcheck: 'false' });
     const newCategory = el('select', { class: 'input select' });
@@ -101,7 +100,6 @@ export function relayConfigForm({ onApplied, onDirty }) {
             switchRow(t('srv.peersSource'), peers, t('srv.peersHelp')),
             switchRow(t('srv.adult'), adult, t('srv.adultHelp'))),
         sources: el('div', { class: 'srv-part' },
-            switchRow(t('srv.archive'), archive),
             el('div', { class: 'form form--inline' }, field(t('srv.refreshEvery'), refresh)),
             el('p', { class: 'field__label', text: t('srv.custom') }),
             customList, customEmpty,
@@ -203,7 +201,8 @@ export function relayConfigForm({ onApplied, onDirty }) {
             cache_limit_mb: Math.max(1, num(cache, 1)) * GB,
             upload_limit_kib: Math.max(0, num(upload, 0)),
             keep_adult: adult.checked,
-            archive_org: archive.checked,
+            // Archive.org is no longer a source (#256).
+            archive_org: false,
             peers: peers.checked,
             refresh: refresh.value,
             custom: custom.map((c) => ({ ...c })),
@@ -268,7 +267,6 @@ export function relayConfigForm({ onApplied, onDirty }) {
         cacheHelp.textContent = t('srv.cacheHelp', { max: formatBytes(state.cache_ceiling_mb * 1024 * 1024) });
         upload.value = String(c.upload_limit_kib);
         adult.checked = c.keep_adult;
-        archive.checked = c.archive_org;
         peers.checked = c.peers;
         refresh.value = c.refresh;
         upnp.checked = c.upnp;

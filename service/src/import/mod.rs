@@ -1,14 +1,14 @@
 //! Import of real content into the catalogue, following Settings > Sources:
-//! the free works of Archive.org (default source) and the sources that
-//! the user adds themselves (Archive.org collection or RSS feed of
-//! torrents). All sources are read in parallel.
+//! the sources that the user adds themselves (RSS feed of torrents, folder
+//! of .torrent files). All sources are read in parallel. Archive.org is no
+//! longer a source (#256).
 //!
 //! Listings are signed by this PC's import key (`import-key`) and
-//! stored with their origin: "archive" for Archive.org, the identifier of
-//! the source ("src1"...) for a personal source. Turning off a source
+//! stored with their origin: the identifier of the source ("src1"...). Turning off a source
 //! removes its listings. The same work is never imported twice.
 
-mod archive;
+#[cfg(test)]
+mod sample;
 pub mod classify;
 pub mod folder;
 
@@ -17,7 +17,6 @@ pub mod folder;
 const FRESH_ALIVE: u64 = 3600;
 mod rss;
 pub use rss::total_length;
-pub mod suggest;
 pub mod text;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,8 +31,6 @@ use veldra_core::Identity;
 
 use crate::catalogue::{source_key, Catalogue};
 
-/// Origin of the Archive.org listings (default source).
-pub const ARCHIVE: &str = "archive";
 /// Simultaneous requests to the same site: stay polite.
 const PARALLEL: usize = 4;
 
@@ -53,12 +50,6 @@ pub struct ImportStatus {
 
 /// A source to read during an import.
 enum Job {
-    Archive {
-        origin: String,
-        pseudo: String,
-        collection: archive::Collection,
-        adult: bool,
-    },
     Rss {
         origin: String,
         pseudo: String,
@@ -82,9 +73,7 @@ enum Job {
 impl Job {
     fn origin(&self) -> &str {
         match self {
-            Job::Archive { origin, .. } | Job::Rss { origin, .. } | Job::Folder { origin, .. } => {
-                origin
-            }
+            Job::Rss { origin, .. } | Job::Folder { origin, .. } => origin,
         }
     }
 }
@@ -414,19 +403,6 @@ impl Importer {
         // share key, which therefore appears as publisher.
         let publisher = self.share_key.public_key_hex();
         let (origin, pseudo, bodies, adult) = match job {
-            Job::Archive {
-                origin,
-                pseudo,
-                collection,
-                adult,
-            } => {
-                let docs = archive::search(client, &collection).await?;
-                let bodies: Vec<ListingBody> = docs
-                    .iter()
-                    .filter_map(|d| archive::body_from(d, &collection, &publisher))
-                    .collect();
-                (origin, pseudo, bodies, adult)
-            }
             Job::Rss {
                 origin,
                 pseudo,
@@ -470,16 +446,8 @@ impl Importer {
             if self.known(&body) {
                 continue;
             }
-            let (client, limit, this, origin) =
-                (client.clone(), limit.clone(), self.clone(), origin.clone());
-            tasks.spawn(async move {
-                let mut body = body;
-                if let Some(id) = body.external_ids.get("archive_org").cloned() {
-                    let _permit = limit.acquire().await;
-                    body.image_hex = archive::thumbnail(&client, &id).await;
-                }
-                this.insert_with_key(body, &origin, &this.share_key)
-            });
+            let (this, origin) = (self.clone(), origin.clone());
+            tasks.spawn(async move { this.insert_with_key(body, &origin, &this.share_key) });
         }
         while let Some(done) = tasks.join_next().await {
             if matches!(done, Ok(true)) {
@@ -659,15 +627,12 @@ impl Importer {
 
 /// Origins of the listings of the active sources.
 fn active_origins(s: &CatalogueSources) -> Vec<String> {
-    let mut v: Vec<String> = s
+    let v: Vec<String> = s
         .custom
         .iter()
         .filter(|c| c.enabled)
         .map(|c| c.id.clone())
         .collect();
-    if s.archive_org {
-        v.push(ARCHIVE.into());
-    }
     v
 }
 
@@ -713,17 +678,9 @@ fn save_folder_counts(counts: &std::collections::BTreeMap<String, u32>) {
 fn jobs(sources: &CatalogueSources) -> Vec<Job> {
     let mut jobs = Vec::new();
     let default_pseudo = pseudo_of(sources);
-    if sources.archive_org {
-        for collection in archive::builtin() {
-            jobs.push(Job::Archive {
-                origin: ARCHIVE.into(),
-                pseudo: default_pseudo.clone(),
-                collection,
-                adult: false,
-            });
-        }
-    }
-    for c in sources.custom.iter().filter(|c| c.enabled) {
+    // Archive.org is no longer a source (#256): neither the built-in
+    // collections nor the ones added by hand are read.
+    for c in sources.custom.iter().filter(|c| c.enabled && c.kind != "archive") {
         let category = Category::parse(&c.category).unwrap_or(Category::Other);
         let pseudo = if c.pseudo.trim().is_empty() {
             default_pseudo.clone()
@@ -731,12 +688,6 @@ fn jobs(sources: &CatalogueSources) -> Vec<Job> {
             c.pseudo.trim().to_owned()
         };
         jobs.push(match c.kind.as_str() {
-            "archive" => Job::Archive {
-                origin: c.id.clone(),
-                pseudo,
-                collection: archive::Collection::custom(&c.value, category),
-                adult: c.adult,
-            },
             "dossier" => Job::Folder {
                 origin: c.id.clone(),
                 pseudo,
@@ -985,10 +936,35 @@ mod tests {
 
     #[test]
     fn one_task_per_active_source() {
-        let mut s = CatalogueSources::default();
-        let n = jobs(&s).len();
-        assert!(n > 3);
-        s.custom.push(CustomSource {
+        // Archive.org is no longer a source (#256), even switched on.
+        let mut s = CatalogueSources {
+            archive_org: true,
+            ..Default::default()
+        };
+        assert_eq!(jobs(&s).len(), 0);
+        let source = |id: &str, kind: &str, value: &str| CustomSource {
+            id: id.into(),
+            kind: kind.into(),
+            name: "Mon flux".into(),
+            value: value.into(),
+            category: "film".into(),
+            enabled: true,
+            shared: false,
+            pseudo: String::new(),
+            adult: false,
+        };
+        s.custom.push(source("src1", "rss", "https://exemple.org/flux.xml"));
+        s.custom.push(source("src2", "archive", "silent_films"));
+        assert_eq!(jobs(&s).len(), 1);
+    }
+
+    #[test]
+    fn cutting_a_source_removes_its_listings() {
+        let (imp, _rt) = importer();
+        let body = sample::sample(&imp.key.public_key_hex());
+        assert!(imp.insert(body.clone(), "src1"));
+        assert!(imp.known(&body));
+        let feed = CustomSource {
             id: "src1".into(),
             kind: "rss".into(),
             name: "Mon flux".into(),
@@ -998,24 +974,16 @@ mod tests {
             shared: false,
             pseudo: String::new(),
             adult: false,
-        });
-        assert_eq!(jobs(&s).len(), n + 1);
-        s.archive_org = false;
-        assert_eq!(jobs(&s).len(), 1);
-    }
-
-    #[test]
-    fn cutting_a_source_removes_its_listings() {
-        let (imp, _rt) = importer();
-        let body = archive::tests::sample(&imp.key.public_key_hex());
-        assert!(imp.insert(body.clone(), ARCHIVE));
-        assert!(imp.known(&body));
+        };
         let on = CatalogueSources {
-            custom: vec![],
+            custom: vec![feed.clone()],
             ..Default::default()
         };
         let off = CatalogueSources {
-            archive_org: false,
+            custom: vec![CustomSource {
+                enabled: false,
+                ..feed
+            }],
             ..on.clone()
         };
         imp.sync(&on, &off);
@@ -1026,12 +994,12 @@ mod tests {
     fn folder_published_then_removed_without_touching_shares() {
         let (imp, _rt) = importer();
         let share = imp.share_key.public_key_hex();
-        let mut torrent = archive::tests::sample(&share);
+        let mut torrent = sample::sample(&share);
         torrent.external_ids = [("dossier".to_owned(), "a".repeat(40))].into();
         assert!(imp.insert_with_key(torrent.clone(), crate::shares::ORIGIN, &imp.share_key));
         assert!(imp.known(&torrent));
         // A real share of the user, same origin "moi".
-        let mut mine = archive::tests::sample(&share);
+        let mut mine = sample::sample(&share);
         mine.external_ids = [("partage".to_owned(), "b".repeat(40))].into();
         assert!(imp.insert_with_key(mine.clone(), crate::shares::ORIGIN, &imp.share_key));
 
@@ -1068,8 +1036,8 @@ mod tests {
         // Publisher = share key but signature by the import key:
         // the listing would be invalid (error fixed in `run_job`).
         let (imp, _rt) = importer();
-        let body = archive::tests::sample(&imp.share_key.public_key_hex());
-        assert!(!imp.insert(body, ARCHIVE));
+        let body = sample::sample(&imp.share_key.public_key_hex());
+        assert!(!imp.insert(body, "src1"));
     }
 
     #[test]
@@ -1121,7 +1089,7 @@ mod tests {
     fn private_torrent_never_transmitted() {
         let (imp, _rt) = importer();
         let share = imp.share_key.public_key_hex();
-        let mut body = archive::tests::sample(&share);
+        let mut body = sample::sample(&share);
         body.external_ids = [("rss".to_owned(), "d".repeat(40))].into();
         body.magnet = Some(format!(
             "magnet:?xt=urn:btih:{}&tr={}",
@@ -1141,7 +1109,7 @@ mod tests {
     fn rss_import_publishes_valid_with_the_pseudo() {
         let (imp, _rt) = importer();
         let share = imp.share_key.public_key_hex();
-        let mut body = archive::tests::sample(&share);
+        let mut body = sample::sample(&share);
         body.external_ids = [("rss".to_owned(), "c".repeat(40))].into();
         body.publisher_name = "Mon flux privé".into();
         let body = publication(body, "damien");
@@ -1159,7 +1127,7 @@ mod tests {
     #[test]
     fn republication_without_duplicate() {
         let (imp, _rt) = importer();
-        let old = archive::tests::sample(&imp.key.public_key_hex());
+        let old = sample::sample(&imp.key.public_key_hex());
         assert!(imp.insert(old.clone(), "src1"));
         let sources = CatalogueSources {
             custom: vec![CustomSource {

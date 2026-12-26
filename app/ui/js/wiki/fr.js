@@ -126,7 +126,7 @@ export const articles = [
 
             { h: "Régler et surveiller le relais" },
             { list: [
-                "**Réglages du relais** : place gardée pour les fiches, débit d'envoi maximal, contenu X relayé ou non, sources (œuvres libres d'Archive.org, fiches des autres Veldra Mesh). Cliquez sur **Appliquer au relais**.",
+                "**Réglages du relais** : place gardée pour les fiches, débit d'envoi maximal, contenu X relayé ou non, sources (flux RSS, fiches des autres Veldra Mesh). Cliquez sur **Appliquer au relais**.",
                 "**Mises à jour** : un relais SSH reçoit tout seul les mises à jour signées du réseau. Le bouton **Mettre à jour maintenant** apparaît quand ce PC a une version plus récente.",
                 "**Journal du relais** : en bas de la page, pour comprendre un problème.",
                 "**Désinstaller** : au choix, en gardant les fiches ou en supprimant tout. **Oublier ce serveur** retire seulement la connexion de l'application, le relais continue de tourner.",
@@ -293,7 +293,7 @@ export const articles = [
             ] },
 
             { h: "Torrents sans source masqués" },
-            { p: "Toutes les 10 minutes, votre PC vérifie sur le réseau que des torrents du catalogue ont bien des sources. Une fiche dont les vérifications ne trouvent **aucune source** est retirée du catalogue, même si un autre utilisateur l'avait vue en ligne peu avant : un faux « vivant » ne suffit plus à la réafficher, il déclenche juste une nouvelle vérification. Elle revient dès qu'une source réapparaît. Les fiches d'Archive.org et les vôtres ne sont jamais masquées." },
+            { p: "Toutes les 10 minutes, votre PC vérifie sur le réseau que des torrents du catalogue ont bien des sources. Une fiche dont les vérifications ne trouvent **aucune source** est retirée du catalogue, même si un autre utilisateur l'avait vue en ligne peu avant : un faux « vivant » ne suffit plus à la réafficher, il déclenche juste une nouvelle vérification. Elle revient dès qu'une source réapparaît. Vos propres fiches ne sont jamais masquées." },
 
             { h: "En préparation : 6 protections contre les virus" },
             { warn: "Pas encore dans l'application. Ces protections sont en cours de conception et arriveront dans une prochaine mise à jour." },

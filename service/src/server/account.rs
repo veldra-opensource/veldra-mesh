@@ -49,7 +49,14 @@ pub fn outdated(state: &serde_json::Value) -> bool {
     if state["page_web"].is_null() {
         return false;
     }
-    local().is_some_and(|a| state["compte_web"]["set_at"].as_u64() != Some(a.set_at))
+    let account = &state["compte_web"];
+    // A server that keeps the sharing keys, but not the one of this PC: it
+    // would show our own listings under "Others".
+    let key_missing = match (account["share_keys"].as_array(), crate::rescan::mine()) {
+        (Some(known), Some(mine)) => !known.iter().any(|k| k == mine),
+        _ => false,
+    };
+    local().is_some_and(|a| key_missing || account["set_at"].as_u64() != Some(a.set_at))
 }
 
 /// Sends the account to the server, in the background.

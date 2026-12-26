@@ -82,11 +82,18 @@ impl Catalogue {
     /// Keys of this PC (listings that do not come from peers) and their number of
     /// transmissible listings.
     pub fn own_publishers(&self) -> rusqlite::Result<Vec<(String, u64)>> {
-        let mut stmt = self.db.prepare(
+        // Until `fiches_propres` is built, the origin comes from its narrow
+        // index: in the listing it is stored after the image.
+        let origin = if self.is_unindexed()? {
+            "rowid IN (SELECT rowid FROM fiches INDEXED BY fiches_origin WHERE origin != 'pair')"
+        } else {
+            "origin != 'pair'"
+        };
+        let mut stmt = self.db.prepare(&format!(
             "SELECT publisher, COUNT(*) FROM fiches
-             WHERE origin != 'pair' AND demo = 0
-             GROUP BY publisher",
-        )?;
+             WHERE {origin} AND demo = 0
+             GROUP BY publisher"
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.unsigned_abs()))
         })?;

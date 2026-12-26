@@ -50,9 +50,32 @@ pub fn creator_key() -> Option<&'static str> {
     (key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit())).then_some(key)
 }
 
+/// Build made for the local update trial (feature `update-trial`): it
+/// trusts only the throwaway key of the trial, never the real ones.
+pub const TRIAL: bool = cfg!(feature = "update-trial");
+
 /// Keys that can sign an update.
+#[cfg(not(feature = "update-trial"))]
 pub fn release_keys() -> Vec<&'static str> {
     parse_keys(RELEASE_KEYS_FILE)
+}
+
+/// Local update trial: only the keys of `VELDRA_TRIAL_RELEASE_KEYS`
+/// (hexadecimal, separated by spaces). The real publishing keys are not
+/// trusted, so a trial build never takes a real release, and a real build
+/// never takes a trial one.
+#[cfg(feature = "update-trial")]
+pub fn release_keys() -> Vec<&'static str> {
+    static KEYS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let text = KEYS.get_or_init(|| {
+        std::env::var("VELDRA_TRIAL_RELEASE_KEYS")
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    let _ = RELEASE_KEYS_FILE;
+    parse_keys(text)
 }
 
 fn parse_keys(text: &str) -> Vec<&str> {

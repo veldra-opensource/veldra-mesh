@@ -125,7 +125,7 @@ export const articles = [
 
             { h: "Configure and monitor the relay" },
             { list: [
-                "**Relay settings**: space kept for listings, maximum upload speed, whether to relay adult content, sources (free works from Archive.org, listings from other Veldra Mesh users). Click **Apply to the relay**.",
+                "**Relay settings**: space kept for listings, maximum upload speed, whether to relay adult content, sources (RSS feeds, listings from other Veldra Mesh users). Click **Apply to the relay**.",
                 "**Updates**: an SSH relay receives the network's signed updates on its own. The **Update now** button appears when this PC has a newer version.",
                 "**Relay log**: at the bottom of the page, to understand a problem.",
                 "**Uninstall**: either keeping the listings or deleting everything. **Forget this server** only removes the app's connection, the relay keeps running.",
@@ -292,7 +292,7 @@ export const articles = [
             ] },
 
             { h: "Torrents without sources are hidden" },
-            { p: "Every 10 minutes, your PC checks on the network that catalogue torrents really have sources. A listing whose checks find **no source at all** is removed from the catalogue, even if another user saw it online shortly before: a false \"alive\" is no longer enough to show it again, it only triggers a new check. It comes back as soon as a source reappears. Archive.org listings and your own are never hidden." },
+            { p: "Every 10 minutes, your PC checks on the network that catalogue torrents really have sources. A listing whose checks find **no source at all** is removed from the catalogue, even if another user saw it online shortly before: a false \"alive\" is no longer enough to show it again, it only triggers a new check. It comes back as soon as a source reappears. Your own listings are never hidden." },
 
             { h: "Coming: 6 protections against viruses" },
             { warn: "Not in the application yet. These protections are being designed and will arrive in a future update." },

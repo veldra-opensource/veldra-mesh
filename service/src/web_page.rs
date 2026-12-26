@@ -209,6 +209,9 @@ pub fn account_from_app(raw: &[u8]) -> Result<(), String> {
         account: WebAccount,
         #[serde(default)]
         owner: Option<Given>,
+        /// Public sharing key of the application's PC (see `owner_keys`).
+        #[serde(default)]
+        share_key: Option<String>,
     }
     let sent: FromApp = serde_json::from_slice(raw).map_err(|_| "Compte illisible.".to_owned())?;
     let given = match sent.owner {
@@ -226,7 +229,11 @@ pub fn account_from_app(raw: &[u8]) -> Result<(), String> {
         None => None,
     };
     owner::linked(&sent.account.fingerprint, given)?;
-    set_account(&sent.account)
+    set_account(&sent.account)?;
+    if let Some(key) = &sent.share_key {
+        crate::owner_keys::add(key);
+    }
+    Ok(())
 }
 
 // --- Sessions, challenges, failures ----------------------------------------
@@ -447,6 +454,9 @@ fn is_json(request: &Request) -> bool {
     })
 }
 
+/// `SERVICE_BUSY` in `app/ui/js/api.js`, which recognizes it.
+const CATALOGUE_BUSY: &str = "Le catalogue est très occupé…";
+
 fn error(request: Request, status: u16, message: &str) {
     send_json(request, status, &json!({ "error": message }), Vec::new());
 }
@@ -501,10 +511,13 @@ fn handle(mut request: Request) {
                 };
                 send(request, 200, &kind, raw, Vec::new());
             }
-            Err(local_api::ClientError::Refused(m)) => error(request, 400, &m),
-            Err(local_api::ClientError::Busy) => {
-                error(request, 503, "Le catalogue est très occupé…")
+            // Read cut by the service, queue still full or no answer in time:
+            // the page waits and asks again, as the app does.
+            Err(local_api::ClientError::Refused(m)) if m.contains("très occupé") => {
+                error(request, 503, CATALOGUE_BUSY)
             }
+            Err(local_api::ClientError::Refused(m)) => error(request, 400, &m),
+            Err(local_api::ClientError::Busy) => error(request, 503, CATALOGUE_BUSY),
             Err(_) => error(request, 503, "Le service Veldra redémarre…"),
         };
     }

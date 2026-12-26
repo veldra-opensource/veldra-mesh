@@ -5,8 +5,12 @@
 # "non" in two cases:
 #   1. this commit already has a green status for the same job (the same
 #      commit moves from a work branch to dev: no need to test it again);
-#   2. no file that matters for the tests changed since the previous push
-#      (UI, documentation, images…).
+#   2. no file that matters for the tests changed since the previous push,
+#      AND that previous commit is green for the same job (UI, documentation,
+#      images…). When it is not green (failed, still running, never tested),
+#      the comparison is made with dev instead: an images-only push after a
+#      red one used to make the branch green without testing anything, and
+#      rule 1 then skipped the tests on dev too (#263).
 # When in doubt (unknown previous commit, silent API…), "oui".
 #
 # Variables: DEPOT_URL (Forgejo repository URL), JETON (token), AVANT (commit
@@ -19,18 +23,33 @@ oui() { echo "oui"; echo "Tests lancés : $1" >&2; exit 0; }
 non() { echo "non"; echo "Tests sautés : $1" >&2; exit 0; }
 
 API=$(printf %s "$DEPOT_URL" | sed 's#^\(https*://[^/]*\)/\(.*\)$#\1/api/v1/repos/\2#; s#\.git$##')
-if [ -n "${CONTEXTE:-}" ]; then
-  if curl -sf -H "Authorization: token $JETON" "$API/commits/$SHA/statuses?limit=50" \
-    | sed 's/},{/}\n{/g' | grep -F "\"context\":\"$CONTEXTE " | grep -q '"status":"success"'; then
-    non "le commit $SHA est déjà vert pour « $CONTEXTE »"
-  fi
+# Green for this job: a success status whose context starts with "$CONTEXTE ".
+vert() {
+  [ -n "${CONTEXTE:-}" ] || return 1
+  curl -sf -H "Authorization: token $JETON" "$API/commits/$1/statuses?limit=50" \
+    | sed 's/},{/}\n{/g' | grep -F "\"context\":\"$CONTEXTE " | grep -q '"status":"success"'
+}
+
+if vert "$SHA"; then
+  non "le commit $SHA est déjà vert pour « $CONTEXTE »"
 fi
 
+case "${AVANT:-}" in ""|0000000000000000000000000000000000000000) ;;
+*)
+  if ! vert "$AVANT"; then
+    echo "Commit précédent $AVANT pas vert pour « ${CONTEXTE:-?} » : comparaison avec dev." >&2
+    AVANT=
+  fi ;;
+esac
+
 case "${AVANT:-}" in ""|0000000000000000000000000000000000000000)
-  # New branch: compare with dev (at worst, we test a bit too much).
+  # New branch, or previous push not green: compare with dev (at worst, we
+  # test a bit too much).
   git -c http.extraHeader="Authorization: token $JETON" fetch -q --depth=1 "$DEPOT_URL" refs/heads/dev 2>/dev/null \
     || oui "pas de point de comparaison"
-  AVANT=$(git rev-parse FETCH_HEAD) ;;
+  AVANT=$(git rev-parse FETCH_HEAD)
+  [ "$AVANT" != "$SHA" ] || oui "pas de commit vert à comparer"
+  vert "$AVANT" || oui "dev ($AVANT) pas vert pour « ${CONTEXTE:-?} »" ;;
 *)
   git cat-file -e "$AVANT^{commit}" 2>/dev/null \
     || git -c http.extraHeader="Authorization: token $JETON" fetch -q --depth=1 "$DEPOT_URL" "$AVANT" 2>/dev/null \

@@ -1,7 +1,7 @@
 /**
- * Settings > Catalogue sources: Archive.org, the other users of
- * Veldra Mesh and personal sources (Archive.org collection or RSS
- * feed). The lists live in the settings; the service checks them and
+ * Settings > Catalogue sources: the other users of Veldra Mesh and
+ * personal sources (RSS feed or folder of .torrent files). Archive.org is
+ * no longer a source (#256). The lists live in the settings; the service checks them and
  * restarts the import when they change.
  */
 import { api } from './api.js';
@@ -23,10 +23,6 @@ export function initSources(section, save) {
 
     const saveSources = (patch) => save({ sources: { ...current.sources, ...patch } });
 
-    section.querySelector('[data-source-archive]').addEventListener('change', (event) => {
-        saveSources({ archive_org: event.target.checked });
-        document.dispatchEvent(new Event('catalogue:changed'));
-    });
     section.querySelector('[data-source-refresh]').addEventListener('change', (event) => {
         saveSources({ refresh: event.target.value });
     });
@@ -59,7 +55,6 @@ export function initSources(section, save) {
 
     const CHECKS = {
         rss: [/^https?:\/\/\S+$/, 'set.sourceBadUrl'],
-        archive: [/^[A-Za-z0-9_.-]{2,100}$/, 'set.sourceBadId'],
         dossier: [/^(\/|[A-Za-z]:[\\/])/, 'set.sourceBadFolder'],
     };
 
@@ -160,7 +155,7 @@ export function initSources(section, save) {
             },
         }, icon('trash', 'icon--sm'));
         const folder = source.kind === 'dossier';
-        const kind = t({ rss: 'set.kindRss', dossier: 'set.kindFolder' }[source.kind] ?? 'set.kindArchive');
+        const kind = t({ rss: 'set.kindRss', dossier: 'set.kindFolder' }[source.kind] ?? 'set.kindRss');
         const meta = [kind, !folder && t(`category.${source.category}`), (folder && counts[source.id] == null ? t('set.counting') : t('set.listingCount', { n: counts[source.id] ?? 0 })),
             source.shared && t('set.sharedTag'), source.adult && t('set.adultTag')].filter(Boolean).join(' · ');
         // A folder can change category (its listings are then redone).
@@ -219,7 +214,6 @@ export function initSources(section, save) {
         fill(settings) {
             if (!settings) return;
             current = settings;
-            section.querySelector('[data-source-archive]').checked = settings.sources.archive_org;
             section.querySelector('[data-source-refresh]').value = settings.sources.refresh ?? 'semaine';
             section.querySelector('[data-source-peers]').checked = settings.sources.peers;
             render();
