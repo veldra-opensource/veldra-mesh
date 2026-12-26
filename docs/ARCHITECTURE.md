@@ -250,7 +250,8 @@ deleting anything. Turning a source off removes its listings.
   listings are never hidden. A listing with no source at all for
   7 days (at least 3 empty checks from this PC, the first and the last a
   week apart: a PC that was off purges nothing; peers that are all
-  incomplete hide a listing but never count toward the week) is deleted
+  incomplete hide a listing but never count toward the week, nor do the
+  checks made before the update to 0.3.20) is deleted
   from the catalogue (`catalogue/purge.rs`), and its fingerprint is kept in
   `dead_torrents` so that it never comes back, from a peer or an import.
   The purge stops if this PC saw no torrent with peers for a week, or if

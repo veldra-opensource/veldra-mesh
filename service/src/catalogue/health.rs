@@ -137,21 +137,15 @@ impl Catalogue {
             "ALTER TABLE torrent_health ADD COLUMN reported_at INTEGER NOT NULL DEFAULT 0",
             [],
         );
-        // Databases created before the purge of dead torrents: the empty
-        // streak starts at the last probe (never earlier than measured).
-        if self
-            .db
-            .execute(
-                "ALTER TABLE torrent_health ADD COLUMN empty_since INTEGER NOT NULL DEFAULT 0",
-                [],
-            )
-            .is_ok()
-        {
-            self.db.execute(
-                "UPDATE torrent_health SET empty_since = checked_at WHERE misses > 0",
-                [],
-            )?;
-        }
+        // Databases created before the purge of dead torrents: `empty_since`
+        // stays 0, so the week before the purge starts at the first empty
+        // probe made by this version. Older versions also recorded an empty
+        // probe when the network was silent (VPN cut, DHT unreachable): those
+        // still hide a listing, but never count toward deleting it.
+        let _ = self.db.execute(
+            "ALTER TABLE torrent_health ADD COLUMN empty_since INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         Ok(())
     }
 

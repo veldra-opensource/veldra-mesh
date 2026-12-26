@@ -373,6 +373,30 @@ mod tests {
     }
 
     #[test]
+    fn empty_probes_from_before_the_update_never_count() {
+        let (c, hash, l) = setup();
+        let alive = "1111111111111111111111111111111111111111";
+        listing(&c, "Vivant", alive, "pair");
+        // A database from 0.3.19: many empty probes, the last one long ago.
+        empty_for(&c, &hash, NOW - 60 * DAY, 30);
+        c.db.execute_batch("ALTER TABLE torrent_health DROP COLUMN empty_since")
+            .unwrap();
+        c.init_health().unwrap();
+        assert!(c.is_hidden(&l.id()).unwrap(), "stays hidden");
+        // The first probes after the update delete nothing…
+        for t in [NOW, NOW + DAY / 2, NOW + 6 * DAY] {
+            c.record_check(alive, 3, t).unwrap();
+            c.record_check(&hash, 0, t).unwrap();
+            assert!(c.is_hidden(&l.id()).unwrap());
+            assert_eq!(purge(&c, t, |_| false), 0);
+        }
+        // …a whole week of empty probes does. Opening again changes nothing.
+        c.init_health().unwrap();
+        c.record_check(&hash, 0, NOW + 7 * DAY).unwrap();
+        assert_eq!(purge(&c, NOW + 7 * DAY, |_| false), 1);
+    }
+
+    #[test]
     fn downloads_shares_and_own_listings_are_kept() {
         let (c, hash, l) = setup();
         empty_for(&c, &hash, NOW - 8 * DAY, 8);
