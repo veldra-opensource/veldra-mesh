@@ -1605,6 +1605,7 @@ export const fr = {
     "listing.health.inconnue": "Sources pas encore vérifiées",
     "listing.health.pair": "Active (vue par un autre Veldra)",
     "listing.recheckAutoNone": "Vérifiée à l’instant : aucune source trouvée pour le moment. Réessayez plus tard avec « Vérifier ».",
+    "listing.recheckUnavailable": "Vérification impossible pour le moment : le réseau ne répond pas. Réessayez plus tard.",
     "listing.dhtPeers": "Pairs BitTorrent (DHT)",
     "listing.webSource": "Source web · {host}",
     "listing.ok": "OK",

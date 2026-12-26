@@ -2339,6 +2339,7 @@ export const it = {
     'listing.health.inconnue': 'Fonti non ancora verificate',
     'listing.health.pair': 'Attivo (visto da un altro Veldra)',
     'listing.recheckAutoNone': 'Verificato ora: nessuna fonte trovata per il momento. Riprova più tardi con «Verifica».',
+    'listing.recheckUnavailable': 'Verifica impossibile per il momento: la rete non risponde. Riprova più tardi.',
     'listing.checkedByPeer': 'visto da un altro Veldra {when}',
     'dl.search.metadonnees': 'Ricerca del file e di chi lo condivide…',
     'dl.search.pairs': 'Ricerca di chi condivide questo file…',

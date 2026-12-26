@@ -1865,6 +1865,7 @@ export const en = {
     "listing.health.inconnue": "Sources not checked yet",
     "listing.health.pair": "Active (seen by another Veldra)",
     "listing.recheckAutoNone": "Checked just now: no source found for the moment. Try again later with “Check”.",
+    "listing.recheckUnavailable": "Check impossible for the moment: the network does not answer. Try again later.",
     "listing.dhtPeers": "BitTorrent peers (DHT)",
     "listing.webSource": "Web source · {host}",
     "listing.ok": "OK",

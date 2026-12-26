@@ -629,8 +629,11 @@ fn route(request: &mut Request, s: &Services) -> Reply {
                     "Le réseau DHT n'est pas encore prêt, réessaie dans un instant.".into(),
                 ));
             }
+            // VPN cut, or a network that answers nothing: no check at all.
+            // Not an error: the listing keeps its last known health, nothing
+            // is recorded, and the answer says the check did not happen.
             if crate::vpn::is_cut() {
-                return Err((503, "Le VPN est coupé : vérification impossible.".into()));
+                return recheck_answer(&s.readers.get(), id, false);
             }
             let found = s.rt.block_on(async {
                 let mut tasks = tokio::task::JoinSet::new();
@@ -657,7 +660,7 @@ fn route(request: &mut Request, s: &Services) -> Reply {
                 found
             });
             if found.is_empty() {
-                return Err((503, "Vérification impossible pour le moment.".into()));
+                return recheck_answer(&s.readers.get(), id, false);
             }
             {
                 let cat = s.catalogue.lock().map_err(|_| internal("catalogue"))?;
@@ -666,11 +669,7 @@ fn route(request: &mut Request, s: &Services) -> Reply {
                     crate::health::record(&cat, hash, *sources, now, !auto).map_err(internal)?;
                 }
             }
-            let reader = s.readers.get();
-            Ok(json!({
-                "health": reader.health_of(id),
-                "hidden": reader.is_hidden(id).map_err(internal)?,
-            }))
+            recheck_answer(&s.readers.get(), id, true)
         }
         // Same file published several times: all its copies.
         (Method::Get, ["v1", "catalogue", "fiche", id, "copies"]) => {
@@ -1436,6 +1435,22 @@ pub(crate) fn busy(e: rusqlite::Error) -> (u16, String) {
     }
 }
 
+/// Answer of a listing check: its health and whether it is hidden. With
+/// `checked` false (VPN cut, network silent), nothing was recorded and the
+/// health is the last known one: the interface must not read it as
+/// "0 source now".
+fn recheck_answer(
+    reader: &Catalogue,
+    id: &str,
+    checked: bool,
+) -> Result<serde_json::Value, (u16, String)> {
+    Ok(json!({
+        "health": reader.health_of(id),
+        "hidden": reader.is_hidden(id).map_err(internal)?,
+        "checked": checked,
+    }))
+}
+
 pub(crate) fn internal<E: std::fmt::Display>(e: E) -> (u16, String) {
     eprintln!("internal error: {e}");
     (500, "Erreur interne du service.".into())
@@ -1498,6 +1513,30 @@ mod tests {
             server.unblock();
             answers.join().unwrap();
         }
+    }
+
+    #[test]
+    fn a_silent_network_is_no_error_and_records_nothing() {
+        let c = Catalogue::in_memory().unwrap();
+        crate::testdata::seed(&c).unwrap();
+        let (_, sample) = c.since(0, 1).unwrap().remove(0);
+        let key = veldra_core::Identity::generate();
+        let mut body = sample.body.clone();
+        let hash = "abababababababababababababababababababab";
+        body.title = "Vivante".into();
+        body.magnet = Some(format!("magnet:?xt=urn:btih:{hash}"));
+        body.publisher = key.public_key_hex();
+        let l = body.sign(&key).unwrap();
+        c.insert(&l, "pair").unwrap();
+        c.record_check(hash, 5, 1_000).unwrap();
+        let before = c.health_of(&l.id());
+        // The check found nothing usable: the answer keeps the last health.
+        let answer = recheck_answer(&c, &l.id(), false).unwrap();
+        assert_eq!(answer["checked"], false);
+        assert_eq!(answer["hidden"], false);
+        assert_eq!(answer["health"]["peers"], 5);
+        assert_eq!(c.health_of(&l.id()), before);
+        assert_eq!(recheck_answer(&c, &l.id(), true).unwrap()["checked"], true);
     }
 
     #[test]
