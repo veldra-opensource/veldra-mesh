@@ -34,6 +34,7 @@ mod health;
 mod home;
 mod import;
 mod lan;
+mod lanes;
 mod maketorrent;
 mod mediainfo;
 mod messaging;
@@ -41,6 +42,8 @@ mod meta;
 mod network_health;
 mod nfo;
 mod node;
+mod opened;
+mod owner_keys;
 mod peer_search;
 mod peers;
 mod pick;
@@ -59,6 +62,7 @@ mod resources;
 mod reviews;
 mod safe_http;
 mod scan;
+mod seed_check;
 mod seedbox;
 mod seen_relays;
 mod server;
@@ -155,6 +159,11 @@ fn run() -> std::io::Result<()> {
         Err(e) => return Err(e),
     };
     startup::watchdog();
+    if veldra_core::release::TRIAL {
+        eprintln!(
+            "veldrad: UPDATE TRIAL BUILD (tools/update-trial): trusts only the trial key, not for real use"
+        );
+    }
     let token = local_api::load_or_create_token()?;
     let api = api::serve_early(server, token);
     // Docker container: the application connects to it directly (without SSH).
@@ -202,6 +211,8 @@ fn run() -> std::io::Result<()> {
     // small batches, the catalogue stays available between two.
     {
         let catalogue = catalogue.clone();
+        let readers = readers.clone();
+        let engine_for_tidy = engine.clone();
         let _ = std::thread::Builder::new()
             .name("menage-catalogue".into())
             .spawn(move || {
@@ -209,12 +220,7 @@ fn run() -> std::io::Result<()> {
                 // startup, whose steps need the lock too (a big catalogue on a
                 // slow disk went past the watchdog limit after 0.3.18).
                 crate::startup::wait_ready();
-                if let Ok(Err(e)) = catalogue
-                    .lock()
-                    .map(|c| c.refresh_derived(crate::import::text::now()))
-                {
-                    eprintln!("catalogue: reputation and votes: {e}");
-                }
+                crate::catalogue::refresh_in_background(&readers, &catalogue);
                 let plan = match catalogue.lock().map(|c| c.tidy_plan()) {
                     Ok(Ok(plan)) => plan,
                     Ok(Err(e)) => {
@@ -238,6 +244,27 @@ fn run() -> std::io::Result<()> {
                         Err(_) => break,
                     }
                     std::thread::sleep(std::time::Duration::from_millis(500));
+                }
+                // Archive.org is no longer a source (#256): its listings go,
+                // except those of a torrent being downloaded or shared.
+                let keep: Vec<String> =
+                    engine_for_tidy.list().into_iter().map(|t| t.id.to_lowercase()).collect();
+                if let Ok(Ok(rows)) = catalogue.lock().map(|c| c.archive_org_plan(&keep)) {
+                    let mut removed = 0;
+                    for batch in rows.chunks(crate::catalogue::TIDY_BATCH) {
+                        match catalogue.lock().map(|c| c.remove_rows(batch)) {
+                            Ok(Ok(n)) => removed += n,
+                            Ok(Err(e)) => {
+                                eprintln!("catalogue cleanup: {e}");
+                                break;
+                            }
+                            Err(_) => break,
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                    }
+                    if removed > 0 {
+                        eprintln!("catalogue cleanup: {removed} Archive.org listings removed");
+                    }
                 }
                 crate::catalogue::steps::menage_fin();
                 if total > 0 {
@@ -406,6 +433,8 @@ fn run() -> std::io::Result<()> {
         settings.clone(),
         found_for_api.clone(),
         dht.clone(),
+        engine.clone(),
+        readers.clone(),
     );
     sharers::start(&rt, engine.clone(), settings.clone(), found_for_api.clone());
     forum::sync::start(&rt, forum.clone(), settings.clone(), found_for_api.clone());

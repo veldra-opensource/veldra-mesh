@@ -1312,13 +1312,8 @@
                                 <span class="field__help" data-i18n="set.refreshHelp">Ajoute les nouveautés sans rien effacer. « Actualiser maintenant » relit tout de suite.</span>
                             </label>
                             <label class="setting switch">
-                                <span class="setting__label">Archive.org <span class="badge badge--muted" data-source-count="archive"></span></span>
-                                <span class="setting__help" data-i18n="set.archiveHelp">Films, séries, concerts et livres du domaine public ou sous licence libre, avec le torrent officiel d'Archive.org.</span>
-                                <input class="setting__control" type="checkbox" data-source-archive>
-                            </label>
-                            <label class="setting switch">
                                 <span class="setting__label"><span data-i18n="set.peers">Autres utilisateurs de Veldra Mesh</span> <span class="badge badge--muted" data-source-count="pair"></span></span>
-                                <span class="setting__help" data-i18n="set.peersHelp">Échange de fiches avec les logiciels trouvés au rendez-vous du jour. Vos partages et toutes vos sources (Archive.org, flux RSS, torrents publics vivants de vos dossiers) leur sont transmis, sous votre pseudo. Les adresses de flux et les clés personnelles des liens ne le sont jamais.</span>
+                                <span class="setting__help" data-i18n="set.peersHelp">Échange de fiches avec les logiciels trouvés au rendez-vous du jour. Vos partages et toutes vos sources (flux RSS, torrents publics vivants de vos dossiers) leur sont transmis, sous votre pseudo. Les adresses de flux et les clés personnelles des liens ne le sont jamais.</span>
                                 <span class="setting__help catalogue-sync" data-catalogue-sync hidden></span>
                                 <input class="setting__control" type="checkbox" data-source-peers>
                             </label>
@@ -1329,11 +1324,11 @@
                             </label>
                             <div class="section__group">
                                 <h3 class="section__group-title" data-i18n="set.mySources">Mes sources</h3>
-                                <p class="section__text" data-i18n="set.mySourcesText">Une collection d'Archive.org, un flux RSS de torrents ou un dossier de .torrent. Leurs fiches sont publiées comme vos partages, sous votre pseudo ; les clés personnelles des liens (passkey, jeton) sont retirées. Vous êtes responsable des sources que vous ajoutez.</p>
+                                <p class="section__text" data-i18n="set.mySourcesText">Un flux RSS de torrents ou un dossier de .torrent. Leurs fiches sont publiées comme vos partages, sous votre pseudo ; les clés personnelles des liens (passkey, jeton) sont retirées. Vous êtes responsable des sources que vous ajoutez.</p>
                                 <ul class="source-list" data-source-list></ul>
                                 <p class="panel__empty" data-source-empty data-i18n="set.noSources">Aucune source personnelle.</p>
                                 <div class="source-x" data-source-x hidden>
-                                    <p class="section__text" data-i18n="set.sourceXText">Le contenu X est affiché : vous pouvez ajouter des sources X (un flux RSS ou une collection Archive.org que vous choisissez). Si vous masquez à nouveau le contenu X, elles disparaissent avec leurs fiches, et reviennent quand vous l'affichez.</p>
+                                    <p class="section__text" data-i18n="set.sourceXText">Le contenu X est affiché : vous pouvez ajouter des sources X (un flux RSS que vous choisissez). Si vous masquez à nouveau le contenu X, elles disparaissent avec leurs fiches, et reviennent quand vous l'affichez.</p>
                                     <button class="btn btn--ghost btn--sm" type="button" data-source-x-add><svg class="icon icon--sm"><use href="#i-plus"/></svg><span data-i18n="set.sourceXAdd">Ajouter une source X</span></button>
                                 </div>
                                 <form class="form form--inline" data-form="source" novalidate>
@@ -1341,7 +1336,6 @@
                                         <span class="field__label" data-i18n="set.sourceKind">Type</span>
                                         <select class="input select" name="kind">
                                             <option value="rss" data-i18n="set.kindRss">Flux RSS de torrents</option>
-                                            <option value="archive" data-i18n="set.kindArchive">Collection Archive.org</option>
                                             <option value="dossier" data-i18n="set.kindFolder">Dossier de .torrent (publié comme mes partages)</option>
                                         </select>
                                     </label>
@@ -1374,7 +1368,7 @@
                             </div>
                             <div class="section__group">
                                 <h3 class="section__group-title" data-i18n="set.proposals">Sources proposées</h3>
-                                <p class="section__text" data-i18n="set.proposalsText">Celles des autres utilisateurs (elles arrivent avec leurs fiches), puis des collections libres d'Archive.org pour les catégories où votre catalogue est le plus pauvre. Rien n'est ajouté sans votre clic ; vous restez responsable des sources que vous activez.</p>
+                                <p class="section__text" data-i18n="set.proposalsText">Celles des autres utilisateurs (elles arrivent avec leurs fiches). Rien n'est ajouté sans votre clic ; vous restez responsable des sources que vous activez.</p>
                                 <ul class="source-list" data-proposal-list></ul>
                                 <p class="panel__empty" data-proposal-empty data-i18n="set.noProposals">Aucune proposition pour l'instant.</p>
                             </div>

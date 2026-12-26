@@ -7,7 +7,7 @@ import { t } from '../i18n.js';
 import { el } from '../ui.js';
 
 const LICENCES = ['domain', 'cc0', 'ccby', 'ccbysa', 'ccnc', 'free', 'art'];
-const SOURCES = ['archive', 'commons', 'gutenberg', 'music', 'films', 'linux'];
+const SOURCES = ['commons', 'gutenberg', 'music', 'films', 'linux'];
 const RULES = ['check', 'credit', 'nc', 'own', 'doubt'];
 
 export function buildLegal(body) {

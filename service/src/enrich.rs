@@ -370,7 +370,7 @@ mod tests {
             description: "Déjà là.".into(),
             tags: Vec::new(),
             details: Default::default(),
-            external_ids: [("archive_org".to_owned(), "film".to_owned())].into(),
+            external_ids: [("rss".to_owned(), "film".to_owned())].into(),
             size_bytes: 1,
             magnet: None,
             image_hex: None,

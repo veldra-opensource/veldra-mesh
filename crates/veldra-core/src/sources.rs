@@ -17,7 +17,8 @@ pub const MAX_SHARES: usize = 50;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CatalogueSources {
-    /// Import of free works from Archive.org.
+    /// Import of free works from Archive.org: no longer a source (#256),
+    /// the field stays so that saved settings still read.
     pub archive_org: bool,
     /// Listings received from other Veldra Mesh users.
     pub peers: bool,
@@ -31,7 +32,7 @@ pub struct CatalogueSources {
 impl Default for CatalogueSources {
     fn default() -> Self {
         Self {
-            archive_org: true,
+            archive_org: false,
             peers: true,
             custom: Vec::new(),
             refresh: "semaine".into(),
@@ -39,16 +40,16 @@ impl Default for CatalogueSources {
     }
 }
 
-/// Source added by the user: an Archive.org collection, or an
-/// RSS feed of torrents (as in any torrent client).
+/// Source added by the user: an RSS feed of torrents, or a folder of
+/// .torrent files (as in any torrent client).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CustomSource {
     /// Short identifier, assigned at creation ("src1", "src2"...).
     pub id: String,
-    /// "archive" or "rss".
+    /// "rss" or "dossier" ("archive" is dropped since #256).
     pub kind: String,
     pub name: String,
-    /// Archive.org collection identifier or feed address.
+    /// Feed address or folder path.
     pub value: String,
     pub category: String,
     pub enabled: bool,
@@ -133,6 +134,9 @@ impl CatalogueSources {
     }
 
     pub fn sanitized(mut self) -> Self {
+        // Archive.org is no longer a source (#256): its switch and the
+        // collections added by hand go away.
+        self.archive_org = false;
         if !REFRESH_CHOICES.contains(&self.refresh.as_str()) {
             self.refresh = "semaine".into();
         }
@@ -150,7 +154,6 @@ impl CatalogueSources {
                 && s.id.bytes().all(|b| b.is_ascii_alphanumeric())
                 && seen.insert(s.id.clone());
             let valid_value = match s.kind.as_str() {
-                "archive" => is_collection(&s.value),
                 "rss" => is_feed_url(&s.value),
                 "dossier" => is_local_folder(&s.value),
                 _ => false,
@@ -235,17 +238,9 @@ pub fn sanitize_shares(shares: Vec<SharedFolder>) -> Vec<SharedFolder> {
     out
 }
 
-/// Archive.org collection identifier: letters, digits, `_ - .`.
 /// .torrent folder: absolute path on this PC (never transmitted).
 pub fn is_local_folder(value: &str) -> bool {
     value.len() <= 1024 && std::path::Path::new(value).is_absolute()
-}
-
-pub fn is_collection(value: &str) -> bool {
-    (2..=100).contains(&value.len())
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
 }
 
 pub fn is_feed_url(value: &str) -> bool {
@@ -279,15 +274,17 @@ mod tests {
                 src("src1", "archive", "silent_films"),
                 src("src2", "rss", "https://exemple.org/flux.xml"),
                 src("src3", "rss", "file:///etc/passwd"),
-                src("src4", "archive", "../../x"),
-                src("src1", "archive", "doublon"),
+                src("src2", "rss", "https://exemple.org/doublon.xml"),
                 src("src5", "ftp", "x"),
             ],
+            archive_org: true,
             ..Default::default()
         }
         .sanitized();
         let ids: Vec<_> = s.custom.iter().map(|c| c.id.as_str()).collect();
-        assert_eq!(ids, ["src1", "src2"]);
+        // Archive.org collections are dropped (#256).
+        assert_eq!(ids, ["src2"]);
+        assert!(!s.archive_org);
     }
 
     /// Absolute path on each system (Windows requires a drive letter).

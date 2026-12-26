@@ -4,7 +4,7 @@
  * All the listing content comes from the network: it goes through `el()`, never
  * through HTML.
  */
-import { SERVICE_BUSY, SERVICE_DOWN, api } from './api.js';
+import { SERVICE_BUSY, SERVICE_DOWN, WEB, api } from './api.js';
 import { bindFilterPopover, bindViewModes, buildFilterPanel, readFilters } from './catalogue-filters.js';
 import { CATEGORIES, card, lazyImages, originLabel, poster, spread } from './catalogue-cards.js';
 import { listingChat } from './listing-chat.js';
@@ -24,7 +24,6 @@ import { followButton } from './channels.js';
 import { laterButton, laterIds, laterMark } from './later.js';
 import { listingCopies } from './listing-copies.js';
 import { moreProgress, randomId, stepNow } from './catalogue-more.js';
-import { welcomeBanner } from './catalogue-welcome.js';
 
 export { CATEGORIES, episodeBadge, poster } from './catalogue-cards.js';
 const PAGE = 50;
@@ -74,9 +73,6 @@ export function initCatalogue() {
     const search = document.querySelector('[data-search]');
     const dialog = document.getElementById('listing-dialog');
     bindDialog(dialog);
-    // First days: "Archive.org first, the rest is on its way" (before the
-    // display modes, which mark this PC as an older installation).
-    chips.before(welcomeBanner());
 
     // A new list starts at its top, header and tabs in view. Only #content
     // scrolls; a list replaced under a scrolled page left the catalogue's
@@ -234,8 +230,10 @@ export function initCatalogue() {
                     } else if (err === SERVICE_BUSY) {
                         wait.reason = 'busy';
                         wait.busyTries += 1;
-                        if (wait.busyTries >= BUSY_TRIES) break;
+                        // The server's web page has no disk read to fall back on.
+                        if (wait.busyTries >= BUSY_TRIES && !WEB) break;
                     } else throw err;
+                    clearOutdated(q);
                     describe();
                     await new Promise((resolve) => { setTimeout(resolve, RETRY_MS); });
                 }
@@ -249,10 +247,29 @@ export function initCatalogue() {
         }
     }
 
+    /**
+     * The grid answers the request it was loaded for: when another one has to
+     * wait or fails, its cards go away. "Others" left "My listings" on screen,
+     * as if the filter showed them.
+     */
+    let shown = '';
+    const requestKey = (q) => JSON.stringify({ ...q, offset: 0 });
+    function clearOutdated(q) {
+        if (requestKey(q) === shown) return;
+        shown = '';
+        state.items = [];
+        grid.replaceChildren();
+        more.hidden = true;
+        view.querySelector('[data-cat-empty]').hidden = true;
+        view.querySelector('[data-cat-summary]').textContent = '';
+        if (state.mode === 'vitrine') drawShowcase();
+    }
+
     async function load(append = false) {
         state.offset = append ? state.offset + PAGE : 0;
         const ticket = ++state.request;
         const suivi = append ? progress.begin() : (progress.end(), null);
+        const asking = query();
         // Beyond a moment without a response, the "Searching…" banner is displayed.
         const slow = append ? 0 : setTimeout(() => {
             if (ticket !== state.request) return;
@@ -261,8 +278,8 @@ export function initCatalogue() {
         }, LOCAL_BUSY_AFTER);
         try {
             const result = append
-                ? await api.catalogueSearch({ ...query(), suivi })
-                : await searchWaiting(query(), ticket);
+                ? await api.catalogueSearch({ ...asking, suivi })
+                : await searchWaiting(asking, ticket);
             if (ticket !== state.request) return; // a more recent search took over
             clearTimeout(slow);
             busy.local = false;
@@ -274,6 +291,7 @@ export function initCatalogue() {
             const items = spread(result.items, state.memo, last);
             state.items = append ? [...state.items, ...items] : items;
             const cards = items.map(makeCard);
+            if (!append) shown = requestKey(asking);
             if (append) {
                 progress.clearSkeletons();
                 grid.append(...cards);
@@ -295,6 +313,7 @@ export function initCatalogue() {
                 clearTimeout(slow);
                 busy.local = false;
                 showBusy();
+                if (!append) clearOutdated(asking);
                 if (suivi) {
                     progress.end();
                     state.offset = Math.max(0, state.offset - PAGE);
@@ -584,15 +603,31 @@ function renderGenres(container, genres, active, total) {
     );
 }
 
+/** Last listing asked for: a slower earlier answer must not replace it. */
+let lastOpened = 0;
 async function openListing(dialog, id) {
     const body = dialog.querySelector('[data-listing-body]');
+    const ticket = ++lastOpened;
     try {
-        const f = await api.catalogueListing(id);
+        const f = await listingWhenFree(id, () => ticket === lastOpened);
+        if (ticket !== lastOpened) return;
         dialog.querySelector('.modal__title').textContent = t(`category.${f.category}`);
         body.replaceChildren(listingView(f));
         if (!dialog.open) dialog.showModal();
     } catch (err) {
-        toast(errorMessage(err), 'error');
+        if (ticket === lastOpened) toast(errorMessage(err), 'error');
+    }
+}
+
+/** The listing `id`, asked again a few times when the service is busy. */
+async function listingWhenFree(id, wanted) {
+    for (let tries = 0; ; tries += 1) {
+        try {
+            return await api.catalogueListing(id);
+        } catch (err) {
+            if (err !== SERVICE_BUSY || tries >= BUSY_TRIES || !wanted()) throw err;
+            await new Promise((resolve) => { setTimeout(resolve, RETRY_MS); });
+        }
     }
 }
 

@@ -309,13 +309,13 @@ test('sign in, search, listing, language', async ({ page }) => {
         await expectLayoutInPlace(page, 'new search');
     });
 
-    await test.step('catalogue: welcome banner, every origin ticked (#227)', async () => {
+    await test.step('catalogue: every origin ticked (#227), no Archive.org (#256)', async () => {
         const view = page.locator('[data-view="catalogue"]');
-        await expect(view.locator('[data-cat-welcome]')).toBeVisible();
+        await expect(view.locator('[data-cat-welcome]')).toHaveCount(0);
         await view.locator('[data-filter-toggle]').click();
         const panel = view.locator('[data-cat-filters]');
         await expect(panel).toBeVisible();
-        await expect(panel.locator('input[name=origins]:checked')).toHaveCount(3);
+        await expect(panel.locator('input[name=origins]:checked')).toHaveCount(2);
         // Inside the page column, not cut on its left (#242).
         const sides = await page.evaluate(() => {
             const p = document.querySelector('[data-cat-filters]').getBoundingClientRect();
@@ -383,6 +383,41 @@ test('sign in, search, listing, language', async ({ page }) => {
     });
 
     expect(errors, 'script errors in the console').toEqual([]);
+});
+
+// "Others" while the service is busy left "My listings" on screen, with an
+// error to dismiss (#257): the page empties the grid, waits and asks again.
+test('busy service: the filter never keeps the previous listings', async ({ page }) => {
+    let refusals = 0;
+    const answers = [];
+    await page.route('**/v1/catalogue/search', async (route) => {
+        const asked = route.request().postDataJSON();
+        if (asked.owner === 'autres' && asked.limit > 1 && refusals < 2) {
+            refusals += 1;
+            // What the service answers when it cuts a read (see web_page.rs).
+            await route.fulfill({ status: 503, json: { error: 'Le catalogue est très occupé…' } });
+            return;
+        }
+        const response = await route.fetch();
+        if (asked.owner === 'autres' && asked.limit > 1) answers.push(await response.json());
+        await route.fulfill({ response });
+    });
+    await signIn(page);
+    await page.goto('/#catalogue');
+    const cards = page.locator('[data-view="catalogue"] .poster-card');
+    await expect(cards.first()).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(() => {
+        const input = document.querySelector('input[name="owner"][value="autres"]');
+        input.checked = true;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await expect.poll(() => refusals, { timeout: 10_000 }).toBeGreaterThan(0);
+    await expect(cards).toHaveCount(0);
+    await expect(page.locator('.cat-busy')).toBeVisible();
+    await expect(cards.first()).toBeVisible({ timeout: 20_000 });
+    expect(refusals).toBe(2);
+    const titles = answers[0].items.map((i) => i.title);
+    expect(titles).toContain((await cards.first().locator('.poster-card__title').innerText()).trim());
 });
 
 // A server without an account: its page opens on the first-start wizard

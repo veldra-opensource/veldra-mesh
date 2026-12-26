@@ -90,6 +90,8 @@ jobs:
           sh tools/ci/check-commits.sh origin/dev
       - name: Check the machine lock script
         run: sh tools/ci/test-machine-lock.sh
+      - name: Check when the tests are skipped
+        run: sh tools/ci/test-a-tester.sh
 
   # Line coverage, fails under COVERAGE_MIN.
   coverage:

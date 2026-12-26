@@ -32,8 +32,8 @@ pub fn route(s: &Services, request: &mut Request, parts: &[&str]) -> Option<Repl
         crate::api::hidden_adult(s, &id)?;
         match method {
             Method::Get => {
-                let cat = s.catalogue.lock().map_err(internal)?;
-                Ok(json!(cat.removals_of(&id, &me).map_err(internal)?))
+                let board = s.readers.get().removals_of(&id, &me);
+                Ok(json!(board.map_err(internal)?))
             }
             Method::Post => {
                 let w: Write = body(request)?;

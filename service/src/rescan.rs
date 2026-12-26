@@ -42,6 +42,11 @@ pub fn set_mine(publisher_hex: String) {
     let _ = MINE.set(publisher_hex);
 }
 
+/// Public sharing key of this PC.
+pub fn mine() -> Option<&'static str> {
+    MINE.get().map(String::as_str)
+}
+
 /// To be called at the end of each pass of TMDB or of the other sources.
 pub fn pass_done(catalogue: &Mutex<Catalogue>, pass: Pass, began: u64, ok: bool) {
     if ok {

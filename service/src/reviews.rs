@@ -3,6 +3,8 @@
 //! key of this PC, then passed to peers along with the rest of the catalogue
 //! (see `catalogue::reviews` and `peers`).
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::Deserialize;
 use serde_json::json;
 use tiny_http::{Method, Request};
@@ -84,7 +86,7 @@ type MyReview = (u8, String, Option<bool>);
 
 /// My current review on listing `id`.
 fn mine(s: &Services, id: &str, me: &str) -> Result<Option<MyReview>, (u16, String)> {
-    let cat = s.catalogue.lock().map_err(internal)?;
+    let cat = s.readers.get();
     let Some(target) = cat.review_target(id).map_err(internal)? else {
         return Ok(None);
     };
@@ -107,13 +109,23 @@ fn vote(s: &Services, request: &mut Request, id: &str) -> Reply {
         }
         _ => return Err((405, "Méthode non prise en charge.".into())),
     }
-    let votes = s
-        .catalogue
-        .lock()
-        .map_err(internal)?
-        .bare_votes(&id, &me)
-        .map_err(internal)?;
+    let votes = s.readers.get().bare_votes(&id, &me).map_err(internal)?;
     Ok(json!(votes))
+}
+
+/// The bare listings depend on the ratings too: recomputed off the request,
+/// once for several votes in a row.
+fn refresh_bare_soon(s: &Services) {
+    static WAITING: AtomicBool = AtomicBool::new(false);
+    if WAITING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let (readers, catalogue) = (s.readers.clone(), s.catalogue.clone());
+    s.rt.spawn_blocking(move || {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        WAITING.store(false, Ordering::Release);
+        crate::catalogue::refresh_in_background(&readers, &catalogue);
+    });
 }
 
 /// Signs and stores the review (or its revocation).
@@ -158,5 +170,7 @@ fn write(
         .map_err(|e| (400, e))?;
     // My rating weighs the most on the sharer's reputation.
     let _ = cat.refresh_reputation(now);
+    drop(cat);
+    refresh_bare_soon(s);
     Ok(())
 }

@@ -38,4 +38,13 @@ lock_with "old job|$(( now - 3 * 3600 ))|130";  must_take "job F" "stale 3-field
 lock_with "legacy|$(( now - 3600 ))";     must_wait "job G" "legacy fresh lock taken over"
 lock_with "legacy|$(( now - 7 * 3600 ))"; must_take "job H" "legacy stale lock not taken over"
 
+# No owner line: the job stopped between mkdir and writing its name.
+rm -rf "$LOCK_DIR"; mkdir "$LOCK_DIR"; must_wait "job I" "fresh lock without a name taken over"
+rm -rf "$LOCK_DIR"; mkdir "$LOCK_DIR"; touch -d "@$(( now - 600 ))" "$LOCK_DIR"
+must_take "job J" "lock without a name (10 min) not taken over"
+
+# The lock folder cannot be made (parent missing): fails at the wait limit.
+if LOCK_DIR="$tmp/missing/lock" WAIT_MAX=0 sh "$lock_sh" take "job L" > "$tmp/out"; then fail "lock taken in a missing folder"; fi
+grep -q "cannot create" "$tmp/out" || fail "no message for a lock folder that cannot be made"
+
 echo "machine-lock.sh: all checks passed"

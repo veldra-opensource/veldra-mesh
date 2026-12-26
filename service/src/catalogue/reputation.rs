@@ -368,8 +368,6 @@ impl Catalogue {
             }
         }
         tx.commit()?;
-        // Bare listings and their warnings depend on the levels just computed.
-        self.refresh_bare()?;
         Ok(tallies.len())
     }
 

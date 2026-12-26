@@ -21,9 +21,10 @@ const CHIP_GROUPS = [
     { name: 'kind', options: ['', 'episode', 'saison'], single: true },
     { name: 'added_days', options: ['', '1', '7', '30', '365'], single: true },
     { name: 'owner', options: ['', 'moi', 'autres'], single: true },
-    // Ticked = shown. All ticked by default: a newcomer sees Archive.org and
-    // the listings of the other Veldra, without having to find this filter.
-    { name: 'origins', options: ['archive', 'pair', 'perso'], allOn: true },
+    // Ticked = shown. All ticked by default: a newcomer sees the listings of
+    // the other Veldra and of their own sources without having to find this
+    // filter. Archive.org is no longer a source (#256).
+    { name: 'origins', options: ['pair', 'perso'], allOn: true },
     { name: 'licence', options: ['domaine', 'cc', 'libre'] },
     { name: 'fiche', options: ['with_image', 'with_description'], label: 'listing' },
 ];

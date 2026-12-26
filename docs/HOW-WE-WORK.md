@@ -67,10 +67,10 @@ approval.
 **A release ships every weekend (Saturday or Sunday)**, when something is
 ready and checked. It arrives on its own through the app's automatic update.
 
-### Next release: v0.3.20, weekend of 26–27 December 2026
+### Next release: v0.3.21, weekend of 2–3 January 2027
 
 Content: the `dev` batch ([CHANGELOG](../CHANGELOG.md), "Unreleased").
-The one after: weekend of 2–3 January 2027.
+The one after: weekend of 9–10 January 2027.
 
 Work in progress: [roadmap](https://github.com/users/Veldra-opensource/projects/1)
 and [`important` issues](https://github.com/Veldra-opensource/veldra-mesh/issues?q=is%3Aopen+label%3Aimportant).
@@ -79,6 +79,7 @@ and [`important` issues](https://github.com/Veldra-opensource/veldra-mesh/issues
 
 | Version | Date | Summary |
 |---|---|---|
+| [v0.3.20](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.20) | 26 December 2026 | The service answers dozens of requests at once, even with a very big library (#257, #260, #270); listings with no seed hidden, deleted after 7 days without any source; Archive.org source removed (#256) |
 | [v0.3.19](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.19) | 21 December 2026 | Fix release: the service no longer stops at startup with a big catalogue (#253); holds everything from 0.3.18 |
 | [v0.3.18](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.18) | 19 December 2026 | Moderated forum, standalone server run from its web page, removal and keep votes, network health, account backup, newcomer mode, anti-spam (withdrawn: startup bug #253) |
 | [v0.3.17](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.17) | 14 December 2026 | Fix release: the catalogue's first page no longer stays busy after the 0.3.16 update |
@@ -110,9 +111,22 @@ These checks publish nothing on the mesh. Scripts:
 The visual test is also required before any merge that touches the
 interface, and before the week's PR.
 
+**Update trial** ([tools/update-trial](../tools/update-trial/README.md), #261):
+the real update path, with the real publishing scripts but a throwaway key and
+a local fake GitHub, so nothing is published. On the Windows test machine,
+[`outils/circuit/essai-maj-locale.ps1 -Installateur`](../outils/circuit/essai-maj-locale.ps1):
+download, signature, damaged file refused, install, restart by itself,
+settings kept, then the Windows installer over the installed version. On
+Linux, [`tools/update-trial/p2p.sh`](../tools/update-trial/p2p.sh): a Docker
+server updates from "GitHub" and passes the version to another one peer to
+peer; a published build refuses the trial version. Only the real signature
+and installed versions finding the release by themselves are left for after
+the tag.
+
 ### By hand, before accepting a release
 
-- [ ] **Install** with the Windows installer, then a clean **uninstall**.
+- [ ] **Install** with the Windows installer, then a clean **uninstall**
+  (the update trial already installs it over the previous version).
 - [ ] Real **automatic update** from the previous release, **before the tag**,
   on the test machine's own node with its real catalogue, started by its
   scheduled task: ready and still running 10 min later (#253: 0.3.18 was only

@@ -511,6 +511,11 @@ mod tests {
         )
         .unwrap();
         assert!(r.is_signed(NOW));
+        // With the tests' few bits, nonce 0 passes once in 64: make sure it
+        // does not (#264).
+        while r.has_work(BITS) {
+            r.nonce += 1;
+        }
         assert!(!r.is_valid(NOW, BITS), "no proof of work yet");
         r.do_work(BITS);
         assert!(r.is_valid(NOW, BITS));

@@ -70,8 +70,19 @@ pub fn search(q: &Value) -> Result<Value, String> {
         let exact = catalogue_sql::exact_query(&text("query"));
         args.extend([exact.clone().into(), exact.into()]);
     }
-    filters.push(catalogue_sql::hide_lesser());
-    args.push(catalogue_sql::DOUBTFUL.into());
+    // The index comes with the service of the same version; without it, the
+    // rule would read every name for every listing.
+    let has_names: bool = db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'fiche_search_name')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    if has_names {
+        filters.push(catalogue_sql::hide_lesser());
+        args.push(catalogue_sql::DOUBTFUL.into());
+    }
     if let Some(max) = catalogue_sql::hide_threshold(&settings.hide_publishers) {
         filters.push(format!("NOT {}", catalogue_sql::BELOW_SQL));
         args.push(max.into());

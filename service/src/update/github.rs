@@ -28,6 +28,56 @@ pub const SIGNED_SERVER: &str = "maj-serveur-signee.json";
 /// Prefix of the tags of server versions.
 pub const SERVER_TAG: &str = "serveur-v";
 const MAX_RELEASE_BYTES: u64 = 256 * 1024;
+
+/// API address of the repository.
+fn api_repo() -> String {
+    match trial_base() {
+        Some(base) => format!("{base}/api/repos/{REPO}"),
+        None => format!("https://api.github.com/repos/{REPO}"),
+    }
+}
+
+/// Only files under this address are downloaded.
+fn download_prefix() -> String {
+    match trial_base() {
+        Some(base) => format!("{base}/{REPO}/releases/download/"),
+        None => format!("https://github.com/{REPO}/releases/download/"),
+    }
+}
+
+/// Local update trial (feature `update-trial`): the fake GitHub of
+/// tools/update-trial, given by `VELDRA_TRIAL_GITHUB`. Loopback addresses
+/// only (`http://127.0.0.1:port`, `http://[::1]:port`, `http://localhost:port`
+/// or a name of the trial's private Docker network ending in `.trial`).
+/// Always `None` in a published build.
+#[cfg(feature = "update-trial")]
+fn trial_base() -> Option<String> {
+    let base = std::env::var("VELDRA_TRIAL_GITHUB").ok()?;
+    trial_base_allowed(&base).then(|| base.trim_end_matches('/').to_owned())
+}
+
+#[cfg(not(feature = "update-trial"))]
+fn trial_base() -> Option<String> {
+    None
+}
+
+#[cfg(any(test, feature = "update-trial"))]
+fn trial_base_allowed(base: &str) -> bool {
+    let Some(rest) = base.trim_end_matches('/').strip_prefix("http://") else {
+        return false;
+    };
+    let host = match rest.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+            host
+        }
+        _ => return false,
+    };
+    matches!(host, "127.0.0.1" | "[::1]" | "localhost")
+        || (host.ends_with(".trial")
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.'))
+}
 const MAX_API_BYTES: u64 = 2 * 1024 * 1024;
 /// Only these files can be replaced by an update.
 pub const ALLOWED: [&str; 4] = ["veldra", "veldrad", "veldra.exe", "veldrad.exe"];
@@ -109,7 +159,7 @@ pub fn client() -> Result<reqwest::Client, String> {
 /// Reads the latest Release of the repository. `Ok(None)`: the repository answers but
 /// has no signed version yet for this system.
 pub async fn latest(client: &reqwest::Client, platform: &str) -> Result<Option<Found>, Failure> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    let url = format!("{}/releases/latest", api_repo());
     let resp = client
         .get(&url)
         .header("Accept", "application/vnd.github+json")
@@ -144,7 +194,7 @@ pub async fn latest_server(
     client: &reqwest::Client,
     platform: &str,
 ) -> Result<Option<(String, Found)>, Failure> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=15");
+    let url = format!("{}/releases?per_page=15", api_repo());
     let resp = client
         .get(&url)
         .header("Accept", "application/vnd.github+json")
@@ -194,7 +244,7 @@ pub struct ServerEntry {
 
 /// The latest server versions (at most 5).
 pub async fn server_history(client: &reqwest::Client) -> Result<Vec<ServerEntry>, Failure> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=15");
+    let url = format!("{}/releases?per_page=15", api_repo());
     let resp = client
         .get(&url)
         .header("Accept", "application/vnd.github+json")
@@ -263,7 +313,7 @@ async fn signed_release(
     signed: &str,
     platform: &str,
 ) -> Result<Option<Found>, Failure> {
-    let prefix = format!("https://github.com/{REPO}/releases/download/");
+    let prefix = download_prefix();
     let assets: HashMap<String, String> = api
         .assets
         .into_iter()
@@ -307,7 +357,7 @@ fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {
 
 async fn repo_exists(client: &reqwest::Client) -> Result<(), Failure> {
     let resp = client
-        .get(format!("https://api.github.com/repos/{REPO}"))
+        .get(api_repo())
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -394,6 +444,27 @@ mod tests {
         assert_eq!(server_version_of("v0.4.0"), None);
         assert_eq!(server_version_of("serveur-v1.4"), None);
         assert_eq!(server_version_of("serveur-v1.4.x"), None);
+    }
+
+    #[test]
+    fn trial_github_loopback_only() {
+        assert!(trial_base_allowed("http://127.0.0.1:47900"));
+        assert!(trial_base_allowed("http://[::1]:47900/"));
+        assert!(trial_base_allowed("http://github.trial:8080"));
+        assert!(!trial_base_allowed("https://127.0.0.1:47900"));
+        assert!(!trial_base_allowed("http://127.0.0.1"));
+        assert!(!trial_base_allowed("http://192.168.1.2:47900"));
+        assert!(!trial_base_allowed("http://example.com:80"));
+        assert!(!trial_base_allowed("http://evil.trial.example.com:80"));
+        assert!(!trial_base_allowed("http://user@127.0.0.1:80"));
+    }
+
+    #[cfg(not(feature = "update-trial"))]
+    #[test]
+    fn published_build_ignores_trial_github() {
+        std::env::set_var("VELDRA_TRIAL_GITHUB", "http://127.0.0.1:47900");
+        assert_eq!(api_repo(), format!("https://api.github.com/repos/{REPO}"));
+        assert!(download_prefix().starts_with("https://github.com/"));
     }
 
     #[test]

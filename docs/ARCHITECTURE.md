@@ -49,7 +49,7 @@ code and docs for each French one you may meet there.
 | suivi, suiveur | tracker / progress tracker | Records query steps |
 | sauvegarde | backup | Encrypted export of the account |
 | trousseau | keychain | OS secret store |
-| source | source | Where listings come from (RSS, folders, archive.org…) |
+| source | source | Where listings come from (RSS, folders, peers…) |
 | œuvre | work | A film/series/album identified by TMDB etc. |
 | série | series | TV series |
 | logiciel | software | Category |
@@ -193,9 +193,11 @@ every week (default) or every month (`service/src/import`). Between two
 reads, the stored catalogue is kept as is, restarts included. A read adds new items without
 deleting anything. Turning a source off removes its listings.
 
-- **Archive.org** (on by default): public domain or freely licensed movies, series, concerts and books,
-  with the official Archive.org torrent (magnet link +
-  .torrent address in `xs`, to get the metadata right away).
+- **Archive.org** is no longer a source (#256). Its listings, imported here
+  or received from peers, are refused (`Catalogue::insert`) and the ones
+  already stored are removed after the startup (`Catalogue::archive_org_plan`),
+  except the user's shares and the torrents being downloaded or seeded. The
+  `archive_org` setting stays readable in saved settings but is always off.
 - **Other Veldra Mesh users**: each service opens a read-only public server
   (route `/v1/fiches?apres=N`) and announces its port at the day's rendezvous point.
   It fetches the others' listings every 10 minutes, checks their signature and
@@ -227,6 +229,15 @@ deleting anything. Turning a source off removes its listings.
   finally those nobody has news of for 24 h) and fetches the checks made by
   others (public route `/v1/sante?apres=N`, only checks made by this
   service, 5,000 at most). A torrent seen alive by a peer is not checked here.
+  A check counts the peers the DHT gives, then connects to up to 8 of them
+  (BitTorrent handshake only, through the VPN when one is set up, never to
+  a private or reserved address: `seed_check.rs`)
+  to read what they have: if at least 3 answer (or all of them, when the DHT
+  knows fewer) and all are incomplete, the torrent has no seed and counts as
+  0 sources; otherwise the DHT's count stands. Nothing is checked while the
+  VPN is cut, and a round where no torrent at all has peers counts only if
+  a witness (a torrent last seen with peers) still has some: a silent
+  network (DHT unreachable, UDP blocked) records nothing.
   A listing is hidden from the catalogue as soon as the last check from this
   PC finds no source at all, even if it was seen alive a few minutes before:
   zero sources means nothing to download. A single empty check is checked
@@ -235,20 +246,33 @@ deleting anything. Turning a source off removes its listings.
   "alive" after our empty check moves that torrent to the front of our
   checks (at most every 15 minutes) but never brings it back on its own. A
   peer saying "dead" hides nothing: it
-  only moves that torrent to the front of our checks. Archive.org listings
-  and the user's own are never hidden. A hidden listing can still be
+  only moves that torrent to the front of our checks. The user's own
+  listings are never hidden. A listing with no source at all for
+  7 days (at least 3 empty checks from this PC, the first and the last a
+  week apart: a PC that was off purges nothing; peers that are all
+  incomplete hide a listing but never count toward the week, nor do the
+  checks made before the update to 0.3.20) is deleted
+  from the catalogue (`catalogue/purge.rs`), and its fingerprint is kept in
+  `dead_torrents` so that it never comes back, from a peer or an import.
+  The purge stops if this PC saw no torrent with peers for a week, or if
+  more than 60 % of the checked torrents went empty in the last 30 days
+  (torrents empty for longer don't count). The user publishing it
+  again brings it back, and so does a peer's own check that sees sources
+  after the purge (then this PC's check decides again): right away the
+  first time, then only after 7, 30 and 90 days, until this PC sees
+  sources itself. The user's listings and
+  the torrents of the engine (downloads, shares) are never deleted.
+  A hidden listing can still be
   opened from a download. .torrent folders benefit from the same
   checks: a torrent seen alive less than an hour ago is not checked
   again when the folder is re-read.
-- **My sources**: Archive.org collection or RSS/Atom torrent feed added by
+- **My sources**: RSS/Atom torrent feed or folder of .torrent files added by
   the user. These listings stay on the PC and are never passed on.
 - **Suggested sources**: a source ticked "Suggest to others" is served, signed,
   on the public route `/v1/sources` and fetched by peers along with the listings
   (`service/src/proposals.rs`). Only https addresses of a public site, with no
   personal key (passkey...), can leave the PC (`crates/veldra-core/src/proposal.rs`).
-  On the other side, it shows in Sources and is only added with a click. The list
-  also offers free Archive.org collections picked by hand, for the
-  least populated categories (`service/src/import/suggest.rs`).
+  On the other side, it shows in Sources and is only added with a click.
 
 Subcategories: movie and series genres, music styles, types of books, documents,
 games and software, deduced from the listings' tags
@@ -310,7 +334,8 @@ at least 5 and 60 % bare gets a warning. The review carries an optional signed f
 a listing, never a person. It is left out of the signed bytes when unset, so older
 reviews keep their signature; older versions drop reviews that carry it. A "yes" without
 stars counts as a two-star voice in the sharer's trust; more "no" than "yes" removes the
-warning. Tables `fiches_bare` and `publisher_bare` are rebuilt with the reputation.
+warning. Tables `fiches_bare` and `publisher_bare` are recomputed after each peer sync: found
+on a read connection, only the differences are written.
 Local API: `GET` and `POST {value, pseudo}` on `/v1/catalogue/fiche/{id}/vide`; the
 profile lists every listing (`POST /v1/catalogue/publisher/{key}/fiches {offset, limit}`)
 and the reviews received.
@@ -693,6 +718,60 @@ veldrad uninstall   # removes automatic startup and stops the service
   This PC no longer announces itself at the public rendezvous, neither as a peer nor as a relay, and
   so no longer joins the public network. Still visible: neighbours on the local
   network, and torrent wishes announced to the DHT (one per torrent).
+
+### Many requests at the same time
+
+The local API (`service/src/api.rs`) sorts each request into a queue
+(`lanes.rs`): small interface requests, long catalogue reads, waiting for the
+network or the disk, catalogue writes, network check of a listing, images,
+trailers. Each queue starts threads when requests arrive (up to 64 for the
+small ones) and stops them when idle, so a slow request only delays its own
+kind. Rules to keep (#257):
+
+- **A read never takes `Services::catalogue`** (the write lock, held by the
+  import, the info sources and the peer syncs): it goes through `readers`,
+  whose pools open more SQLite connections on demand.
+- A route that takes the write lock, or waits for the network, must not be of
+  kind `Quick` (see `kind`).
+- A computation over the whole catalogue runs on `Readers::whole` and only
+  writes its result.
+- A full queue answers `local_api::OVERLOADED` without processing the request:
+  the client asks again by itself for a few seconds.
+
+- Every connection gets its own thread at once: `vendor/tiny_http` fixes the
+  published library, which could leave one waiting for another to close (#270).
+- A long write (forgetting peer listings, `trim_in_background`) goes in small
+  batches and lets go of the catalogue between two of them.
+
+On a very big catalogue (300,000 listings, #260), the cost of a query must not
+grow with the square of the catalogue:
+
+- "Same file published several times" is looked up by name
+  (`fiche_search_name`), never by size. `hide_lesser` is for the first pages,
+  `hide_lesser_bulk` for the queries that read most of the catalogue.
+- The counts are shared by the read connections (`catalogue/counts.rs`): the
+  same count is made once, and an old one is served while it is made again.
+- While the list indexes are being built (minutes after an update from an old
+  version), `catalogue/unindexed.rs` answers from the listings themselves:
+  exact page, approximate counts. It rules listings out on the old narrow
+  indexes, and never says "nothing" of a list it has not read to its end.
+- Dead torrents and worse copies are left out of every search: the read
+  connections share the set of their rows (`catalogue/left_out.rs`, function
+  `left_out(rowid)`), made again every 30 s at most.
+- A query that tests a few listings looks up dead torrents by row
+  (`hide_dead_by_row`): the view `hidden_fiches` gathers them all first, and
+  reads each listing up to its image while the indexes are missing.
+- A page of the list never reads `fiches.json`, nor a column stored after it:
+  the image is in there. The torrent name comes from `fiche_search`.
+- The startup limit (`startup.rs`, 120 s) is per step, not for the whole.
+
+Stage 5 of the test chain checks it: 50 people opening listings, with and
+without a writer holding the database, then 100 people browsing without a
+pause (`veldra-e2e flood`), and not a single refusal.
+
+A server also keeps the public sharing keys of the applications linked to it
+(`owner_keys.rs`, field `share_key` sent with the web page account), so that
+"Show › My listings / Others" sorts the listings of its owner's PC correctly.
 
 ## Installing
 

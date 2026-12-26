@@ -76,7 +76,7 @@ mod migration_tests {
             description: String::new(),
             tags: Vec::new(),
             details: BTreeMap::new(),
-            external_ids: BTreeMap::from([("archive_org".to_owned(), title.to_owned())]),
+            external_ids: BTreeMap::from([("rss".to_owned(), title.to_owned())]),
             size_bytes: 1,
             magnet: None,
             image_hex: None,
@@ -108,7 +108,7 @@ mod migration_tests {
         let mut tagged = listing(&id, "Alpha").body;
         tagged.tags = vec!["adulte".into()];
         let mut genre = listing(&id, "Beta").body;
-        genre.external_ids = BTreeMap::from([("archive_org".to_owned(), "beta".to_owned())]);
+        genre.external_ids = BTreeMap::from([("rss".to_owned(), "beta".to_owned())]);
         genre.details.insert("genres".into(), "XXX".into());
         let a = tagged.sign(&id).unwrap();
         let b = genre.sign(&id).unwrap();

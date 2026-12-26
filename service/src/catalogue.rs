@@ -20,6 +20,7 @@ mod by_work;
 pub mod channels;
 mod complements;
 pub mod copies;
+mod counts;
 mod enrich;
 mod filters;
 #[cfg(test)]
@@ -28,15 +29,18 @@ mod fts;
 pub mod hashes;
 pub mod health;
 pub mod key_trust;
+mod left_out;
 #[cfg(test)]
 mod load;
 pub mod masked;
 pub mod network_health;
+pub mod purge;
 pub mod removals;
 pub mod reputation;
 mod reserved;
 pub mod reviews;
 pub mod steps;
+mod unindexed;
 mod view_indexes;
 pub use by_work::WorkListing;
 mod meta;
@@ -67,6 +71,12 @@ pub struct Catalogue {
     db: Connection,
     /// Counts already computed, valid as long as the database has not changed.
     counts: std::cell::RefCell<CountCache>,
+    /// The list indexes are known to be there (see `unindexed`).
+    indexed: std::cell::Cell<bool>,
+    /// Counts shared by the read connections (see `counts`).
+    shared: Option<std::sync::Arc<counts::SharedCounts>>,
+    /// Listings left out of every search (see `left_out`), on a read connection.
+    left_out: Option<left_out::LeftOut>,
     /// My sharer keys (see `own_keys`), re-read from time to time.
     own: std::cell::RefCell<Option<(std::time::Instant, Vec<String>)>>,
 }
@@ -89,6 +99,16 @@ struct CountCache {
 /// click recomputed all the counters (4 s on 130,000 listings). They can
 /// therefore lag by at most this delay; the interface re-reads them every 30 s.
 const COUNTS_STALE_OK: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Name of the torrent of `f` (its title without one), in lowercase: enough for
+/// the episode and the version. A name in one block ("MySeriesS01E02") is split
+/// at its capitals, so it is read in the listing itself.
+const NAME_SQL: &str = "coalesce(
+    (SELECT s.name FROM fiche_search s WHERE s.id = f.id AND s.name GLOB '*[ ._()-]*'),
+    json_extract(f.json, '$.details.torrent'), f.title)";
+
+/// Pages before this rank are read listing by listing (see `search`).
+const NEAR_OFFSET: u32 = 5_000;
 
 /// Search request sent by the client.
 #[derive(Debug, Default, Deserialize)]
@@ -258,6 +278,142 @@ pub struct ListingDetail {
     pub listing: Listing,
 }
 
+/// Recomputes what is derived from the reviews and votes: once the service
+/// has started, after each peer sync and after a review written here. The
+/// long part, finding the bare listings, reads on its own connection: the
+/// write lock is only taken for the short writes. Run by several threads at
+/// once, the later ones wait for the first.
+pub fn refresh_in_background(readers: &Readers, catalogue: &std::sync::Mutex<Catalogue>) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let now = crate::import::text::now();
+    let write = |what: &str, run: &dyn Fn(&Catalogue) -> rusqlite::Result<()>| {
+        if let Err(e) = patiently(catalogue, run) {
+            eprintln!("catalogue: {what}: {e}");
+        }
+    };
+    write("reputation", &|c| c.refresh_reputation(now).map(|_| ()));
+    write("removal votes", &|c| c.refresh_removed(now).map(|_| ()));
+    match readers.whole().and_then(|c| c.bare_plan()) {
+        Ok(plan) => write("bare listings", &|c| c.apply_bare(&plan)),
+        Err(e) => eprintln!("catalogue: bare listings: {e}"),
+    }
+}
+
+/// Attempts of a background write before giving up until the next round.
+/// Building the indexes of a 6 GB catalogue takes up to 25 minutes.
+const WRITE_ATTEMPTS: u32 = 240;
+
+/// Wait between two attempts, without holding the catalogue.
+const WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Runs a background write, and again when the database is busy: right after
+/// an update, the list indexes are being built on another connection and hold
+/// the write slot for minutes on a big catalogue. The work was given up until
+/// the next round, hours later.
+fn patiently<T>(
+    catalogue: &std::sync::Mutex<Catalogue>,
+    run: impl Fn(&Catalogue) -> rusqlite::Result<T>,
+) -> rusqlite::Result<T> {
+    let mut attempt = 1;
+    loop {
+        let result = {
+            let cat = catalogue.lock().unwrap_or_else(|e| e.into_inner());
+            run(&cat)
+        };
+        match result {
+            Err(e)
+                if attempt < WRITE_ATTEMPTS
+                    && e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) =>
+            {
+                attempt += 1;
+                std::thread::sleep(WRITE_WAIT);
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Listings forgotten per hold of the catalogue.
+const TRIM_BATCH: usize = 200;
+
+/// Keeps the peer listings under `limit_bytes`. The plan is read on a
+/// connection of its own and the listings go in small batches: on a big
+/// catalogue the whole takes minutes, during which the rest of the service
+/// must be able to write. To be called off the network threads.
+pub fn trim_in_background(
+    readers: &Readers,
+    catalogue: &std::sync::Mutex<Catalogue>,
+    limit_bytes: u64,
+) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let run = || -> rusqlite::Result<usize> {
+        let plan = readers.whole()?.trim_plan(limit_bytes)?;
+        let mut removed = 0;
+        for batch in plan.chunks(TRIM_BATCH) {
+            removed += patiently(catalogue, |c| c.forget_peers(batch))?;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if removed > 0 {
+            patiently(catalogue, |c| c.finish_trim())?;
+        }
+        Ok(removed)
+    };
+    match run() {
+        Ok(0) => {}
+        Ok(n) => eprintln!("catalogue: {n} peer listings forgotten (space limit)"),
+        Err(e) => eprintln!("catalogue: space limit: {e}"),
+    }
+}
+
+/// Listings purged per hold of the catalogue (see `purge`).
+const PURGE_BATCH: usize = 10;
+
+/// Deletes for good the listings without any source for a week (see
+/// `purge`), except those whose torrent `keep` says is in use here. Same
+/// principle as `trim_in_background`: the list is read on a connection of
+/// its own, the deletions go by small batches. To be called off the network
+/// threads.
+pub fn purge_in_background(
+    readers: &Readers,
+    catalogue: &std::sync::Mutex<Catalogue>,
+    now: u64,
+    keep: impl Fn(&str) -> bool,
+) {
+    let run = || -> rusqlite::Result<usize> {
+        let reader = readers.whole()?;
+        if !reader.purge_allowed(now)? {
+            return Ok(0);
+        }
+        let found: Vec<_> = reader
+            .dead_listings(now)?
+            .into_iter()
+            .filter(|(_, hash)| !keep(hash))
+            .collect();
+        let mut removed = 0;
+        for batch in found.chunks(PURGE_BATCH) {
+            removed += patiently(catalogue, |c| {
+                let mut n = 0;
+                for (id, hash) in batch {
+                    n += c.purge_dead(id, hash, now)?;
+                }
+                Ok(n)
+            })?;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if removed > 0 {
+            patiently(catalogue, |c| c.finish_trim())?;
+        }
+        Ok(removed)
+    };
+    match run() {
+        Ok(0) => {}
+        Ok(n) => eprintln!("catalogue: {n} listings without any source for a week deleted"),
+        Err(e) => eprintln!("catalogue: purge of dead torrents: {e}"),
+    }
+}
+
 impl Catalogue {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         if let Some(dir) = path.parent() {
@@ -285,6 +441,9 @@ impl Catalogue {
         Ok(Self {
             db,
             counts: Default::default(),
+            shared: None,
+            left_out: None,
+            indexed: Default::default(),
             own: Default::default(),
         })
     }
@@ -372,6 +531,7 @@ impl Catalogue {
                  has_desc INTEGER NOT NULL,
                  licence TEXT NOT NULL
              ) WITHOUT ROWID;
+             CREATE INDEX IF NOT EXISTS fiche_search_name ON fiche_search(name, id);
              CREATE TRIGGER IF NOT EXISTS fiche_search_delete AFTER DELETE ON fiches
              BEGIN DELETE FROM fiche_search WHERE id = old.id; END;",
         )?;
@@ -399,6 +559,9 @@ impl Catalogue {
         let catalogue = Self {
             db,
             counts: Default::default(),
+            shared: None,
+            left_out: None,
+            indexed: Default::default(),
             own: Default::default(),
         };
         catalogue.init_complements()?;
@@ -407,6 +570,7 @@ impl Catalogue {
         catalogue.init_works()?;
         catalogue.init_hashes()?;
         catalogue.init_health()?;
+        catalogue.init_purge()?;
         catalogue.init_moves()?;
         catalogue.init_quotas()?;
         catalogue.init_rescan()?;
@@ -566,7 +730,21 @@ impl Catalogue {
         if origin == ORIGIN_PEER && reserved::is_name_only(&b.title) {
             return Err("Titre réduit au nom du logiciel.".into());
         }
+        // Archive.org is no longer a source of Veldra Mesh (#256): its
+        // listings are no longer kept, from this PC's import or from peers.
+        if archive_suffix(listing).is_some() {
+            return Err("Archive.org n'est plus une source.".into());
+        }
         let id = listing.id();
+        // A torrent purged after a week without any source never comes back
+        // (see `purge`), unless the user publishes it themselves.
+        if let Some(hash) = b.magnet.as_deref().and_then(hashes::btih) {
+            if origin == "moi" {
+                self.forget_dead_torrent(&hash).map_err(|e| e.to_string())?;
+            } else if self.is_dead_torrent(&hash).map_err(|e| e.to_string())? {
+                return Err("Torrent sans source depuis une semaine.".into());
+            }
+        }
         // One of my listings coming back from a peer, while this PC already has its
         // own listing of the same torrent (published separately, under another
         // source): it would be a duplicate.
@@ -1036,6 +1214,9 @@ impl Catalogue {
         args: &[rusqlite::types::Value],
     ) -> rusqlite::Result<Vec<(String, u32)>> {
         let key = format!("{sql}\u{0}{args:?}");
+        if let Some(shared) = &self.shared {
+            return shared.counts.get(&key, || self.count_rows(sql, args));
+        }
         // Writes from this connection, or from another (read-only).
         let other: u64 = self
             .db
@@ -1056,29 +1237,47 @@ impl Catalogue {
                 return Ok(hit.clone());
             }
         }
-        let mut stmt = self.db.prepare_cached(sql)?;
-        let rows = stmt
-            .query_map(params_from_iter(args.iter()), |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows = self.count_rows(sql, args)?;
         self.counts.borrow_mut().entries.insert(key, rows.clone());
         Ok(rows)
     }
 
+    fn count_rows(
+        &self,
+        sql: &str,
+        args: &[rusqlite::types::Value],
+    ) -> rusqlite::Result<Vec<(String, u32)>> {
+        let mut stmt = self.db.prepare_cached(sql)?;
+        let rows = stmt.query_map(params_from_iter(args.iter()), |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?))
+        })?;
+        rows.collect()
+    }
+
     /// Keys of this PC's sharers: those of the listings published here. Re-read
     /// at most every 5 minutes (a new key is rare).
+    /// On a server, also those of the linked applications (see `owner_keys`).
     fn own_keys(&self) -> rusqlite::Result<Vec<String>> {
         if let Some((at, keys)) = &*self.own.borrow() {
             if at.elapsed() < std::time::Duration::from_secs(300) {
                 return Ok(keys.clone());
             }
         }
-        let keys = self
+        let mut keys = self
             .db
-            .prepare_cached("SELECT DISTINCT publisher FROM fiches WHERE origin = 'moi'")?
+            // On two narrow indexes: without `fiches_propres`, SQLite re-read
+            // every listing of this PC.
+            .prepare_cached(
+                "SELECT DISTINCT publisher FROM fiches INDEXED BY fiches_publisher
+                 WHERE +rowid IN (SELECT rowid FROM fiches INDEXED BY fiches_origin WHERE origin = 'moi')",
+            )?
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        for key in crate::owner_keys::load() {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
         *self.own.borrow_mut() = Some((std::time::Instant::now(), keys.clone()));
         Ok(keys)
     }
@@ -1117,15 +1316,34 @@ impl Catalogue {
         if q.hide_adult {
             filters.push("f.adult = 0".into());
         }
-        // Dead torrents (see `health`): hidden until seen again.
-        filters.push(veldra_core::catalogue_sql::HIDE_DEAD.into());
+        let unindexed = self.is_unindexed()?;
+        // Dead torrents (see `health`), hidden until seen again, and worse
+        // copies: the same for every search, worked out once (see `left_out`).
+        let left_out = !unindexed && self.refresh_left_out()?;
+        if left_out {
+            filters.push(left_out::NOT_LEFT_OUT.into());
+        } else if unindexed {
+            filters.push(veldra_core::catalogue_sql::hide_dead_by_row(
+                veldra_core::catalogue_sql::HIDE_DEAD,
+            ));
+        } else {
+            filters.push(veldra_core::catalogue_sql::HIDE_DEAD.into());
+        }
         // Masked by removal votes, unless searched by exact name (see `removals`).
         filters.push(veldra_core::catalogue_sql::HIDE_REMOVED.into());
         let exact = veldra_core::catalogue_sql::exact_query(&q.query);
         args.extend([exact.clone().into(), exact.into()]);
         // Same file published several times: a single card (see `copies`).
-        filters.push(copies::hide_lesser_sql());
-        args.push(copies::doubtful_arg());
+        // Written for a whole read of the catalogue: see `near` below.
+        if unindexed {
+            filters.push(veldra_core::catalogue_sql::hide_dead_by_row(
+                &copies::hide_lesser_sql(),
+            ));
+            args.push(copies::doubtful_arg());
+        } else if !left_out {
+            filters.push(copies::hide_lesser_bulk_sql());
+            args.push(copies::doubtful_arg());
+        }
         // Badly rated sharers beyond the Settings threshold (see `reputation`).
         if let Some(max) = q.hide_publishers {
             filters.push(format!("NOT {}", reputation::BELOW_SQL));
@@ -1141,10 +1359,16 @@ impl Catalogue {
             &mut filters,
             &mut args,
         );
-        if q.advanced.owner.is_some() {
-            let own = self.own_keys()?;
-            filters::push_owner(&q.advanced, &own, &mut filters, &mut args);
+        let own = if q.advanced.owner.is_some() {
+            self.own_keys()?
+        } else {
+            Vec::new()
+        };
+        // A fingerprint or a work already narrow the listings to read.
+        if unindexed && hash.is_none() && q.work.is_none() {
+            return self.search_unindexed(q, fts.as_deref(), filters, args, &own);
         }
+        filters::push_owner(&q.advanced, &own, &mut filters, &mut args);
         let base_where = where_clause(&filters);
 
         // Counters per category: computed before the category filter,
@@ -1161,6 +1385,7 @@ impl Catalogue {
         }
         // Counters per genre: before the genre filter, for the same reason.
         let mut genres = Vec::new();
+        let mut genre_chosen = false;
         if let Some(cat) = q.category.as_deref().and_then(Category::parse) {
             let sql = format!(
                 "SELECT g.genre, COUNT(*) FROM fiche_genres g JOIN fiches f ON f.id = g.id
@@ -1174,6 +1399,7 @@ impl Catalogue {
                 .filter_map(|(slug, _)| found.get(*slug).map(|n| ((*slug).to_owned(), *n)))
                 .collect();
             if let Some(g) = q.genre.as_deref().filter(|g| is_known(cat, g)) {
+                genre_chosen = true;
                 filters.push("f.id IN (SELECT id FROM fiche_genres WHERE genre = ?)".into());
                 args.push(g.to_owned().into());
                 // Listings of the genre found by their id in `fiches_par_id_tri`
@@ -1187,24 +1413,31 @@ impl Catalogue {
         }
         let full_where = where_clause(&filters);
 
-        let total = self
-            .cached_counts(
+        let category = q.category.as_deref().and_then(Category::parse);
+        let total = if genre_chosen {
+            self.cached_counts(
                 &format!("SELECT '', COUNT(*) FROM fiches f {full_where}"),
                 &args,
             )?
             .first()
-            .map_or(0, |(_, n)| *n);
+            .map_or(0, |(_, n)| *n)
+        } else {
+            // Already counted above, no need to read the catalogue again.
+            counts
+                .iter()
+                .filter(|(c, _)| category.is_none_or(|cat| cat.as_str() == c))
+                .map(|(_, n)| *n)
+                .sum()
+        };
         tracker.passed(steps::Step::Sharers);
 
         // Torrents of a series, default order: season then episode, as
         // numbers (S02E3 before S02E12), the complete season at the head of its season.
         let by_episode = q.work.as_deref().is_some_and(|w| w.starts_with("tv:"))
             && matches!(q.sort.as_str(), "" | "recent");
+        let episodes = format!("episode_key({NAME_SQL}), f.title COLLATE NOCASE");
         let order = match q.sort.as_str() {
-            _ if by_episode => {
-                "episode_key(coalesce(json_extract(f.json, '$.details.torrent'), f.title)), \
-                 f.title COLLATE NOCASE"
-            }
+            _ if by_episode => episodes.as_str(),
             "titre" => "f.title COLLATE NOCASE ASC",
             "titre_desc" => "f.title COLLATE NOCASE DESC",
             "annee" => "f.year IS NULL, f.year DESC, f.title COLLATE NOCASE",
@@ -1250,6 +1483,20 @@ impl Catalogue {
             [reputation::DOUBTFUL],
             |r| r.get(0),
         )?;
+        // The first pages only look at a few listings: comparing these alone
+        // is faster than listing the repeated names of the whole catalogue.
+        // Searched words are all sorted before the page, whatever its rank.
+        let near = q.offset < NEAR_OFFSET && fts.is_none();
+        let page_clause = |filters: &[String]| {
+            let sql = where_clause(filters);
+            if near {
+                veldra_core::catalogue_sql::hide_dead_by_row(
+                    &sql.replace(&copies::hide_lesser_bulk_sql(), &copies::hide_lesser_sql()),
+                )
+            } else {
+                sql
+            }
+        };
         let lower = format!("({} OR {})", reputation::BELOW_SQL, bare::IS_BARE_SQL);
         let items = if demoted {
             let mut low = filters.clone();
@@ -1272,17 +1519,17 @@ impl Catalogue {
             tracker.passed(steps::Step::Page);
             let mut items = Vec::new();
             if q.offset < high_total {
-                items = self.page(&where_clause(&high), &high_args, order, limit, q.offset)?;
+                items = self.page(&page_clause(&high), &high_args, order, limit, q.offset)?;
             }
             let room = limit.saturating_sub(items.len() as u32);
             if room > 0 && low_total > 0 {
                 let skip = q.offset.saturating_sub(high_total);
-                items.extend(self.page(&low_where, &low_args, order, room, skip)?);
+                items.extend(self.page(&page_clause(&low), &low_args, order, room, skip)?);
             }
             items
         } else {
             tracker.passed(steps::Step::Page);
-            self.page(&full_where, &args, order, limit, q.offset)?
+            self.page(&page_clause(&filters), &args, order, limit, q.offset)?
         };
 
         let suggestion = if total == 0 && fts.is_some() {
@@ -1302,7 +1549,10 @@ impl Catalogue {
     /// A page of the grid: listings of `full_where`, in the order `order`.
     /// The page is first chosen on the indexes alone, then only its
     /// listings are read: sorting while reading everything (`json` contains the image)
-    /// re-read thousands of listings to show 48.
+    /// re-read thousands of listings to show 48. What is stored after the image
+    /// (`origin`) comes from the index too, and the torrent name from
+    /// `fiche_search`: reading 60 images for each page was most of the work
+    /// of a busy service.
     fn page(
         &self,
         full_where: &str,
@@ -1311,12 +1561,23 @@ impl Catalogue {
         limit: u32,
         offset: u32,
     ) -> rusqlite::Result<Vec<ListingSummary>> {
+        let chosen: Vec<(i64, String)> = self
+            .db
+            .prepare(&format!(
+                "SELECT f.rowid, f.origin FROM fiches f {full_where}
+                 ORDER BY {order} LIMIT {limit} OFFSET {offset}"
+            ))?
+            .query_map(params_from_iter(args.iter()), |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let rows: Vec<String> = chosen.iter().map(|(row, _)| row.to_string()).collect();
         let sql = format!(
             "SELECT f.id, f.category, f.title, f.year, f.subtitle, f.size_bytes, f.publisher,
                     f.publisher_name,
                     f.has_image OR EXISTS (SELECT 1 FROM complements c WHERE c.fiche_id = f.id
                         AND json_extract(c.json, '$.image_hex') IS NOT NULL),
-                    f.origin, json_extract(f.json, '$.details.torrent'),
+                    f.rowid, {NAME_SQL},
                     (SELECT group_concat(genre) FROM fiche_genres g WHERE g.id = f.id),
                     {rating},
                     (SELECT printf('%.4f|%.4f', score, weight) FROM publisher_reputation p
@@ -1324,33 +1585,35 @@ impl Catalogue {
                     {copies},
                     coalesce((SELECT warn FROM publisher_bare b WHERE b.publisher = f.publisher), 0),
                     EXISTS (SELECT 1 FROM fiches_removed x WHERE x.id = f.id)
-             FROM fiches f
-             WHERE f.rowid IN (SELECT f.rowid FROM fiches f {full_where}
-                               ORDER BY {order} LIMIT {limit} OFFSET {offset})
-             ORDER BY {order}",
+             FROM fiches f WHERE f.rowid IN ({rows})",
             rating = reviews::RATING_SQL,
-            copies = copies::count_sql(),
+            copies = veldra_core::catalogue_sql::hide_dead_by_row(&copies::count_sql()),
+            rows = rows.join(","),
         );
+        let ranks: HashMap<i64, (usize, String)> = chosen
+            .into_iter()
+            .enumerate()
+            .map(|(rank, (row, origin))| (row, (rank, origin)))
+            .collect();
         let mut stmt = self.db.prepare(&sql)?;
-        let items = stmt
-            .query_map(params_from_iter(args.iter()), |r| {
+        let mut items = stmt
+            .query_map([], |r| {
                 let publisher: String = r.get(6)?;
                 let category: String = r.get(1)?;
                 let title: String = r.get(2)?;
-                let torrent: Option<String> = r.get(10)?;
-                let name = torrent.as_deref().unwrap_or(&title);
+                let name: String = r.get(10)?;
                 let episode = (category == "serie")
-                    .then(|| Episode::from_name(name))
+                    .then(|| Episode::from_name(&name))
                     .flatten();
-                let variant = variant::of(name);
+                let variant = variant::of(&name);
                 let genres: Option<String> = r.get(11)?;
                 let rating = reviews::parse_rating(r.get(12)?);
                 let reputation: Option<String> = r.get(13)?;
                 let copies: u32 = r.get(14)?;
                 let publisher_bare_warn: bool = r.get(15)?;
                 let removed: bool = r.get(16)?;
-                let origin: String = r.get(9)?;
-                Ok(ListingSummary {
+                let (rank, origin) = ranks.get(&r.get(9)?).cloned().unwrap_or_default();
+                let summary = ListingSummary {
                     id: r.get(0)?,
                     category,
                     title,
@@ -1372,10 +1635,12 @@ impl Catalogue {
                     copies,
                     publisher_bare_warn,
                     removed,
-                })
+                };
+                Ok((rank, summary))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(items)
+        items.sort_by_key(|(rank, _)| *rank);
+        Ok(items.into_iter().map(|(_, summary)| summary).collect())
     }
 
     /// Adds to existing listings the plain form of their title in
@@ -1399,12 +1664,40 @@ impl Catalogue {
         tx.commit()
     }
 
+    /// Rows of the Archive.org listings to remove (#256): all of them, from
+    /// this PC's import or from peers, except my shares and the listings of
+    /// a torrent in `keep` (lowercase info hashes being downloaded or seeded).
+    pub fn archive_org_plan(&self, keep: &[String]) -> rusqlite::Result<Vec<i64>> {
+        let keep = serde_json::to_string(keep).unwrap_or_else(|_| "[]".into());
+        self.db
+            .prepare(&format!(
+                "SELECT rowid FROM fiches f INDEXED BY fiches_origin WHERE {ARCHIVE_SOURCE_BARE}
+                   AND origin != ?1
+                   AND NOT EXISTS (SELECT 1 FROM fiche_hashes h WHERE h.id = f.id
+                       AND lower(h.hash) IN (SELECT value FROM json_each(?2)))"
+            ))?
+            .query_map(params![crate::shares::ORIGIN, keep], |r| r.get(0))?
+            .collect()
+    }
+
+    /// Removes the listings of `rows` (see `archive_org_plan`).
+    pub fn remove_rows(&self, rows: &[i64]) -> rusqlite::Result<usize> {
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let rows = serde_json::to_string(rows).unwrap_or_default();
+        self.remove_where("rowid IN (SELECT value FROM json_each(?1))", &rows)
+    }
+
     /// Recomputes what is derived from the reviews and votes: sharers'
-    /// reputation, bare listings and listings masked by removal votes. Run in
-    /// the background once the service has started, then after each pull.
+    /// reputation, bare listings and listings masked by removal votes, all on
+    /// this connection. The service uses `refresh_in_background`.
+    #[cfg(test)]
     pub fn refresh_derived(&self, now: u64) -> rusqlite::Result<()> {
         // Reputation of sharers from the kept reviews (see `reputation`).
         self.refresh_reputation(now)?;
+        // Bare listings and their warnings depend on the levels just computed.
+        self.apply_bare(&self.bare_plan()?)?;
         // Listings masked by removal votes (see `removals`).
         self.refresh_removed(now)?;
         Ok(())
@@ -1613,57 +1906,89 @@ impl Catalogue {
 }
 
 impl Catalogue {
-    /// If the listings exceed `limit + 200 MB`, removes those that came from
-    /// peers, from least recently opened to most recent, until back
-    /// under the limit. Sources and shares are never concerned.
-    pub fn trim_peer_cache(&self, limit_bytes: u64) -> rusqlite::Result<usize> {
+    /// Peer listings to forget when the listings exceed `limit + 200 MB`:
+    /// from least recently opened to most recent, just enough to get back
+    /// under the limit. Sources and shares are never concerned. Only reads:
+    /// see `trim_in_background`.
+    fn trim_plan(&self, limit_bytes: u64) -> rusqlite::Result<Vec<String>> {
         const GRACE: u64 = 200 * 1024 * 1024;
-        self.trim_peers_to(limit_bytes, GRACE)
+        self.trim_plan_to(limit_bytes, GRACE)
     }
 
-    fn trim_peers_to(&self, limit: u64, grace: u64) -> rusqlite::Result<usize> {
+    fn trim_plan_to(&self, limit: u64, grace: u64) -> rusqlite::Result<Vec<String>> {
         // Busy pages overestimate the weight of the listings and are read right
         // away: the exact computation (all listings re-read) is reserved
         // for the case where the limit might be exceeded.
         if self.used_pages_bytes()? <= limit.saturating_add(grace) {
-            return Ok(0);
+            return Ok(Vec::new());
         }
         let used = self.data_bytes()?;
         if used <= limit.saturating_add(grace) {
-            return Ok(0);
+            return Ok(Vec::new());
         }
         let excess = used - limit;
-        // The listings to forget, just enough to get back under the limit.
-        let ids: Vec<String> = {
-            let mut stmt = self.db.prepare(
-                "SELECT id, length(json) + COALESCE((SELECT SUM(length(c.json))
-                        FROM complements c WHERE c.fiche_id = fiches.id), 0)
-                 FROM fiches WHERE origin = 'pair'
-                 ORDER BY last_opened ASC, published_at ASC",
-            )?;
-            let mut rows = stmt.query([])?;
-            let (mut ids, mut freed) = (Vec::new(), 0u64);
-            while freed < excess {
-                let Some(row) = rows.next()? else { break };
-                ids.push(row.get::<_, String>(0)?);
-                freed += row.get::<_, i64>(1)?.unsigned_abs();
-            }
-            ids
-        };
+        let mut stmt = self.db.prepare(
+            "SELECT id, octet_length(json) + COALESCE((SELECT SUM(octet_length(c.json))
+                    FROM complements c WHERE c.fiche_id = fiches.id), 0)
+             FROM fiches WHERE origin = 'pair'
+             ORDER BY last_opened ASC, published_at ASC",
+        )?;
+        let mut rows = stmt.query([])?;
+        let (mut ids, mut freed) = (Vec::new(), 0u64);
+        while freed < excess {
+            let Some(row) = rows.next()? else { break };
+            ids.push(row.get::<_, String>(0)?);
+            freed += row.get::<_, i64>(1)?.unsigned_abs();
+        }
+        Ok(ids)
+    }
+
+    /// Forgets a batch of `trim_plan`.
+    fn forget_peers(&self, ids: &[String]) -> rusqlite::Result<usize> {
         let tx = self.db.unchecked_transaction()?;
         let mut removed = 0;
-        for id in &ids {
+        for id in ids {
+            let peer: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM fiches WHERE id = ?1 AND origin = 'pair')",
+                [id],
+                |r| r.get(0),
+            )?;
+            // Became a listing of this PC since the plan was made.
+            if !peer {
+                continue;
+            }
             tx.execute("DELETE FROM fiches_fts WHERE rowid = fts_row(?1)", [id])?;
             tx.execute("DELETE FROM fiche_genres WHERE id = ?1", [id])?;
             removed += tx.execute("DELETE FROM fiches WHERE id = ?1", [id])?;
         }
         tx.commit()?;
-        if removed > 0 {
-            self.drop_orphan_complements()?;
-            self.drop_orphan_reviews()?;
-            self.drop_orphan_removals()?;
+        Ok(removed)
+    }
+
+    /// After `forget_peers`: what was attached to the listings, then the disk
+    /// space. `VACUUM` rewrites everything that is kept, so it only runs when
+    /// a quarter of the file is empty: giving back 200 MB must not rewrite
+    /// 6 GB. The empty pages are reused by the next listings anyway.
+    fn finish_trim(&self) -> rusqlite::Result<()> {
+        self.drop_orphan_complements()?;
+        self.drop_orphan_reviews()?;
+        self.drop_orphan_removals()?;
+        let worth_it: bool = self.db.query_row(
+            "SELECT f.freelist_count * 4 > p.page_count
+             FROM pragma_page_count() p, pragma_freelist_count() f",
+            [],
+            |r| r.get(0),
+        )?;
+        if worth_it {
             self.db.execute_batch("VACUUM;")?;
         }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn trim_peers_to(&self, limit: u64, grace: u64) -> rusqlite::Result<usize> {
+        let removed = self.forget_peers(&self.trim_plan_to(limit, grace)?)?;
+        self.finish_trim()?;
         Ok(removed)
     }
 
@@ -1676,10 +2001,12 @@ impl Catalogue {
         )
     }
 
+    /// `octet_length` reads the size in the header of each row; `length`
+    /// re-read every listing, image included.
     fn data_bytes(&self) -> rusqlite::Result<u64> {
         self.db.query_row(
-            "SELECT (SELECT COALESCE(SUM(length(json)), 0) FROM fiches)
-                  + (SELECT COALESCE(SUM(length(json)), 0) FROM complements)",
+            "SELECT (SELECT COALESCE(SUM(octet_length(json)), 0) FROM fiches)
+                  + (SELECT COALESCE(SUM(octet_length(json)), 0) FROM complements)",
             [],
             |r| r.get::<_, i64>(0).map(|n| n.max(0).unsigned_abs()),
         )
@@ -1931,7 +2258,7 @@ mod tests {
             body.publisher = id.public_key_hex();
             body.title = title.into();
             body.external_ids =
-                std::collections::BTreeMap::from([("archive_org".to_owned(), title.to_owned())]);
+                std::collections::BTreeMap::from([("rss".to_owned(), title.to_owned())]);
             // Distinct torrents: otherwise the returned listing would be a duplicate.
             body.magnet = Some(format!("magnet:?xt=urn:btih:{:0>40}", title.len()));
             c.insert(&body.sign(id).unwrap(), origin).unwrap();
@@ -2008,15 +2335,14 @@ mod tests {
         );
     }
 
-    /// The same Archive.org item imported under several keys: the copies
-    /// received go away when this PC imported it itself, with the same torrent.
-    /// A peer listing that claims to be this item causes no removal or
-    /// block.
+    /// Archive.org is no longer a source (#256): its listings are refused,
+    /// and the ones already here go, except my shares and the torrents being
+    /// downloaded or seeded.
     #[test]
-    fn archive_org_only_once() {
+    fn archive_org_listings_refused_then_removed() {
         let c = Catalogue::in_memory().unwrap();
         let (_, sample) = filled().since(0, 1).unwrap().remove(0);
-        let listing = |item: &str, hash: char| {
+        let listing = |item: &str, hash: char, kind: &str| {
             let id = veldra_core::Identity::generate();
             let mut body = sample.body.clone();
             body.publisher = id.public_key_hex();
@@ -2026,45 +2352,40 @@ mod tests {
                 hash.to_string().repeat(40)
             ));
             body.external_ids =
-                std::collections::BTreeMap::from([("archive_org".to_owned(), item.to_owned())]);
+                std::collections::BTreeMap::from([(kind.to_owned(), item.to_owned())]);
             body.sign(&id).unwrap()
         };
-        let count = |sql: &str| -> i64 { c.db.query_row(sql, [], |r| r.get(0)).unwrap() };
-        let copies = |item: &str| {
-            count(&format!(
-                "SELECT COUNT(*) FROM fiches WHERE source LIKE '%:archive_org:{item}'"
-            ))
-        };
-        // Not imported here: the peers' copies enter.
-        c.insert(&listing("art_of_war", 'a'), "pair").unwrap();
-        c.insert(&listing("art_of_war", 'a'), "pair").unwrap();
-        // A malicious peer: same item, other torrent.
-        c.insert(&listing("art_of_war", 'z'), "pair").unwrap();
-        // Imported here: the copies of the same torrent go away, not the other.
-        c.insert(&listing("art_of_war", 'a'), "archive").unwrap();
-        assert_eq!(copies("art_of_war"), 2);
-        assert!(c.insert(&listing("art_of_war", 'a'), "pair").is_err());
-        assert!(c.insert(&listing("art_of_war", 'y'), "pair").is_ok());
-        // Tidy of earlier copies: three received for the same torrent, one
-        // imported here, one that claims to be the item.
-        for _ in 0..4 {
-            c.insert(&listing("odyssee", 'c'), "moi").unwrap();
+        assert!(c.insert(&listing("art_of_war", 'a', "archive_org"), "pair").is_err());
+        assert!(c.insert(&listing("art_of_war", 'a', "archive_org"), "archive").is_err());
+        // Listings kept from before: stored as Archive.org ones by hand.
+        for (item, hash, origin) in [
+            ("odyssee", 'b', "pair"),
+            ("iliade", 'c', "archive"),
+            ("eneide", 'd', "archive"),
+            ("mine", 'e', crate::shares::ORIGIN),
+        ] {
+            c.insert(&listing(item, hash, "rss"), origin).unwrap();
         }
-        c.insert(&listing("odyssee", 'x'), "moi").unwrap();
+        c.insert(&listing("autre", 'f', "rss"), "pair").unwrap();
         c.db.execute_batch(
-            "UPDATE fiches SET origin = 'pair' WHERE source LIKE '%:archive_org:odyssee';
-             UPDATE fiches SET origin = 'archive' WHERE rowid =
-                 (SELECT MIN(rowid) + 3 FROM fiches WHERE source LIKE '%:archive_org:odyssee');",
+            "UPDATE fiches SET source = replace(source, ':rss:', ':archive_org:')
+             WHERE title != 'autre'",
         )
         .unwrap();
-        assert_eq!(copies("odyssee"), 5);
-        let plan = c.tidy_plan().unwrap();
-        assert_eq!(c.tidy_batch(&plan).unwrap(), 3);
-        assert_eq!(copies("odyssee"), 2);
-        assert_eq!(
-            count("SELECT COUNT(*) FROM fiches WHERE source LIKE '%:archive_org:odyssee' AND origin = 'archive'"),
-            1
-        );
+        let downloading = vec!["d".repeat(40)];
+        let plan = c.archive_org_plan(&downloading).unwrap();
+        assert_eq!(plan.len(), 2);
+        assert_eq!(c.remove_rows(&plan).unwrap(), 2);
+        let mut left: Vec<String> = c
+            .db
+            .prepare("SELECT title FROM fiches")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        left.sort();
+        assert_eq!(left, ["autre", "eneide", "mine"]);
     }
 
     /// "spiderman" finds "Spider-Man", also for a listing from before
@@ -2135,7 +2456,7 @@ mod tests {
             body.title = title.into();
             body.description = description.into();
             body.external_ids =
-                std::collections::BTreeMap::from([("archive_org".to_owned(), title.to_owned())]);
+                std::collections::BTreeMap::from([("rss".to_owned(), title.to_owned())]);
             let listing = body.sign(&id).unwrap();
             c.insert(&listing, "pair").unwrap();
             c.db.execute(
@@ -2297,7 +2618,7 @@ mod tests {
         c.mark_opened(&ids[0]);
         let keep: u64 =
             c.db.query_row(
-                "SELECT length(json) FROM fiches WHERE id = ?1",
+                "SELECT octet_length(json) FROM fiches WHERE id = ?1",
                 [&ids[0]],
                 |r| r.get::<_, i64>(0),
             )
@@ -2310,6 +2631,25 @@ mod tests {
 
 #[cfg(test)]
 mod episode_tests {
+    /// The list reads the names in lowercase (see `NAME_SQL`).
+    #[test]
+    fn episodes_are_read_the_same_in_lowercase() {
+        for name in [
+            "One.Piece.E1175.VOSTFR.1080p.WEB.x264-TEAM",
+            "Lupin S02E03 FRENCH",
+            "[Site] Dark - Saison 2 [1080p]",
+            "The_Wire_S01_COMPLETE_MULTi",
+            "Show 3x07 byPhilou",
+            "Breaking-Bad-S05E14-VF",
+        ] {
+            assert_eq!(
+                format!("{:?}", Episode::from_name(name)),
+                format!("{:?}", Episode::from_name(&name.to_lowercase())),
+                "{name}"
+            );
+        }
+    }
+
     use super::Episode;
 
     #[test]

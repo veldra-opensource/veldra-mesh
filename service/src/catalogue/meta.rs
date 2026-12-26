@@ -121,7 +121,7 @@ mod tests {
             description: String::new(),
             tags: Vec::new(),
             details: BTreeMap::new(),
-            external_ids: BTreeMap::from([("archive_org".into(), title.into())]),
+            external_ids: BTreeMap::from([("rss".into(), title.into())]),
             size_bytes: 1,
             magnet: None,
             image_hex: None,

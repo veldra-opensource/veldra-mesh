@@ -96,7 +96,7 @@ mod tests {
             details: BTreeMap::from([("torrent".into(), format!("{title}.1080p.WEB"))]),
             external_ids: BTreeMap::from([
                 ("tmdb".to_owned(), tmdb.to_owned()),
-                ("archive_org".to_owned(), title.to_owned()),
+                ("rss".to_owned(), title.to_owned()),
             ]),
             size_bytes: 10,
             magnet: Some(format!(
