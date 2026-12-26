@@ -7,19 +7,7 @@ On release, that block becomes the version heading.
 
 ## Non publié · Unreleased
 
-### Outils · Tooling
-- 🇫🇷 Essai de mise à jour avant chaque version, sans la vraie clé et sans rien publier : la version précédente trouve la nouvelle sur un faux GitHub local, vérifie sa signature (clé jetable) et ses empreintes, refuse un fichier abîmé, l'installe et redémarre seule ; l'installateur Windows est essayé par-dessus la version installée ; un serveur Docker passe la nouvelle version à un autre de pair à pair, et une version publiée refuse celle d'essai (#261).
-- 🇬🇧 Update trial before each release, without the real key and without publishing anything: the previous build finds the new one on a local fake GitHub, checks its signature (throwaway key) and fingerprints, refuses a damaged file, installs it and restarts by itself; the Windows installer is tried over the installed version; a Docker server passes the new version to another one peer to peer, and a published build refuses the trial one (#261).
-- 🇫🇷 Test du forum instable (une fois sur 64, une réponse sans preuve de travail passait par hasard) rendu sûr (#264).
-- 🇬🇧 Flaky forum test (once in 64, a reply without proof of work passed by chance) made reliable (#264).
-- 🇫🇷 Tests du circuit : un envoi qui ne contient que des images, juste après un envoi dont les tests échouent, lance de nouveau les tests au lieu de rendre la branche verte sans rien tester (#263).
-- 🇬🇧 Circuit tests: a push with images only, right after a push whose tests fail, runs the tests again instead of making the branch green without testing anything (#263).
-- 🇫🇷 Verrou du PC de test : un verrou resté sans nom (job arrêté au mauvais moment) est repris après 2 minutes au lieu de 6 heures, et un job qui attend le verrou ne s'arrête plus en erreur sans rien avoir testé (#262).
-- 🇬🇧 Test machine lock: a lock left without a name (job stopped at the wrong moment) is taken over after 2 minutes instead of 6 hours, and a job waiting for the lock no longer fails without having tested anything (#262).
-
-### Changements · Changes
-- 🇫🇷 Archive.org n'est plus une source du catalogue : l'import des œuvres libres d'Archive.org, ses collections dans « Mes sources » et « Sources proposées », le bandeau « Archive.org d'abord » et la case Provenance › Archive.org sont retirés. Les fiches Archive.org déjà présentes sont enlevées du catalogue après le démarrage, sauf celles que vous téléchargez ou partagez, et celles des autres Veldra sont refusées (#256).
-- 🇬🇧 Archive.org is no longer a catalogue source: the import of Archive.org's free works, its collections in "My sources" and "Suggested sources", the "Archive.org first" banner and the Origin › Archive.org box are removed. Archive.org listings already here are removed from the catalogue after the startup, except the ones you download or share, and those from other Veldras are refused (#256).
+## v0.3.20 · 2026-12-26
 
 ### Corrections · Fixes
 - 🇫🇷 Catalogue : une fiche ne s'affiche que si son torrent a au moins 1 seed ; des sources qui ne sont que des téléchargements incomplets ne suffisent plus.
@@ -40,6 +28,20 @@ On release, that block becomes the version heading.
 - 🇬🇧 Update from an old version with a big catalogue: the list shows at once while the indexes are being prepared, instead of being refused for several minutes. "Others" is right too. The counters are approximate until then (#260).
 - 🇫🇷 Serveur chargé : afficher une page de la liste ne relit plus les images de ses fiches, et le tri des torrents sans source et des doublons n'est plus refait à chaque recherche. Le service répond à bien plus de personnes à la fois (essai à 50 personnes sans pause : cinq fois plus) (#260).
 - 🇬🇧 Busy server: showing a page of the list no longer re-reads the images of its listings, and dead torrents and duplicates are no longer sorted out again for each search. The service answers many more people at once (test with 50 people without a pause: five times more) (#260).
+
+### Changements · Changes
+- 🇫🇷 Archive.org n'est plus une source du catalogue : l'import des œuvres libres d'Archive.org, ses collections dans « Mes sources » et « Sources proposées », le bandeau « Archive.org d'abord » et la case Provenance › Archive.org sont retirés. Les fiches Archive.org déjà présentes sont enlevées du catalogue après le démarrage, sauf celles que vous téléchargez ou partagez, et celles des autres Veldra sont refusées (#256).
+- 🇬🇧 Archive.org is no longer a catalogue source: the import of Archive.org's free works, its collections in "My sources" and "Suggested sources", the "Archive.org first" banner and the Origin › Archive.org box are removed. Archive.org listings already here are removed from the catalogue after the startup, except the ones you download or share, and those from other Veldras are refused (#256).
+
+### Projet · Project
+- 🇫🇷 Essai de mise à jour avant chaque version, sans la vraie clé et sans rien publier : la version précédente trouve la nouvelle sur un faux GitHub local, vérifie sa signature (clé jetable) et ses empreintes, refuse un fichier abîmé, l'installe et redémarre seule ; l'installateur Windows est essayé par-dessus la version installée ; un serveur Docker passe la nouvelle version à un autre de pair à pair, et une version publiée refuse celle d'essai (#261).
+- 🇬🇧 Update trial before each release, without the real key and without publishing anything: the previous build finds the new one on a local fake GitHub, checks its signature (throwaway key) and fingerprints, refuses a damaged file, installs it and restarts by itself; the Windows installer is tried over the installed version; a Docker server passes the new version to another one peer to peer, and a published build refuses the trial one (#261).
+- 🇫🇷 Test du forum instable (une fois sur 64, une réponse sans preuve de travail passait par hasard) rendu sûr (#264).
+- 🇬🇧 Flaky forum test (once in 64, a reply without proof of work passed by chance) made reliable (#264).
+- 🇫🇷 Tests du circuit : un envoi qui ne contient que des images, juste après un envoi dont les tests échouent, lance de nouveau les tests au lieu de rendre la branche verte sans rien tester (#263).
+- 🇬🇧 Circuit tests: a push with images only, right after a push whose tests fail, runs the tests again instead of making the branch green without testing anything (#263).
+- 🇫🇷 Verrou du PC de test : un verrou resté sans nom (job arrêté au mauvais moment) est repris après 2 minutes au lieu de 6 heures, et un job qui attend le verrou ne s'arrête plus en erreur sans rien avoir testé (#262).
+- 🇬🇧 Test machine lock: a lock left without a name (job stopped at the wrong moment) is taken over after 2 minutes instead of 6 hours, and a job waiting for the lock no longer fails without having tested anything (#262).
 
 ## v0.3.19 · 2026-12-21
 
